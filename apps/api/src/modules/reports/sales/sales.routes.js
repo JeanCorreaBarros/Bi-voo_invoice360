@@ -8,10 +8,11 @@ import {
 } from "./sales.controller.js"
 import { auth } from "../../../middlewares/auth.middleware.js"
 import { requireTenant } from "../../../middlewares/tenant.middleware.js"
+import { requireModule } from "../../../lib/subscription.js"
 
 const router = Router()
 
-router.use(auth, requireTenant)
+router.use(auth, requireTenant, requireModule("reports"))
 
 router.get("/summary", getSalesSummary)
 router.get("/list", getSalesList)

@@ -9,12 +9,14 @@ const router = Router()
 // Quitamos la restricción global de SUPER_ADMIN para que los tenants puedan ver y editar su propia empresa
 router.use(auth)
 
-router.post("/", hasPermission("company.manage"), controller.create)
+router.post("/", hasPermission("platform.companies.manage"), controller.create)
 router.get("/", controller.list)
+// Antes de "/:id" para que "slug-check" no se lea como un id de empresa.
+router.get("/slug-check", hasPermission("platform.companies.manage"), controller.checkSlug)
 router.get("/:id", controller.getById)
 router.put("/:id", controller.update)
-router.delete("/:id", hasPermission("company.manage"), controller.remove)
-router.patch("/:id/activate", hasPermission("company.manage"), controller.activate)
+router.delete("/:id", hasPermission("platform.companies.manage"), controller.remove)
+router.patch("/:id/activate", hasPermission("platform.companies.manage"), controller.activate)
 
 router.get("/:id/admin", controller.getAdmin)
 router.post("/:id/admin", controller.createAdmin)

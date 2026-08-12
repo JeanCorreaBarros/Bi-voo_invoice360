@@ -1,6 +1,9 @@
 "use client"
 
 import { useAuth } from "@/lib/auth-context"
+import { isMasterUser, visibleNavItems } from "@/lib/nav-access"
+import { useBranding } from "@/lib/branding-context"
+import { BrandMark } from "@/components/brand-mark"
 import {
   FileText,
   CreditCard,
@@ -20,6 +23,8 @@ import {
   ChevronRight,
   DollarSign,
   Building2,
+  LayoutDashboard,
+  Layers,
   Palette,
 } from "lucide-react"
 import { useState, useEffect } from "react"
@@ -30,27 +35,39 @@ import { motion, AnimatePresence } from "framer-motion"
    NAV DATA
 ───────────────────────────────────────────── */
 const mainTabs = [
-  { icon: FileText, label: "Facturas", href: "/" },
-  { icon: DollarSign, label: "Cartera", href: "/cartera" },
-  { icon: ShoppingCart, label: "Compras", href: "/compras" },
+  { icon: FileText, label: "Facturas", href: "/", module: "invoicing" },
+  { icon: DollarSign, label: "Cartera", href: "/cartera", module: "receivables" },
+  { icon: ShoppingCart, label: "Compras", href: "/compras", module: "purchases" },
   { icon: Users, label: "Clientes", href: "/clientes" },
 ]
 
+// La barra inferior de la master no puede quedar vacía, así que en vez de
+// filtrar los accesos de negocio se sustituyen por los suyos. Cada una lleva
+// su propio permiso: un rol reducido (soporte) no debe ver una pestaña que
+// al tocarla la deja bloqueada.
+const masterTabs = [
+  { icon: LayoutDashboard, label: "Panel", href: "/", permission: "platform.companies.read" },
+  { icon: Building2, label: "Empresas", href: "/admin/empresas", permission: "platform.companies.manage" },
+  { icon: Layers, label: "Planes", href: "/admin/planes", permission: "platform.plans.manage" },
+  { icon: LifeBuoy, label: "Soporte", href: "/admin/soporte", permission: "platform.support.manage" },
+]
+
 const allNavItems = [
-  { icon: FileText, label: "Facturas", section: "principal", href: "/" },
-  { icon: ShoppingCart, label: "Compras", section: "principal", href: "/compras" },
-  { icon: BookOpen, label: "Contabilidad", section: "principal", href: "/contabilidad", permission: "accounting.entry.read" },
-  { icon: Boxes, label: "Inventario", section: "principal", href: "/inventario" },
-  { icon: DollarSign, label: "Cartera", section: "gestion", href: "/cartera" },
-  { icon: BarChart3, label: "Reportes", section: "gestion", href: "/reportes" },
+  { icon: FileText, label: "Facturas", section: "principal", href: "/", module: "invoicing" },
+  { icon: ShoppingCart, label: "Compras", section: "principal", href: "/compras", module: "purchases" },
+  { icon: BookOpen, label: "Contabilidad", section: "principal", href: "/contabilidad", permission: "accounting.entry.read", module: "accounting" },
+  { icon: Boxes, label: "Inventario", section: "principal", href: "/inventario", module: "inventory" },
+  { icon: DollarSign, label: "Cartera", section: "gestion", href: "/cartera", module: "receivables" },
+  { icon: BarChart3, label: "Reportes", section: "gestion", href: "/reportes", module: "reports" },
   { icon: Users, label: "Clientes", section: "gestion", href: "/clientes" },
-  { icon: Calculator, label: "Proveedores", section: "gestion", href: "/proveedores" },
-  { icon: CreditCard, label: "Usuarios", section: "gestion", href: "/usuarios" },
+  { icon: Calculator, label: "Proveedores", section: "gestion", href: "/proveedores", module: "purchases" },
+  { icon: LayoutDashboard, label: "Panel", section: "gestion", href: "/", permission: "platform.companies.read" },
+  { icon: CreditCard, label: "Usuarios", section: "gestion", href: "/usuarios", masterPermission: "platform.users.manage" },
   { icon: Settings, label: "Configuración", section: "otros", href: "/configuracion" },
   { icon: HelpCircle, label: "Ayuda", section: "otros", href: "/ayuda" },
-  { icon: Building2, label: "Empresas", section: "otros", href: "/admin/empresas", permission: "company.manage" },
-  { icon: LifeBuoy, label: "Soporte", section: "otros", href: "/admin/soporte", permission: "company.manage" },
-  { icon: Palette, label: "Diseño login", section: "otros", href: "/admin/login-design", permission: "company.manage" },
+  { icon: Building2, label: "Empresas", section: "otros", href: "/admin/empresas", permission: "platform.companies.manage" },
+  { icon: LifeBuoy, label: "Soporte", section: "otros", href: "/admin/soporte", permission: "platform.support.manage" },
+  { icon: Palette, label: "Diseño login", section: "otros", href: "/admin/login-design", permission: "platform.branding.manage" },
 ]
 
 const SECTIONS = [
@@ -64,6 +81,7 @@ const SECTIONS = [
 ───────────────────────────────────────────── */
 export function MobileBottomNav() {
   const { user, logout } = useAuth()
+  const { name: brandName } = useBranding()
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const router = useRouter()
   const pathname = usePathname()
@@ -97,7 +115,10 @@ export function MobileBottomNav() {
         <div className="absolute inset-0 bg-[hsl(228,14%,7%,0.95)] backdrop-blur-xl border-t border-white/5" />
 
         <div className="relative flex items-center justify-around h-16 px-1">
-          {mainTabs.map((tab) => {
+          {(isMasterUser(user)
+            ? masterTabs.filter((tab) => !tab.permission || user?.permissions?.includes(tab.permission))
+            : mainTabs
+          ).map((tab) => {
             const active = isActive(tab.href)
             return (
               <button
@@ -176,12 +197,12 @@ export function MobileBottomNav() {
             >
               {/* ── Header ── */}
               <div className="flex items-center justify-between px-4 py-4 border-b border-white/5">
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-3 min-w-0">
                   <div className="w-9 h-9 rounded-xl bg-[hsl(209,79%,27%)] flex items-center justify-center shadow-lg">
-                    <span className="text-white font-bold text-sm">PLC</span>
+                    <BrandMark iconClassName="w-5 h-5 text-white" />
                   </div>
-                  <div>
-                    <p className="text-white font-bold text-sm leading-tight">Bi360</p>
+                  <div className="min-w-0">
+                    <p title={brandName} className="text-white font-bold text-sm leading-tight truncate">{brandName}</p>
                     <p className="text-[hsl(228,5%,45%)] text-[10px]">by Bi-voo</p>
                   </div>
                 </div>
@@ -198,9 +219,8 @@ export function MobileBottomNav() {
               {/* ── Nav sections ── */}
               <div className="flex-1 overflow-y-auto py-3 px-2 space-y-5">
                 {SECTIONS.map((section) => {
-                  const items = allNavItems.filter(
-                    (i) => i.section === section.key && (!i.permission || user?.permissions?.includes(i.permission))
-                  )
+                  const items = visibleNavItems(allNavItems, user).filter((i) => i.section === section.key)
+                  if (items.length === 0) return null
                   return (
                     <div key={section.key}>
                       <p className="text-[10px] font-bold uppercase tracking-widest text-[hsl(228,5%,35%)] px-3 mb-1.5">

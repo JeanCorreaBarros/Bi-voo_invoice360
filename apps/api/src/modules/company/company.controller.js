@@ -9,40 +9,91 @@ import {
   createCompanyAdmin,
   updateCompanyAdmin
 } from "./company.service.js"
+import { assertValidSlug, isSlugAvailable, slugifySubdomain } from "../../lib/tenantSlug.js"
+import { removeCompanyLogo } from "../../middlewares/upload.js"
 
 function canManageCompany(req) {
-  return req.user.permissions?.includes("company.manage") || req.params.id === req.tenantId
+  return req.user.permissions?.includes("platform.companies.manage") || req.params.id === req.tenantId
 }
 
 // Crear empresa + primer usuario administrador
+//
+// El alta tarda decenas de segundos (CREATE DATABASE, migraciones, semillas),
+// así que con ?stream=1 la respuesta es un flujo SSE que va reportando cada
+// paso real. Sin el parámetro responde el JSON de siempre, para no romper a
+// ningún cliente existente.
 export const create = async (req, res) => {
-  try {
-    const { company, admin, isDemo } = req.body
+  const { company, admin, isDemo } = req.body
 
-    if (!company || !admin || !admin.email || !admin.password) {
-      return res.status(400).json({
-        ok: false,
-        message: "Se requiere 'company' y 'admin' (con email y password)"
-      })
-    }
-
-    const result = await createCompanyWithAdmin({ company, admin, isDemo: Boolean(isDemo) })
-
-    res.status(201).json({
-      ok: true,
-      data: result
-    })
-  } catch (error) {
-    res.status(400).json({
+  if (!company || !admin || !admin.email || !admin.password) {
+    return res.status(400).json({
       ok: false,
-      message: error.message
+      message: "Se requiere 'company' y 'admin' (con email y password)"
     })
   }
+
+  if (req.query.stream !== "1") {
+    try {
+      const result = await createCompanyWithAdmin({ company, admin, isDemo: Boolean(isDemo) })
+      return res.status(201).json({ ok: true, data: result })
+    } catch (error) {
+      return res.status(400).json({ ok: false, message: error.message })
+    }
+  }
+
+  res.setHeader("Content-Type", "text/event-stream")
+  res.setHeader("Cache-Control", "no-cache")
+  res.setHeader("Connection", "keep-alive")
+  // Evita que un proxy intermedio (nginx) acumule el flujo y lo entregue de golpe.
+  res.setHeader("X-Accel-Buffering", "no")
+  res.flushHeaders?.()
+
+  const send = (payload) => res.write(`data: ${JSON.stringify(payload)}\n\n`)
+
+  try {
+    const result = await createCompanyWithAdmin({
+      company,
+      admin,
+      isDemo: Boolean(isDemo),
+      onProgress: (progress) => send({ type: "progress", ...progress })
+    })
+
+    send({ type: "done", data: result })
+  } catch (error) {
+    // El estado ya es 200: el error viaja como evento, no como código HTTP.
+    send({ type: "error", message: error.message })
+  } finally {
+    res.end()
+  }
+}
+
+// ¿Está libre esta URL de acceso? Lo consulta el formulario de alta mientras
+// el SUPER_ADMIN escribe, antes de intentar crear nada.
+export const checkSlug = async (req, res) => {
+  const raw = req.query.slug ?? ""
+  const normalized = slugifySubdomain(raw)
+
+  try {
+    assertValidSlug(raw)
+  } catch (error) {
+    return res.json({ ok: true, data: { slug: normalized, available: false, reason: error.message } })
+  }
+
+  const available = await isSlugAvailable(normalized, { excludeCompanyId: req.query.companyId })
+
+  res.json({
+    ok: true,
+    data: {
+      slug: normalized,
+      available,
+      reason: available ? null : "Esta URL ya está en uso por otra empresa"
+    }
+  })
 }
 
 // Listar
 export const list = async (req, res) => {
-  if (req.user.permissions?.includes("company.manage")) {
+  if (req.user.permissions?.includes("platform.companies.manage")) {
     const companies = await getCompanies()
     res.json({ ok: true, data: companies })
   } else if (req.tenantId) {
@@ -56,7 +107,7 @@ export const list = async (req, res) => {
 // Obtener por ID
 export const getById = async (req, res) => {
   try {
-    if (!req.user.permissions?.includes("company.manage") && req.params.id !== req.tenantId) {
+    if (!req.user.permissions?.includes("platform.companies.manage") && req.params.id !== req.tenantId) {
       return res.status(403).json({ ok: false, message: "No tienes permiso para ver esta empresa" })
     }
 
@@ -80,7 +131,7 @@ export const getById = async (req, res) => {
 // Actualizar
 export const update = async (req, res) => {
   try {
-    if (!req.user.permissions?.includes("company.manage") && req.params.id !== req.tenantId) {
+    if (!req.user.permissions?.includes("platform.companies.manage") && req.params.id !== req.tenantId) {
       return res.status(403).json({ ok: false, message: "No tienes permiso para editar esta empresa" })
     }
 
@@ -180,7 +231,7 @@ export const updateAdmin = async (req, res) => {
 
 export const uploadLogo = async (req, res) => {
   try {
-    if (!req.user.permissions?.includes("company.manage") && req.params.id !== req.tenantId) {
+    if (!req.user.permissions?.includes("platform.companies.manage") && req.params.id !== req.tenantId) {
       return res.status(403).json({ ok: false, message: "No tienes permiso para editar esta empresa" })
     }
 
@@ -195,13 +246,24 @@ export const uploadLogo = async (req, res) => {
 
     const logoUrl = `/uploads/company/${file.filename}`
 
+    // El anterior se borra después de guardar el nuevo: si el guardado falla,
+    // la empresa se queda con el logo que ya tenía en vez de sin ninguno.
+    const previous = await getCompanyById(req.params.id)
+
     const company = await updateCompany(req.params.id, {
       logo: logoUrl
     })
 
+    if (previous?.logo && previous.logo !== logoUrl) {
+      removeCompanyLogo(previous.logo)
+    }
+
+    // `company` es la fila de platform, donde el campo se llama logoUrl. El
+    // formulario espera `logo` (el nombre que tiene en CompanyProfile), y sin
+    // él se quedaba en blanco hasta recargar la página.
     res.json({
       ok: true,
-      data: company
+      data: { ...company, logo: logoUrl }
     })
   } catch (error) {
     res.status(400).json({

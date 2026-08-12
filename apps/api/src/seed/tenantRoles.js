@@ -14,10 +14,20 @@ export async function seedTenantRolesAndPermissions(tenantDb) {
     'role.update',
     'role.delete',
 
+    'invoice.create',
+    'invoice.read',
+    'invoice.update',
+    'invoice.cancel',
+    'payment.create',
+
     'product.create',
     'product.read',
     'product.update',
     'product.delete',
+    'inventory.read',
+    'inventory.adjust',
+    'warehouse.manage',
+    'batch.manage',
 
     'accounting.account.manage',
     'accounting.costcenter.manage',
@@ -27,6 +37,7 @@ export async function seedTenantRolesAndPermissions(tenantDb) {
     'accounting.audit.read',
 
     'pos.sell',
+    'pos.shift.manage',
     'pos.manage'
   ]
 

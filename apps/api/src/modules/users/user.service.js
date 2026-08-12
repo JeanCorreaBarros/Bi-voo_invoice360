@@ -15,8 +15,10 @@ export async function createUser(db, companyId, data) {
     throw new Error('Email already exists')
   }
 
+  // El email solo tiene que ser único dentro de la empresa: el mismo correo
+  // puede ser usuario de varias, y el subdominio decide cuál.
   const existingDirectoryEntry = await platformDb.tenantUserDirectory.findUnique({
-    where: { email }
+    where: { email_companyId: { email, companyId } }
   })
   if (existingDirectoryEntry) {
     throw new Error('Email already exists')
@@ -93,8 +95,8 @@ export async function updateUser(db, companyId, id, data) {
 
   if (email && email !== currentUser.email) {
     await platformDb.tenantUserDirectory.update({
-      where: { email: currentUser.email },
-      data: { email, companyId, userId: id }
+      where: { email_companyId: { email: currentUser.email, companyId } },
+      data: { email, userId: id }
     })
   }
 

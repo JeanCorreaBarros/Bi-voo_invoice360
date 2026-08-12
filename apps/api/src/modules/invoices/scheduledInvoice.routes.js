@@ -2,11 +2,12 @@ import { Router } from 'express'
 import * as controller from './scheduledInvoice.controller.js'
 import { auth } from '../../middlewares/auth.middleware.js'
 import { requireTenant } from '../../middlewares/tenant.middleware.js'
+import { requireModule } from "../../lib/subscription.js"
 import { audit } from '../../middlewares/audit.middleware.js'
 
 const router = Router()
 
-router.use(auth, requireTenant)
+router.use(auth, requireTenant, requireModule("invoicing"))
 
 router.post('/', audit({ action: 'CREATE', module: 'SCHEDULED_INVOICE' }), controller.create)
 router.get('/', controller.list)

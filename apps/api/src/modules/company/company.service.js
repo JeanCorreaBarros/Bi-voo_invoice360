@@ -11,6 +11,7 @@ import { seedTenantRolesAndPermissions } from '../../seed/tenantRoles.js'
 import { seedChartOfAccounts } from '../../seed/chartOfAccounts.js'
 import { seedAccountingSettings } from '../../seed/accountingSettings.js'
 import { seedDemoData } from '../../seed/demoData.js'
+import { assertValidSlug, isSlugAvailable, generateAvailableSlug } from '../../lib/tenantSlug.js'
 
 function slugify(text) {
   return (text ?? '')
@@ -33,32 +34,53 @@ function buildDbName(company) {
 // tenant, la siembra (roles/permisos/ADMIN/perfil/usuario) y solo al
 // final registra la empresa en la BD platform. No es atómico entre
 // las dos BDs: si algo falla se hace best-effort cleanup.
-export async function createCompanyWithAdmin({ company, admin, isDemo = false }) {
+export async function createCompanyWithAdmin({ company, admin, isDemo = false, onProgress }) {
+  // Pasos reales del alta, para poder reportar avance. La cuenta cambia con
+  // isDemo, así que el total se calcula aquí y no se hardcodea en el front.
+  const totalSteps = isDemo ? 10 : 9
+  let currentStep = 0
+  const step = (label) => onProgress?.({ step: ++currentStep, totalSteps, label })
+
+  step('Validando los datos de la empresa')
+
   const existingCompany = await platformDb.company.findUnique({ where: { nit: company.nit } })
   if (existingCompany) {
     throw new Error('Ya existe una empresa registrada con ese NIT')
   }
 
-  const existingDirectoryEntry = await platformDb.tenantUserDirectory.findUnique({
-    where: { email: admin.email }
-  })
-  if (existingDirectoryEntry) {
-    throw new Error('El email del administrador ya está en uso')
+  // URL de acceso: si el formulario no la manda, se deriva de la razón social.
+  // Ya no se valida que el email del admin sea único en toda la plataforma:
+  // solo tiene que serlo dentro de esta empresa, y la empresa aún no existe.
+  const slug = company.slug
+    ? assertValidSlug(company.slug)
+    : await generateAvailableSlug(company.businessName)
+
+  if (!(await isSlugAvailable(slug))) {
+    throw new Error(`La URL de acceso "${slug}" ya está en uso por otra empresa`)
   }
 
   const dbName = buildDbName(company)
+  let createdCompanyId = null
   let tenantDb
 
   try {
-    await provisionTenantDatabase(dbName)
+    await provisionTenantDatabase(dbName, { onStep: step })
     tenantDb = getTenantClientByDbName(dbName)
 
+    step('Configurando roles y permisos')
     const adminRole = await seedTenantRolesAndPermissions(tenantDb)
+
+    step('Creando el plan de cuentas')
     await seedChartOfAccounts(tenantDb)
+
+    step('Configurando los parámetros contables')
     await seedAccountingSettings(tenantDb)
 
+    step('Guardando el perfil de la empresa')
     await tenantDb.companyProfile.create({
       data: {
+        logo: company.logoUrl,
+        primaryColor: company.primaryColor,
         businessName: company.businessName,
         tradeName: company.tradeName,
         nit: company.nit,
@@ -76,6 +98,7 @@ export async function createCompanyWithAdmin({ company, admin, isDemo = false })
       }
     })
 
+    step('Creando el usuario administrador')
     const hashedPassword = await bcrypt.hash(admin.password, 10)
 
     const adminUser = await tenantDb.user.create({
@@ -95,19 +118,36 @@ export async function createCompanyWithAdmin({ company, admin, isDemo = false })
     // platform, para que un fallo acá dispare el mismo cleanup que
     // cualquier otro error de provisioning.
     if (isDemo) {
+      step('Sembrando los datos de demostración (puede tardar)')
       await seedDemoData(tenantDb, { userId: adminUser.id })
     }
 
+    step('Registrando la empresa en la plataforma')
     const newCompany = await platformDb.$transaction(async (tx) => {
       const created = await tx.company.create({
         data: {
           businessName: company.businessName,
           nit: company.nit,
           dbName,
+          slug,
+          // Copia del branding que sirve el login público, ver el comentario
+          // del modelo Company en prisma/platform/schema.prisma.
+          appName: company.appName || null,
+          logoUrl: company.logoUrl || null,
+          primaryColor: company.primaryColor || null,
           active: true,
-          isDemo
+          isDemo,
+          // Suscripción inicial. Sin plan la empresa nace sin módulos, así que
+          // el formulario debería mandar uno siempre; se permite vacío para no
+          // bloquear un alta a la que todavía no se le ha decidido precio.
+          ...(company.planId ? { planId: company.planId } : {}),
+          billingCycle: company.billingCycle === 'ANNUAL' ? 'ANNUAL' : 'MONTHLY',
+          // El aniversario de cobro se ancla al día del alta.
+          subscribedAt: new Date()
         }
       })
+
+      createdCompanyId = created.id
 
       await tx.tenantUserDirectory.create({
         data: { email: admin.email, companyId: created.id, userId: adminUser.id }
@@ -121,7 +161,13 @@ export async function createCompanyWithAdmin({ company, admin, isDemo = false })
   } catch (error) {
     await dropTenantDatabase(dbName).catch(() => {})
     await platformDb.company.deleteMany({ where: { dbName } }).catch(() => {})
-    await platformDb.tenantUserDirectory.deleteMany({ where: { email: admin.email } }).catch(() => {})
+    // Solo las entradas de ESTA empresa: el mismo correo puede ser admin de
+    // otras, y borrarlas las dejaría sin poder entrar.
+    if (createdCompanyId) {
+      await platformDb.tenantUserDirectory
+        .deleteMany({ where: { companyId: createdCompanyId } })
+        .catch(() => {})
+    }
     throw error
   } finally {
     await tenantDb?.$disconnect()
@@ -130,9 +176,16 @@ export async function createCompanyWithAdmin({ company, admin, isDemo = false })
 
 // ✅ Listar empresas (registro platform)
 export async function getCompanies() {
-  return platformDb.company.findMany({
-    orderBy: { createdAt: 'desc' }
+  const companies = await platformDb.company.findMany({
+    orderBy: { createdAt: 'desc' },
+    include: { plan: true }
   })
+
+  // Decimal de Prisma no sobrevive a JSON.stringify como número.
+  return companies.map((c) => ({
+    ...c,
+    plan: c.plan ? { ...c.plan, monthlyPrice: Number(c.plan.monthlyPrice) } : null
+  }))
 }
 
 // Combina el registro platform (businessName, nit, dbName, active) con el
@@ -152,13 +205,24 @@ export async function getCompanyById(id) {
     createdAt: company.createdAt,
     updatedAt: company.updatedAt,
     businessName: company.businessName,
-    nit: company.nit
+    nit: company.nit,
+    slug: company.slug,
+    appName: company.appName,
+    logoUrl: company.logoUrl
   }
 }
 
 // ✅ Actualizar empresa: campos de registro -> platform, resto -> CompanyProfile del tenant
 export async function updateCompany(id, data) {
-  const { active, ...profileFields } = data
+  // slug/appName/logoUrl solo existen en platform; el resto son columnas de
+  // CompanyProfile y pasárselas a Prisma como campo desconocido revienta.
+  const { active, slug, appName, logoUrl, ...profileFields } = data
+
+  const normalizedSlug = slug === undefined ? undefined : assertValidSlug(slug)
+
+  if (normalizedSlug && !(await isSlugAvailable(normalizedSlug, { excludeCompanyId: id }))) {
+    throw new Error(`La URL de acceso "${normalizedSlug}" ya está en uso por otra empresa`)
+  }
 
   const tenantDb = await getTenantClient(id)
   const existingProfile = await tenantDb.companyProfile.findFirst()
@@ -175,6 +239,15 @@ export async function updateCompany(id, data) {
     data: {
       ...(profileFields.businessName ? { businessName: profileFields.businessName } : {}),
       ...(profileFields.nit ? { nit: profileFields.nit } : {}),
+      ...(normalizedSlug ? { slug: normalizedSlug } : {}),
+      ...(appName !== undefined ? { appName: appName || null } : {}),
+      // El logo del login se mantiene en sincronía con el del perfil: es el
+      // mismo archivo, servido desde dos BDs distintas.
+      ...(logoUrl !== undefined ? { logoUrl: logoUrl || null } : {}),
+      ...(profileFields.logo !== undefined ? { logoUrl: profileFields.logo || null } : {}),
+      ...(profileFields.primaryColor !== undefined
+        ? { primaryColor: profileFields.primaryColor || null }
+        : {}),
       ...(active !== undefined ? { active } : {})
     }
   })
@@ -220,7 +293,9 @@ export async function createCompanyAdmin(companyId, data) {
     throw new Error('El email ya está en uso')
   }
 
-  const existingDirectoryEntry = await platformDb.tenantUserDirectory.findUnique({ where: { email } })
+  const existingDirectoryEntry = await platformDb.tenantUserDirectory.findUnique({
+    where: { email_companyId: { email, companyId } }
+  })
   if (existingDirectoryEntry) {
     throw new Error('El email ya está en uso')
   }
@@ -266,8 +341,8 @@ export async function updateCompanyAdmin(companyId, userId, data) {
 
   if (email && email !== currentUser.email) {
     await platformDb.tenantUserDirectory.update({
-      where: { email: currentUser.email },
-      data: { email, companyId, userId }
+      where: { email_companyId: { email: currentUser.email, companyId } },
+      data: { email, userId }
     })
   }
 

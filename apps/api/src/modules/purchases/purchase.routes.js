@@ -11,11 +11,12 @@ import {
 
 import { auth } from '../../middlewares/auth.middleware.js'
 import { requireTenant } from '../../middlewares/tenant.middleware.js'
+import { requireModule } from "../../lib/subscription.js"
 import { audit } from '../../middlewares/audit.middleware.js'
 
 const router = Router()
 
-router.use(auth, requireTenant)
+router.use(auth, requireTenant, requireModule("purchases"))
 
 router.post(
   '/',

@@ -2,7 +2,7 @@ import { platformDb, getTenantClient } from '../../lib/db.js'
 import { createTicket, listTickets, getTicketById, updateTicket } from './supportTicket.service.js'
 
 function isSuperAdmin(req) {
-  return Boolean(req.user?.permissions?.includes('company.manage'))
+  return Boolean(req.user?.permissions?.includes('platform.support.manage'))
 }
 
 // El JWT solo trae id/companyId/roles/permissions (ver auth.controller.js),

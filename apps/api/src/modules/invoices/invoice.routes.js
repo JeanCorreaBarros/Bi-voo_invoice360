@@ -2,26 +2,30 @@ import { Router } from 'express'
 import * as controller from './invoice.controller.js'
 import { auth } from '../../middlewares/auth.middleware.js'
 import { requireTenant } from '../../middlewares/tenant.middleware.js'
+import { requireModule } from "../../lib/subscription.js"
+import { hasPermission } from '../../middlewares/permission.middleware.js'
 import { audit } from '../../middlewares/audit.middleware.js'
 import { runDueRecurringTemplates, runDueScheduledInvoices } from './invoiceScheduler.service.js'
 
 const router = Router()
 
-router.use(auth, requireTenant)
+router.use(auth, requireTenant, requireModule("invoicing"))
 
 router.post(
   '/',
+  hasPermission('invoice.create'),
   audit({ action: 'CREATE', module: 'INVOICE' }),
   controller.create
 )
 
 router.post(
   '/bulk',
+  hasPermission('invoice.create'),
   audit({ action: 'CREATE', module: 'INVOICE_BULK' }),
   controller.createBulk
 )
 
-router.post('/scheduler/run-now', audit({ action: 'CREATE', module: 'INVOICE_SCHEDULER' }), async (req, res) => {
+router.post('/scheduler/run-now', hasPermission('invoice.create'), audit({ action: 'CREATE', module: 'INVOICE_SCHEDULER' }), async (req, res) => {
   try {
     const [recurring, scheduled] = await Promise.all([
       runDueRecurringTemplates(req.db),
@@ -35,20 +39,22 @@ router.post('/scheduler/run-now', audit({ action: 'CREATE', module: 'INVOICE_SCH
 
 router.put(
   '/:id',
+  hasPermission('invoice.update'),
   audit({ action: 'UPDATE', module: 'INVOICE' }),
   controller.update
 )
 
-router.get('/', controller.list)
+router.get('/', hasPermission('invoice.read'), controller.list)
 
-router.get('/:id', controller.getById)
+router.get('/:id', hasPermission('invoice.read'), controller.getById)
 
 router.patch(
   '/:prefix/:number/cancel',
+  hasPermission('invoice.cancel'),
   audit({ action: 'VOID', module: 'INVOICE' }),
   controller.cancel
 )
 
-router.get('/:prefix/:number', controller.getByNumber)
+router.get('/:prefix/:number', hasPermission('invoice.read'), controller.getByNumber)
 
 export default router

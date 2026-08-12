@@ -1,6 +1,7 @@
 "use client"
 
 import { createContext, useContext, useState, useCallback, useEffect, type ReactNode } from "react"
+import { getTenantSlug } from "./tenant"
 
 interface Company {
   id: string
@@ -20,6 +21,8 @@ interface User {
   roles: string[]
   permissions: string[]
   companyId?: string | null
+  companySlug?: string | null
+  appName?: string | null
   company?: Company | null
 }
 
@@ -48,8 +51,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (token && savedUser) {
           try {
             const userData = JSON.parse(savedUser)
-            // Aquí puedes validar el token contra el servidor si es necesario
-            // Por ahora, lo consideramos válido si existe
+
+            // Una sesión abierta en el subdominio de otra empresa no vale
+            // aquí. En la práctica el almacenamiento ya está aislado por
+            // origen, pero si la sesión llega por otra vía (copiada a mano,
+            // un slug que cambió de dueño) hay que descartarla.
+            const currentSlug = getTenantSlug()
+            if (userData.companySlug && currentSlug && userData.companySlug !== currentSlug) {
+              sessionStorage.removeItem("token")
+              localStorage.removeItem("user")
+              localStorage.removeItem("roles")
+              localStorage.removeItem("permissions")
+              return
+            }
+
             setUser(userData)
           } catch (error) {
             console.error("Error parsing saved user:", error)
@@ -74,10 +89,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setIsLoading(true)
     try {
       const apiUrl = process.env.NEXT_PUBLIC_API_URL
+      // El subdominio le dice al backend contra qué empresa autenticar. Sin
+      // él (dominio raíz) el backend cae al login de plataforma / búsqueda
+      // por correo, que es como funcionaba antes.
+      const tenantSlug = getTenantSlug()
+
       const response = await fetch(`${apiUrl}auth/login`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          ...(tenantSlug ? { "x-tenant-slug": tenantSlug } : {}),
         },
         body: JSON.stringify({ email, password }),
       })

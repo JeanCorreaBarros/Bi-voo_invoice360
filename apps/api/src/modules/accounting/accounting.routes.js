@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import { auth } from '../../middlewares/auth.middleware.js'
 import { requireTenant } from '../../middlewares/tenant.middleware.js'
+import { requireModule } from "../../lib/subscription.js"
 import accountRoutes from './account.routes.js'
 import costCenterRoutes from './costCenter.routes.js'
 import journalEntryRoutes from './journalEntry.routes.js'
@@ -13,7 +14,7 @@ import auditLogRoutes from './auditLog.routes.js'
 
 const router = Router()
 
-router.use(auth, requireTenant)
+router.use(auth, requireTenant, requireModule("accounting"))
 
 router.use('/accounts', accountRoutes)
 router.use('/cost-centers', costCenterRoutes)

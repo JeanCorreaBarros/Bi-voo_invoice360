@@ -4,16 +4,62 @@ import { fileURLToPath } from 'node:url'
 import bcrypt from 'bcryptjs'
 import { signToken } from '../utils/jwt.js'
 import { platformDb, getTenantClient } from '../lib/db.js'
+import { findActiveCompanyBySlug } from '../lib/tenantSlug.js'
+import { getCompanyModules } from '../lib/subscription.js'
+import { withLegacyPermissions } from '../lib/platformPermissions.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const AVATAR_DIR = path.resolve(__dirname, '../../uploads/avatars')
 
+// El subdominio desde el que se está intentando entrar. Lo pone el
+// middleware del front a partir del Host; en peticiones directas (curl,
+// tests) puede venir en el body.
+function readTenantSlug(req) {
+  return req.headers['x-tenant-slug'] || req.body?.tenantSlug || null
+}
+
+/**
+ * Resuelve a qué empresa pertenece el intento de login.
+ *
+ * Con subdominio la respuesta es exacta. Sin subdominio se cae al
+ * comportamiento anterior (buscar por email), que solo es concluyente si ese
+ * correo existe en una única empresa: desde que la clave del directorio es
+ * (email, companyId) puede estar repetido, y ahí hace falta la URL.
+ */
+async function resolveDirectoryEntry(email, slug) {
+  if (slug) {
+    const company = await findActiveCompanyBySlug(slug)
+    if (!company) return { error: 'Empresa no encontrada' }
+
+    const entry = await platformDb.tenantUserDirectory.findUnique({
+      where: { email_companyId: { email, companyId: company.id } }
+    })
+
+    return entry ? { entry } : { error: 'Invalid credentials' }
+  }
+
+  const entries = await platformDb.tenantUserDirectory.findMany({ where: { email } })
+
+  if (entries.length === 0) return { error: 'Invalid credentials' }
+  if (entries.length > 1) {
+    return { error: 'Este correo pertenece a varias empresas. Ingresa desde la URL de tu empresa.' }
+  }
+
+  return { entry: entries[0] }
+}
+
 export async function login(req, res) {
   const { email, password } = req.body
+  const tenantSlug = readTenantSlug(req)
 
   // 1) ¿Es una cuenta de plataforma (SUPER_ADMIN)? Vive en la BD platform,
-  //    no pertenece a ninguna empresa.
-  const platformUser = await platformDb.platformUser.findUnique({ where: { email } })
+  //    no pertenece a ninguna empresa. Solo puede entrar por el dominio raíz:
+  //    en el subdominio de una empresa no tiene nada que hacer, y dejarlo
+  //    pasar convertiría cada login de tenant en una superficie de ataque
+  //    contra la cuenta más privilegiada de la plataforma.
+  const platformUser = tenantSlug
+    ? null
+    : await platformDb.platformUser.findUnique({ where: { email }, include: { role: true } })
 
   if (platformUser) {
     if (!platformUser.active) {
@@ -25,11 +71,13 @@ export async function login(req, res) {
       return res.status(401).json({ message: 'Invalid credentials' })
     }
 
-    const roles = ['SUPER_ADMIN']
-    const permissions = ['company.manage']
+    // Sin rol (no debería pasar tras seedPlatformRoles, pero por si acaso)
+    // entra sin ningún permiso en vez de con todos.
+    const roles = platformUser.role ? [platformUser.role.name] : []
+    const permissions = withLegacyPermissions(platformUser.role?.permissions ?? [])
 
     const token = signToken({ id: platformUser.id, companyId: null, roles, permissions })
-    const { password: _, ...userWithoutPassword } = platformUser
+    const { password: _, role: __, ...userWithoutPassword } = platformUser
 
     return res.json({
       token,
@@ -39,10 +87,10 @@ export async function login(req, res) {
 
   // 2) Usuario de una empresa: la BD platform solo dice a qué empresa
   //    pertenece; los datos de login (password, roles) viven en la BD del tenant.
-  const directoryEntry = await platformDb.tenantUserDirectory.findUnique({ where: { email } })
+  const { entry: directoryEntry, error } = await resolveDirectoryEntry(email, tenantSlug)
 
   if (!directoryEntry) {
-    return res.status(401).json({ message: 'Invalid credentials' })
+    return res.status(401).json({ message: error })
   }
 
   const db = await getTenantClient(directoryEntry.companyId)
@@ -79,9 +127,21 @@ export async function login(req, res) {
     r.role.permissions.map(p => p.permission.code)
   )
 
+  // El slug viaja dentro del token para que `auth` pueda rechazar un token de
+  // la empresa A presentado desde el subdominio de la empresa B.
+  const company = await platformDb.company.findUnique({
+    where: { id: directoryEntry.companyId }
+  })
+
+  // Módulos contratados: el menú del front se arma con esto. El backend los
+  // vuelve a verificar en cada ruta, así que esto es para la interfaz, no
+  // es donde se aplica la restricción.
+  const modules = await getCompanyModules(directoryEntry.companyId)
+
   const token = signToken({
     id: user.id,
     companyId: directoryEntry.companyId,
+    companySlug: company?.slug ?? null,
     roles,
     permissions
   })
@@ -94,6 +154,9 @@ export async function login(req, res) {
     user: {
       ...userWithoutPassword,
       companyId: directoryEntry.companyId,
+      companySlug: company?.slug ?? null,
+      appName: company?.appName || 'Bi360',
+      modules,
       roles,
       permissions
     }
@@ -134,8 +197,8 @@ export async function updateProfile(req, res) {
     // Si es un usuario de empresa, el directorio de login debe reflejar el nuevo email.
     if (req.tenantId && currentUser && currentUser.email !== email) {
       await platformDb.tenantUserDirectory.update({
-        where: { email: currentUser.email },
-        data: { email, companyId: req.tenantId, userId }
+        where: { email_companyId: { email: currentUser.email, companyId: req.tenantId } },
+        data: { email, userId }
       }).catch(() => {})
     }
 

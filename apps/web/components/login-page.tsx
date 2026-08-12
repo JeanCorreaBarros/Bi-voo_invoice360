@@ -2,9 +2,10 @@
 
 import React from "react"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { useAuth } from "@/lib/auth-context"
 import { Rocket, Eye, EyeOff, AlertCircle } from "lucide-react"
+import { useBranding } from "@/lib/branding-context"
 
 /* ─────────────────────────────────────────────
    BORDE DE NUBES
@@ -139,6 +140,26 @@ function CloudEdgeHorizontal() {
   )
 }
 
+/* Pantalla para un subdominio que no corresponde a ninguna empresa activa.
+   No mostramos el formulario: pedirle credenciales a alguien que está en una
+   URL equivocada solo produce "contraseña incorrecta" sin explicar por qué. */
+function TenantNotFound({ host }: { host: string }) {
+  return (
+    <div className="min-h-screen w-full bg-white flex items-center justify-center px-6">
+      <div className="max-w-md text-center flex flex-col items-center gap-4">
+        <div className="w-16 h-16 rounded-full bg-[hsl(217,60%,97%)] flex items-center justify-center">
+          <AlertCircle className="h-8 w-8 text-[hsl(213,88%,45%)]" />
+        </div>
+        <h1 className="text-2xl font-bold text-[hsl(222,15%,10%)]">Empresa no encontrada</h1>
+        <p className="text-sm text-gray-500 leading-relaxed">
+          No hay ninguna empresa activa en <span className="font-semibold">{host}</span>.
+          Revisa la dirección con el administrador de tu empresa.
+        </p>
+      </div>
+    </div>
+  )
+}
+
 export function LoginPage() {
   const { login } = useAuth()
   const [email, setEmail] = useState("")
@@ -146,6 +167,26 @@ export function LoginPage() {
   const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState("")
   const [isLoading, setIsLoading] = useState(false)
+
+  const branding = useBranding()
+  // null hasta que hidrata: en el servidor no hay Host que leer.
+  const [host, setHost] = useState<string | null>(null)
+
+  useEffect(() => {
+    setHost(window.location.host)
+  }, [])
+
+  // Esperamos a resolver el branding antes de pintar: mostrar "Bi360" y
+  // cambiarlo medio segundo después es peor que un instante en blanco.
+  if (host === null || branding.isLoading) {
+    return <div className="min-h-screen w-full bg-white" />
+  }
+
+  if (branding.notFound) {
+    return <TenantNotFound host={host} />
+  }
+
+  const appName = branding.name
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -183,15 +224,24 @@ export function LoginPage() {
         <div className="relative z-10 flex flex-col items-center text-center gap-5 lg:gap-7 lg:pr-[22%]">
           <p className="text-xl lg:text-3xl font-semibold">Bienvenido a</p>
 
-          <div className="w-24 h-24 lg:w-36 lg:h-36 rounded-full bg-white flex items-center justify-center shadow-2xl">
-            <Rocket
-              className="h-10 w-10 lg:h-16 lg:w-16 text-[hsl(213,88%,45%)]"
-              strokeWidth={1.5}
-            />
+          <div className="w-24 h-24 lg:w-36 lg:h-36 rounded-full bg-white flex items-center justify-center shadow-2xl overflow-hidden">
+            {branding.logoUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={branding.logoUrl}
+                alt={appName}
+                className="w-full h-full object-contain p-4"
+              />
+            ) : (
+              <Rocket
+                className="h-10 w-10 lg:h-16 lg:w-16 text-[hsl(213,88%,45%)]"
+                strokeWidth={1.5}
+              />
+            )}
           </div>
 
           <h1 className="text-2xl lg:text-3xl font-bold tracking-tight leading-none">
-            Bi360
+            {appName}
             <span className="block text-[10px] lg:text-xs font-semibold uppercase tracking-[0.3em] text-white/70 mt-2">
               by <span className="bg-gradient-to-r from-purple-300 to-pink-300 text-transparent bg-clip-text font-black drop-shadow-[0_0_12px_rgba(216,180,254,0.4)]">Bi-voo</span>
             </span>

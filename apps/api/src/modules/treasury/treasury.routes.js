@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import { auth } from '../../middlewares/auth.middleware.js'
 import { requireTenant } from '../../middlewares/tenant.middleware.js'
+import { requireModule } from "../../lib/subscription.js"
 import { hasPermission } from '../../middlewares/permission.middleware.js'
 import * as bankAccountController from './bankAccount.controller.js'
 import * as reconciliationController from './bankReconciliation.controller.js'
@@ -8,7 +9,7 @@ import { matchStatementLines } from './statementImport.service.js'
 
 const router = Router()
 
-router.use(auth, requireTenant)
+router.use(auth, requireTenant, requireModule("treasury"))
 
 router.get('/bank-accounts', hasPermission('accounting.entry.read'), bankAccountController.list)
 router.post('/bank-accounts', hasPermission('accounting.account.manage'), bankAccountController.create)

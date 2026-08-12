@@ -26,13 +26,78 @@ model Company {
   dbName       String  @unique
   active       Boolean @default(true)
 
+  // Subdominio de acceso: `slug`.dominio.com resuelve a esta empresa.
+  // Es la única forma de llegar al login del tenant, así que debe ser
+  // estable: cambiarlo invalida la URL que ya conocen sus usuarios.
+  slug String @unique
+
+  // Branding del login. Está duplicado a propósito con CompanyProfile de la
+  // BD del tenant: el login se pinta ANTES de autenticar, y resolverlo desde
+  // aquí evita abrir una conexión a la BD de la empresa para cada visita
+  // anónima (incluidos bots tanteando subdominios). La copia del tenant sigue
+  // siendo la que usan facturas y PDFs; ambas se escriben a la vez al
+  // crear/editar la empresa.
+  appName      String? // "Bi360" u otro nombre por empresa
+  logoUrl      String?
+  primaryColor String?
+
   // Empresa de demostración: al crearla se siembra con datos ficticios
   // (facturas, compras, cartera, contabilidad...) para poder mostrarla a
   // clientes sin cargar nada a mano. Solo marca el origen de los datos;
   // no cambia el comportamiento de ningún módulo.
   isDemo Boolean @default(false)
 
+  // Suscripción. El plan define qué módulos tiene contratados y cuánto paga;
+  // extraModules permite darle uno suelto sin cambiarle el plan (una empresa
+  // en Básico que además compró Contabilidad, por ejemplo).
+  planId       String?
+  plan         Plan?              @relation(fields: [planId], references: [id])
+  extraModules String[]           @default([])
+  subscription SubscriptionStatus @default(ACTIVE)
+
+  // El cobro se ancla a `subscribedAt` (o, si no hay, a la fecha de alta de la
+  // empresa): la próxima fecha es el siguiente aniversario mensual o anual de
+  // ese día. Así no hay que fijar un día suelto que se desincronice del alta.
+  billingCycle BillingCycle @default(MONTHLY)
+  subscribedAt DateTime?
+
   tickets SupportTicket[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// Estado de cobro de una empresa. Solo ACTIVE y TRIAL dan acceso a los
+// módulos; el resto deja entrar únicamente a lo marcado como core.
+// Cada cuánto se le cobra a la empresa. El precio del plan es mensual; en
+// ANNUAL se cobra doce veces ese valor una vez al año.
+enum BillingCycle {
+  MONTHLY
+  ANNUAL
+}
+
+enum SubscriptionStatus {
+  TRIAL
+  ACTIVE
+  PAST_DUE // pago vencido, todavía con acceso
+  SUSPENDED // sin acceso a los módulos contratados
+  CANCELLED
+}
+
+// Plan comercial: precio mensual y módulos incluidos. Se administra desde el
+// panel de SUPER_ADMIN, no está hardcodeado.
+model Plan {
+  id           String  @id @default(uuid())
+  code         String  @unique
+  name         String
+  description  String?
+  monthlyPrice Decimal @db.Decimal(14, 2) @default(0)
+  currency     String  @default("COP")
+  // Códigos del catálogo de src/lib/modules.js.
+  modules      String[] @default([])
+  active       Boolean @default(true)
+
+  companies Company[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -76,6 +141,26 @@ model SupportTicket {
   updatedAt DateTime @updatedAt
 }
 
+// Rol de una cuenta de plataforma. Define qué puede hacer dentro del panel
+// de administración: los códigos salen de src/lib/platformPermissions.js.
+// No tiene nada que ver con los roles de dentro de una empresa, que viven en
+// la BD de cada tenant.
+model PlatformRole {
+  id          String   @id @default(uuid())
+  code        String   @unique
+  name        String
+  description String?
+  permissions String[] @default([])
+  // Los roles de sistema (administrador, soporte) no se pueden eliminar:
+  // quedarse sin un rol con todos los permisos deja la plataforma sin gobierno.
+  system      Boolean  @default(false)
+
+  users PlatformUser[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
 // Cuentas de plataforma: administran empresas (crear/editar/desactivar),
 // no pertenecen a ninguna empresa y no operan datos de negocio.
 model PlatformUser {
@@ -86,20 +171,30 @@ model PlatformUser {
   active   Boolean @default(true)
   avatar   String?
 
+  roleId String?
+  role   PlatformRole? @relation(fields: [roleId], references: [id])
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
 
-// Índice email -> empresa, usado únicamente para que el login sepa
+// Índice (email, empresa) -> usuario, usado únicamente para que el login sepa
 // a qué BD de tenant conectarse antes de abrir esa conexión.
 // Se mantiene sincronizado cada vez que se crea/edita/borra un
 // User dentro de una BD de tenant. No guarda password.
+//
+// La clave es compuesta: un mismo correo puede ser usuario de varias
+// empresas. Por eso el login necesita saber en qué subdominio está para
+// desambiguar (ver resolveDirectoryEntry en auth.controller.js).
 model TenantUserDirectory {
-  email     String  @id
+  email     String
   companyId String
   userId    String
 
   updatedAt DateTime @updatedAt
+
+  @@id([email, companyId])
+  @@index([email])
 }
 
 // Catálogo de reportes descargables, compartido por toda la plataforma

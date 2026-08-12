@@ -59,13 +59,28 @@ import treasuryRoutes from "./modules/treasury/treasury.routes.js"
 import purchasePaymentRoutes from "./modules/purchases/purchasePayment.routes.js"
 import fixedAssetRoutes from "./modules/fixedAssets/fixedAsset.routes.js"
 import posRoutes from "./modules/pos/pos.routes.js"
+import publicTenantRoutes from "./modules/public/publicTenant.routes.js"
+import adminRoutes from "./modules/admin/admin.routes.js"
 
 
 dotenv.config()
 
 const app = express()
 
-app.use(cors())
+// Con subdominios por empresa el origen ya no es un valor fijo, es
+// `*.dominio.com`. CORS_ORIGIN_REGEX define qué familia de orígenes se
+// acepta (ver .env.example). Si no está definida se mantiene el
+// comportamiento permisivo de siempre, para no romper entornos ya montados.
+const corsOriginRegex = process.env.CORS_ORIGIN_REGEX
+  ? new RegExp(process.env.CORS_ORIGIN_REGEX)
+  : null
+
+app.use(cors({
+  origin: corsOriginRegex
+    // Sin Origin = petición no-navegador (curl, server-to-server): se deja pasar.
+    ? (origin, callback) => callback(null, !origin || corsOriginRegex.test(origin))
+    : true
+}))
 app.use(express.json())
 
 // health check
@@ -74,6 +89,12 @@ app.get('/api', (req, res) => {
 })
 //app.use("/uploads", express.static(path.join(__dirname, "uploads")))
 app.use("/uploads", express.static(path.join(process.cwd(), "uploads")))
+
+// Sin auth: branding del login resuelto por subdominio.
+app.use('/api/public', publicTenantRoutes)
+
+// Panel de plataforma: métricas, planes y suscripciones (solo SUPER_ADMIN).
+app.use('/api/admin', adminRoutes)
 
 app.use('/api/auth', authRoutes)
 app.use('/api/test', testRoutes)

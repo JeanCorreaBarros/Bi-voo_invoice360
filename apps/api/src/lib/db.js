@@ -83,15 +83,17 @@ const DB_NAME_PATTERN = /^[a-z][a-z0-9_]{2,58}$/
  * del schema tenant. No es transaccional con la BD platform: si falla
  * después de crear la BD, el llamador debe invocar dropTenantDatabase.
  */
-export async function provisionTenantDatabase(dbName) {
+export async function provisionTenantDatabase(dbName, { onStep } = {}) {
   if (!DB_NAME_PATTERN.test(dbName)) {
     throw new Error(`Nombre de base de datos inválido: ${dbName}`)
   }
 
+  onStep?.('Creando la base de datos de la empresa')
   await withAdminClient(async (client) => {
     await client.query(`CREATE DATABASE "${dbName}"`)
   })
 
+  onStep?.('Aplicando la estructura de tablas')
   await migrateTenantDatabase(dbName)
 }
 
@@ -123,6 +125,23 @@ export async function ensureAllTenantsMigrated() {
       await seedTenantRolesAndPermissions(tenantDb)
       await seedChartOfAccounts(tenantDb)
       await seedAccountingSettings(tenantDb)
+
+      // El logo/color que la empresa configuró en su perfil se copia a
+      // platform, que es de donde los lee el login y la pestaña del navegador
+      // sin necesidad de abrir su BD. Solo rellena huecos: si platform ya
+      // tiene valor, manda ese (es el que se acaba de guardar desde la app).
+      const profile = await tenantDb.companyProfile.findFirst()
+      if (profile && (company.logoUrl === null || company.primaryColor === null)) {
+        await platformDb.company.update({
+          where: { id: company.id },
+          data: {
+            ...(company.logoUrl === null && profile.logo ? { logoUrl: profile.logo } : {}),
+            ...(company.primaryColor === null && profile.primaryColor
+              ? { primaryColor: profile.primaryColor }
+              : {})
+          }
+        })
+      }
     } finally {
       await tenantDb.$disconnect()
     }
@@ -163,10 +182,20 @@ export async function ensureSuperAdmin() {
   const password = process.env.SUPER_ADMIN_PASSWORD || 'Admin123*'
   const hashedPassword = await bcrypt.hash(password, 10)
 
+  // Nace con el rol de administrador: es la única cuenta que existe en un
+  // entorno nuevo y sin permisos no podría ni entrar al panel.
+  const adminRole = await platformDb.platformRole.findUnique({ where: { code: 'admin' } })
+
   await platformDb.platformUser.upsert({
     where: { email },
     update: {},
-    create: { name: 'Super Admin', email, password: hashedPassword, active: true }
+    create: {
+      name: 'Super Admin',
+      email,
+      password: hashedPassword,
+      active: true,
+      ...(adminRole ? { roleId: adminRole.id } : {})
+    }
   })
 }
 

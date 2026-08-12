@@ -90,7 +90,7 @@ export default function AdminSoportePage() {
   useEffect(() => {
     try {
       const permissions: string[] = JSON.parse(localStorage.getItem("permissions") || "[]")
-      setAuthorized(permissions.includes("company.manage"))
+      setAuthorized(permissions.includes("platform.support.manage"))
     } catch {
       setAuthorized(false)
     }

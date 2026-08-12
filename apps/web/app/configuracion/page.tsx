@@ -5,6 +5,8 @@ import toast from "react-hot-toast"
 import { DashboardHeader } from "@/components/dashboard-header"
 import { motion, AnimatePresence } from "framer-motion"
 import { MobileBottomNav } from "@/components/mobile-bottom-nav"
+import { useBranding } from "@/lib/branding-context"
+import { useAuth } from "@/lib/auth-context"
 import {
   SaveIcon,
   PlusIcon,
@@ -225,6 +227,11 @@ const AI_EVENTS: AIEvent[] = [
 ]
 
 export default function ConfiguracionPage() {
+  const { refresh: refreshBranding } = useBranding()
+  const { user } = useAuth()
+  // La cuenta de plataforma no pertenece a ninguna empresa: todo lo que sale
+  // de la BD del tenant (resoluciones, IA) le está vedado.
+  const isTenantUser = Boolean(user?.companyId)
   const [activeTab, setActiveTab] = useState<TabId>("info-general")
   const [showNewResForm, setShowNewResForm] = useState(false)
 
@@ -235,6 +242,9 @@ export default function ConfiguracionPage() {
     city: "", department: "", primaryColor: "#1D4ED8",
   })
   const [empresaId, setEmpresaId] = useState<string | null>(null)
+  // Solo para la cuenta de plataforma: lista de empresas y cuál está editando.
+  const [companies, setCompanies] = useState<any[]>([])
+  const [selectedCompanyId, setSelectedCompanyId] = useState("")
   const [logo, setLogo] = useState<string | null>(null)
   const [logoFile, setLogoFile] = useState<File | null>(null)
   const [logoPreview, setLogoPreview] = useState<string | null>(null)
@@ -292,6 +302,46 @@ export default function ConfiguracionPage() {
     finally { setIsLoadingResoluciones(false) }
   }
 
+  // Vuelca los datos de una empresa en el formulario.
+  const aplicarEmpresa = (c: any) => {
+    setEmpresaId(c.id || null)
+    // Un tenant recibe el perfil combinado (campo `logo`); la master
+    // recibe la fila de plataforma, donde se llama `logoUrl`.
+    setLogo(getLogoUrl(c.logo ?? c.logoUrl) || null)
+    setLogoFile(null)
+    setLogoPreview(null)
+    setEmpresaData({
+      businessName: c.businessName || "", tradeName: c.tradeName || "",
+      nit: c.nit || "", dv: c.dv || "",
+      legalRepresentative: c.legalRepresentative || "", legalRepId: c.legalRepId || "",
+      taxRegime: c.taxRegime || "", taxResponsibility: c.taxResponsibility || "",
+      email: c.email || "", phone: c.phone || "",
+      address: c.address || "", city: c.city || "",
+      department: c.department || "", primaryColor: c.primaryColor || "#1D4ED8",
+    })
+  }
+
+  // La master elige a qué empresa le está tocando la configuración. Antes se
+  // cargaba data[0] —la última creada— sin decirlo, así que un logo subido
+  // desde aquí acababa en una empresa que nadie había seleccionado.
+  const seleccionarEmpresa = async (id: string) => {
+    setSelectedCompanyId(id)
+    if (!id) { setEmpresaId(null); setLogo(null); return }
+
+    try {
+      setIsLoadingCompany(true)
+      const token = sessionStorage.getItem("token")
+      const apiBase = process.env.NEXT_PUBLIC_API_URL || "https://plasticoslc.com/api/"
+      const res = await fetch(`${apiBase}companies/${id}`, {
+        headers: { Authorization: token ? `Bearer ${token}` : "", "Content-Type": "application/json" },
+      })
+      if (!res.ok) { toast.error("No se pudo cargar la empresa"); return }
+      const { data } = await res.json()
+      aplicarEmpresa(data)
+    } catch { toast.error("No se pudo cargar la empresa") }
+    finally { setIsLoadingCompany(false) }
+  }
+
   useEffect(() => {
     const load = async () => {
       try {
@@ -303,28 +353,28 @@ export default function ConfiguracionPage() {
         })
         if (res.ok) {
           const result = await res.json()
-          if (result.ok && result.data?.length > 0) {
-            const c = result.data[0]
-            setEmpresaId(c.id || null)
-            setLogo(getLogoUrl(c.logo) || null)
-            setEmpresaData({
-              businessName: c.businessName || "", tradeName: c.tradeName || "",
-              nit: c.nit || "", dv: c.dv || "",
-              legalRepresentative: c.legalRepresentative || "", legalRepId: c.legalRepId || "",
-              taxRegime: c.taxRegime || "", taxResponsibility: c.taxResponsibility || "",
-              email: c.email || "", phone: c.phone || "",
-              address: c.address || "", city: c.city || "",
-              department: c.department || "", primaryColor: c.primaryColor || "#1D4ED8",
-            })
+          const lista = result.ok ? (result.data ?? []) : []
+
+          if (isTenantUser) {
+            // Un tenant solo recibe la suya: no hay nada que elegir.
+            if (lista.length > 0) aplicarEmpresa(lista[0])
+          } else {
+            setCompanies(lista)
           }
         }
       } catch (e) { console.error(e) }
       finally { setIsLoadingCompany(false) }
     }
     load()
-    cargarResoluciones()
-    cargarAISettings()
-  }, [])
+
+    // Resoluciones y ajustes de IA viven en la BD de la empresa: la cuenta de
+    // plataforma no tiene ninguna y la API le responde 403. Pedirlos igual
+    // solo producía dos toasts de error en cada carga.
+    if (isTenantUser) {
+      cargarResoluciones()
+      cargarAISettings()
+    }
+  }, [isTenantUser])
 
   const cargarAISettings = async () => {
     try {
@@ -544,8 +594,12 @@ export default function ConfiguracionPage() {
       })
       if (!res.ok) throw new Error("Error al subir el logo")
       const result = await res.json()
-      setLogo(getLogoUrl(result.data?.logo) || null)
+      // El backend manda `logo`; `logoUrl` es el nombre del campo en platform.
+      setLogo(getLogoUrl(result.data?.logo ?? result.data?.logoUrl) || null)
       setLogoFile(null); setLogoPreview(null)
+      // Navbar, sidebar y pestaña leen del contexto de marca: sin esto habría
+      // que recargar la página para ver el logo nuevo.
+      refreshBranding()
       toast.success("Logo subido correctamente")
     } catch (e) { toast.error(e instanceof Error ? e.message : "Error al subir el logo") }
     finally { setIsUploadingLogo(false) }
@@ -566,6 +620,8 @@ export default function ConfiguracionPage() {
         body: JSON.stringify(empresaData),
       })
       if (!res.ok) throw new Error(isUpdate ? "Error al actualizar" : "Error al guardar")
+      // La razón social puede haber cambiado y es lo que sale en la pestaña.
+      refreshBranding()
       toast.success(isUpdate ? "Datos de empresa actualizados correctamente" : "Datos de empresa guardados correctamente")
     } catch (e) { toast.error(e instanceof Error ? e.message : "Error desconocido") }
     finally { setIsSavingCompany(false) }
@@ -641,6 +697,37 @@ export default function ConfiguracionPage() {
                   </Button>
                 </motion.div>
 
+                {!isTenantUser && (
+                  <motion.div variants={itemVariants} className="mb-6">
+                    <div className="rounded-xl border border-blue-100 bg-blue-50/60 p-4 flex flex-col sm:flex-row sm:items-center gap-3">
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold text-[hsl(209,79%,27%)]">Estás editando la configuración de una empresa</p>
+                        <p className="text-xs text-gray-600 mt-0.5">
+                          El logo y los datos que guardes aquí son de la empresa seleccionada, no de la plataforma.
+                        </p>
+                      </div>
+                      <select
+                        value={selectedCompanyId}
+                        onChange={(e) => seleccionarEmpresa(e.target.value)}
+                        className="h-11 px-3 rounded-xl border border-gray-200 bg-white text-sm font-semibold text-gray-900 shadow-sm sm:ml-auto sm:min-w-[18rem]"
+                      >
+                        <option value="">Selecciona una empresa…</option>
+                        {companies.map((c) => (
+                          <option key={c.id} value={c.id}>{c.businessName}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </motion.div>
+                )}
+
+                {!isTenantUser && !empresaId ? (
+                  <div className="rounded-xl border border-dashed border-gray-200 bg-white p-12 text-center">
+                    <Building2 className="h-10 w-10 text-gray-200 mx-auto mb-3" />
+                    <p className="text-sm text-gray-500">
+                      Elige arriba la empresa cuya configuración quieres ver o modificar.
+                    </p>
+                  </div>
+                ) : (
                 <Tabs defaultValue="info-general" className="w-full">
                   <TabsList className="mb-6">
                     <TabsTrigger value="info-general">Información General</TabsTrigger>
@@ -1231,6 +1318,7 @@ export default function ConfiguracionPage() {
                     </motion.div>
                   </TabsContent>
                 </Tabs>
+                )}
               </motion.main>
             </div>
           </div>

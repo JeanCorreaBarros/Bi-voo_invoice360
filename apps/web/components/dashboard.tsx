@@ -5,6 +5,7 @@ import { DashboardHeader } from "./dashboard-header"
 import { SummaryCards } from "./summary-cards"
 import { InvoiceList } from "./invoice-list"
 import { LoginPage } from "./login-page"
+import { PlatformDashboard } from "./platform-dashboard"
 import { PlcLoader } from "./plc-loader"
 import { useAuth } from "@/lib/auth-context"
 import { MobileBottomNav } from "@/components/mobile-bottom-nav"
@@ -17,15 +18,6 @@ export function Dashboard() {
   const router = useRouter()
   const { user, isLoading } = useAuth()
 
-  // Los SUPER_ADMIN no pertenecen a ninguna empresa: este dashboard de
-  // facturación no es para ellos (todo lo que pide requiere tenant y
-  // les daría 403). Se van directo al panel de empresas.
-  useEffect(() => {
-    if (user && !user.companyId) {
-      router.replace("/admin/empresas")
-    }
-  }, [user, router])
-
   // Mostrar loader mientras se valida la sesión
   if (isLoading) {
     return <PlcLoader />
@@ -36,9 +28,11 @@ export function Dashboard() {
     return <LoginPage />
   }
 
-  // SUPER_ADMIN: loader mientras se completa la redirección de arriba
+  // La cuenta master no pertenece a ninguna empresa: este dashboard de
+  // facturación no es para ella (todo lo que pide requiere tenant y le daría
+  // 403). En la raíz ve el panel de plataforma, que es su pantalla de inicio.
   if (!user.companyId) {
-    return <PlcLoader />
+    return <PlatformDashboard />
   }
 
   return (

@@ -2,6 +2,9 @@
 
 import { useState, useEffect } from "react"
 import { useAuth } from "@/lib/auth-context"
+import { isMasterUser, visibleNavItems } from "@/lib/nav-access"
+import { useBranding } from "@/lib/branding-context"
+import { BrandMark } from "@/components/brand-mark"
 import { useRouter, usePathname } from "next/navigation"
 import { motion, AnimatePresence } from "framer-motion"
 
@@ -22,6 +25,8 @@ import {
   ChevronRight,
   DollarSign,
   Building2,
+  LayoutDashboard,
+  Layers,
   Palette,
   Rocket,
   User,
@@ -45,24 +50,26 @@ import {
    NAV DATA
 ───────────────────────────────────────────── */
 const navItems = [
-  { icon: FileText, label: "Facturas", section: "principal", href: "/" },
-  { icon: ShoppingCart, label: "Compras", section: "gestion", href: "/compras" },
-  { icon: BookOpen, label: "Contabilidad", section: "principal", href: "/contabilidad", permission: "accounting.entry.read" },
-  { icon: Boxes, label: "Inventario", section: "principal", href: "/inventario" },
-  { icon: Store, label: "POS", section: "principal", href: "/pos", permission: "pos.sell" },
-  { icon: DollarSign, label: "Cartera", section: "gestion", href: "/cartera" },
-  { icon: BarChart3, label: "Reportes", section: "gestion", href: "/reportes" },
+  { icon: FileText, label: "Facturas", section: "principal", href: "/", module: "invoicing" },
+  { icon: ShoppingCart, label: "Compras", section: "gestion", href: "/compras", module: "purchases" },
+  { icon: BookOpen, label: "Contabilidad", section: "principal", href: "/contabilidad", permission: "accounting.entry.read", module: "accounting" },
+  { icon: Boxes, label: "Inventario", section: "principal", href: "/inventario", module: "inventory" },
+  { icon: Store, label: "POS", section: "principal", href: "/pos", permission: "pos.sell", module: "pos" },
+  { icon: DollarSign, label: "Cartera", section: "gestion", href: "/cartera", module: "receivables" },
+  { icon: BarChart3, label: "Reportes", section: "gestion", href: "/reportes", module: "reports" },
   { icon: Users, label: "Clientes", section: "gestion", href: "/clientes" },
-  { icon: Calculator, label: "Proveedores", section: "gestion", href: "/proveedores" },
-  { icon: FileMinus, label: "Notas Crédito", section: "gestion", href: "/notas-credito" },
-  { icon: FilePlus2, label: "Notas Débito", section: "gestion", href: "/notas-debito" },
-  { icon: FileStack, label: "Documento Soporte", section: "gestion", href: "/documento-soporte" },
-  { icon: CreditCard, label: "Usuarios", section: "gestion", href: "/usuarios" },
+  { icon: Calculator, label: "Proveedores", section: "gestion", href: "/proveedores", module: "purchases" },
+  { icon: FileMinus, label: "Notas Crédito", section: "gestion", href: "/notas-credito", module: "documents" },
+  { icon: FilePlus2, label: "Notas Débito", section: "gestion", href: "/notas-debito", module: "documents" },
+  { icon: FileStack, label: "Documento Soporte", section: "gestion", href: "/documento-soporte", module: "documents" },
+  { icon: LayoutDashboard, label: "Panel", section: "gestion", href: "/", permission: "platform.companies.read" },
+  { icon: CreditCard, label: "Usuarios", section: "gestion", href: "/usuarios", masterPermission: "platform.users.manage" },
   { icon: Settings, label: "Configuración", section: "otros", href: "/configuracion" },
   { icon: HelpCircle, label: "Centro de Ayuda", section: "otros", href: "/ayuda" },
-  { icon: Building2, label: "Empresas", section: "otros", href: "/admin/empresas", permission: "company.manage" },
-  { icon: LifeBuoy, label: "Soporte", section: "otros", href: "/admin/soporte", permission: "company.manage" },
-  { icon: Palette, label: "Diseño login", section: "otros", href: "/admin/login-design", permission: "company.manage" },
+  { icon: Building2, label: "Empresas", section: "otros", href: "/admin/empresas", permission: "platform.companies.manage" },
+  { icon: Layers, label: "Planes", section: "otros", href: "/admin/planes", permission: "platform.plans.manage" },
+  { icon: LifeBuoy, label: "Soporte", section: "otros", href: "/admin/soporte", permission: "platform.support.manage" },
+  { icon: Palette, label: "Diseño login", section: "otros", href: "/admin/login-design", permission: "platform.branding.manage" },
 ]
 
 const SECTIONS = [
@@ -73,9 +80,9 @@ const SECTIONS = [
 
 // Bottom nav tabs (mobile only)
 const mainTabs = [
-  { icon: FileText, label: "Facturas", href: "/" },
-  { icon: DollarSign, label: "Cartera", href: "/cartera" },
-  { icon: ShoppingCart, label: "Compras", href: "/compras" },
+  { icon: FileText, label: "Facturas", href: "/", module: "invoicing" },
+  { icon: DollarSign, label: "Cartera", href: "/cartera", module: "receivables" },
+  { icon: ShoppingCart, label: "Compras", href: "/compras", module: "purchases" },
   { icon: Users, label: "Clientes", href: "/clientes" },
 ]
 
@@ -99,6 +106,7 @@ function DesktopSidebar({
   onClose: () => void
 }) {
   const { user, logout } = useAuth()
+  const { name: brandName } = useBranding()
   const router = useRouter()
   const isActive = useIsActive()
 
@@ -142,12 +150,12 @@ function DesktopSidebar({
           >
             {/* Header */}
             <div className="flex items-center justify-between px-4 py-4 border-b border-white/5">
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-3 min-w-0">
                 <div className="w-10 h-10 rounded-[14px] bg-[#1a1f2c] flex items-center justify-center border border-white/10 shadow-[inset_0_1px_1px_rgba(255,255,255,0.05)]">
-                  <Rocket className="w-5 h-5 text-[hsl(209,79%,55%)]" strokeWidth={2.5} />
+                  <BrandMark iconClassName="w-5 h-5 text-[hsl(209,79%,55%)]" />
                 </div>
-                <div>
-                  <p className="text-white font-bold text-sm leading-tight">Bi360</p>
+                <div className="min-w-0">
+                  <p title={brandName} className="text-white font-bold text-sm leading-tight truncate">{brandName}</p>
                   <p className="text-[hsl(228,5%,45%)] text-[10px]">by Bi-voo</p>
                 </div>
               </div>
@@ -164,9 +172,10 @@ function DesktopSidebar({
             {/* Nav sections */}
             <div className="flex-1 overflow-y-auto py-3 px-2 space-y-5">
               {SECTIONS.map((section) => {
-                const items = navItems.filter(
-                  (i) => i.section === section.key && (!i.permission || user?.permissions?.includes(i.permission))
-                )
+                const items = visibleNavItems(navItems, user).filter((i) => i.section === section.key)
+                // La cuenta master deja secciones enteras vacías: sin esto
+                // quedaría el título "Principal" sin nada debajo.
+                if (items.length === 0) return null
                 return (
                   <div key={section.key}>
                     <p className="text-[10px] font-bold uppercase tracking-widest text-[hsl(228,5%,35%)] px-3 mb-1.5">
@@ -243,6 +252,7 @@ function DesktopSidebar({
 ───────────────────────────────────────────── */
 export function DashboardHeader() {
   const { user, logout } = useAuth()
+  const { name: brandName } = useBranding()
   const router = useRouter()
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const isActive = useIsActive()
@@ -268,23 +278,19 @@ export function DashboardHeader() {
             </button>
 
             {/* Logo */}
-            <div className="flex items-center gap-2">
-              <div className="w-9 h-9 rounded-lg bg-[hsl(209,79%,35%,0.1)] hidden sm:flex items-center justify-center p-1 border border-border">
-                <Rocket className="w-5 h-5 text-[hsl(209,79%,35%)]" />
+            <div className="flex items-center gap-2 min-w-0 max-w-[15rem]">
+              <div className="w-9 h-9 rounded-lg bg-[hsl(209,79%,35%,0.1)] hidden sm:flex items-center justify-center p-1 border border-border shrink-0">
+                <BrandMark iconClassName="w-5 h-5 text-[hsl(209,79%,35%)]" />
               </div>
-              <span className="text-[hsl(209,79%,27%)] font-bold text-sm font-sans">
-                Bi360
+              <span title={brandName} className="text-[hsl(209,79%,27%)] font-bold text-sm font-sans truncate">
+                {brandName}
               </span>
             </div>
 
             {/* Desktop inline nav */}
             <nav className="hidden lg:flex items-center gap-1 ml-4" aria-label="Navegación principal">
-              {navItems
-                .filter(
-                  (item) =>
-                    item.section === "principal" &&
-                    (!item.permission || user?.permissions?.includes(item.permission))
-                )
+              {visibleNavItems(navItems, user)
+                .filter((item) => item.section === "principal")
                 .map((item) => {
                   const active = isActive(item.href)
                   return (
@@ -340,13 +346,25 @@ export function DashboardHeader() {
                     <Settings className="mr-2 h-4 w-4" />
                     <span>Configuración</span>
                   </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onClick={() => handleNavigation("/ayuda")}
-                    className="cursor-pointer rounded-lg"
-                  >
-                    <HelpCircle className="mr-2 h-4 w-4" />
-                    <span>Centro de Ayuda</span>
-                  </DropdownMenuItem>
+                  {isMasterUser(user) ? (
+                    user?.permissions?.includes("platform.support.manage") && (
+                      <DropdownMenuItem
+                        onClick={() => handleNavigation("/admin/soporte")}
+                        className="cursor-pointer rounded-lg"
+                      >
+                        <LifeBuoy className="mr-2 h-4 w-4" />
+                        <span>Soporte</span>
+                      </DropdownMenuItem>
+                    )
+                  ) : (
+                    <DropdownMenuItem
+                      onClick={() => handleNavigation("/ayuda")}
+                      className="cursor-pointer rounded-lg"
+                    >
+                      <HelpCircle className="mr-2 h-4 w-4" />
+                      <span>Centro de Ayuda</span>
+                    </DropdownMenuItem>
+                  )}
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onClick={handleLogout} className="cursor-pointer rounded-lg text-red-600 focus:text-red-600 focus:bg-red-50">
                     <LogOut className="mr-2 h-4 w-4" />
@@ -369,6 +387,7 @@ export function DashboardHeader() {
 ───────────────────────────────────────────── */
 export function MobileBottomNav() {
   const { user, logout } = useAuth()
+  const { name: brandName } = useBranding()
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const router = useRouter()
   const isActive = useIsActive()
@@ -465,12 +484,12 @@ export function MobileBottomNav() {
             >
               {/* Header */}
               <div className="flex items-center justify-between px-4 py-4 border-b border-white/5">
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-3 min-w-0">
                   <div className="w-10 h-10 rounded-[14px] bg-[#1a1f2c] flex items-center justify-center border border-white/10 shadow-[inset_0_1px_1px_rgba(255,255,255,0.05)]">
-                    <Rocket className="w-5 h-5 text-[hsl(209,79%,55%)]" strokeWidth={2.5} />
+                    <BrandMark iconClassName="w-5 h-5 text-[hsl(209,79%,55%)]" />
                   </div>
-                  <div>
-                    <p className="text-white font-bold text-sm leading-tight">Bi360</p>
+                  <div className="min-w-0">
+                    <p title={brandName} className="text-white font-bold text-sm leading-tight truncate">{brandName}</p>
                     <p className="text-[hsl(228,5%,45%)] text-[10px]">by Bi-voo</p>
                   </div>
                 </div>
@@ -486,9 +505,8 @@ export function MobileBottomNav() {
               {/* Nav */}
               <div className="flex-1 overflow-y-auto py-3 px-2 space-y-5">
                 {SECTIONS.map((section) => {
-                  const items = navItems.filter(
-                    (i) => i.section === section.key && (!i.permission || user?.permissions?.includes(i.permission))
-                  )
+                  const items = visibleNavItems(navItems, user).filter((i) => i.section === section.key)
+                  if (items.length === 0) return null
                   return (
                     <div key={section.key}>
                       <p className="text-[10px] font-bold uppercase tracking-widest text-[hsl(228,5%,35%)] px-3 mb-1.5">

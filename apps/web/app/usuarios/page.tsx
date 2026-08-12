@@ -11,6 +11,8 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import toast from "react-hot-toast"
 import { MobileBottomNav } from "@/components/mobile-bottom-nav"
+import { PlatformUsers } from "@/components/platform-users"
+import { useAuth } from "@/lib/auth-context"
 
 const _apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000/api/"
 const API_BASE = _apiUrl.endsWith("/") ? _apiUrl.slice(0, -1) : _apiUrl
@@ -209,7 +211,7 @@ function RoleCard({ role, onEdit, onDelete }: { role: Role; onEdit: (r: Role) =>
 }
 
 // ─── Main Page ───────────────────────────────────────────────────────
-export default function UsuariosPage() {
+function TenantUsersPage() {
   const [activeTab, setActiveTab] = useState<"usuarios" | "roles">("usuarios")
 
   // Users state
@@ -797,4 +799,16 @@ export default function UsuariosPage() {
       </Dialog>
     </div>
   )
+}
+/**
+ * /usuarios sirve a dos poblaciones distintas que viven en BDs distintas:
+ * las cuentas de plataforma (sin empresa) y los usuarios de cada empresa.
+ * Son componentes separados porque no comparten ni endpoint ni modelo.
+ */
+export default function UsuariosPage() {
+  const { user, isLoading } = useAuth()
+
+  if (isLoading) return null
+
+  return user && !user.companyId ? <PlatformUsers /> : <TenantUsersPage />
 }

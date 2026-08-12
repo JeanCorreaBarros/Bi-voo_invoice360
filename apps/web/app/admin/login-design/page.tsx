@@ -125,7 +125,7 @@ export default function LoginDesignLab() {
   useEffect(() => {
     try {
       const permissions: string[] = JSON.parse(localStorage.getItem("permissions") || "[]");
-      setAuthorized(permissions.includes("company.manage"));
+      setAuthorized(permissions.includes("platform.branding.manage"));
     } catch {
       setAuthorized(false);
     }
