@@ -1,11 +1,12 @@
 import { parseStock, recordInitialStock } from '../../lib/stockConsumption.js'
 import { hasFraction } from '../../lib/quantity.js'
+import { parseTaxPercent } from '../../lib/tax.js'
 import { moveStockInTx } from './inventory.service.js'
 
 export async function createProduct(db, data, userId) {
   const stock = parseStock(data.stock, data)
   return db.$transaction(async (tx) => {
-    const product = await tx.product.create({ data: { ...data, stock } })
+    const product = await tx.product.create({ data: { ...data, stock, taxPercent: parseTaxPercent(data.taxPercent) } })
     await recordInitialStock(tx, product, userId)
     return product
   })
@@ -38,6 +39,8 @@ export async function updateProduct(db, id, { stock, ...data }, userId) {
   if (!product) {
     throw new Error('Producto no encontrado')
   }
+
+  if (data.taxPercent !== undefined) data.taxPercent = parseTaxPercent(data.taxPercent)
 
   return db.$transaction(async (tx) => {
     if (data.allowsDecimals === false && product.allowsDecimals && hasFraction(stock ?? product.stock)) {

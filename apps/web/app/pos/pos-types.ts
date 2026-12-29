@@ -10,6 +10,7 @@ export type PosProduct = {
   price: number
   stock: number
   allowsDecimals: boolean
+  taxPercent: number | null
   category: string | null
 }
 
@@ -22,6 +23,7 @@ export type CartLine = {
   quantity: number
   stock: number
   allowsDecimals: boolean
+  taxPercent: number | null
   type: PosProduct["type"]
 }
 
@@ -72,6 +74,8 @@ export type SaleResult = {
       orderItemQuantity: string | number
       orderItemPrice: string | number
       orderItemFinalAmount: string | number
+      orderItemIva: string | number
+      orderItemDesc: string | number
     }>
   }
   payments: Array<{ method: PaymentMethod; amount: string | number; reference: string | null }>

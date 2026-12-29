@@ -12,6 +12,7 @@ router.use(auth, requireTenant, requireModule("documents"))
 
 router.post('/', hasPermission('document.manage'), audit({ action: 'CREATE', module: 'CREDIT_NOTE' }), controller.create)
 router.get('/', hasPermission('document.read'), controller.list)
+router.get('/invoice/:invoiceId', hasPermission('document.manage'), controller.returnable)
 router.get('/:id', hasPermission('document.read'), controller.getById)
 
 export default router

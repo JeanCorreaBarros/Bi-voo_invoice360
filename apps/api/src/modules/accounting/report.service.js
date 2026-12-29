@@ -449,8 +449,9 @@ export async function getCustomerStatement(db, nit) {
   let totalBalance = 0
   const rows = invoices.map((inv) => {
     const paid = inv.payments.reduce((sum, p) => sum + Number(p.amount), 0)
-    const total = Number(inv.orderTotalAfterTax)
-    const balance = total - paid
+    // Lo que vale hoy, con sus notas. Una anulada no debe nada.
+    const total = Number(inv.orderTotalAmountDue ?? inv.orderTotalAfterTax)
+    const balance = inv.status === 'CANCELLED' ? 0 : total - paid
     totalBalance += balance
     return {
       invoiceId: inv.id,
@@ -480,7 +481,7 @@ export async function getSupplierStatement(db, nit) {
   const rows = purchases.map((p) => {
     const paid = p.payments.reduce((sum, pay) => sum + Number(pay.amount), 0)
     const total = Number(p.total)
-    const balance = total - paid
+    const balance = p.status === 'CANCELLED' ? 0 : total - paid
     totalBalance += balance
     return {
       purchaseId: p.id,

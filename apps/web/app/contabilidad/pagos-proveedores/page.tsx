@@ -1,5 +1,6 @@
 "use client"
 
+import { purchaseStatusLabel } from "@/lib/status"
 import { useEffect, useState } from "react"
 import toast, { Toaster } from "react-hot-toast"
 import { Button } from "@/components/ui/button"
@@ -173,7 +174,7 @@ export default function PagosProveedoresPage() {
                     </td>
                     <td className="px-5 py-3">
                       <span className={`text-xs px-2 py-1 rounded-full font-medium ${p.status === "CANCELLED" ? "bg-red-100 text-red-600" : "bg-gray-100 text-gray-600"}`}>
-                        {p.status}
+                        {purchaseStatusLabel(p.status)}
                       </span>
                     </td>
                     <td className="px-5 py-3">

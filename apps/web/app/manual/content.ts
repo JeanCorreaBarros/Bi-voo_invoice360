@@ -211,7 +211,7 @@ export const MANUAL: Section[] = [
           "Oprime **Crear factura** y elige el tipo de documento: Factura de venta o Nota de venta.",
           "Busca el cliente por nombre, correo o teléfono. Si es nuevo, créalo con el botón + del mismo campo.",
           "Revisa la fecha y la **forma de pago**. Si es a crédito, el plazo define la fecha de vencimiento.",
-          "Busca cada producto, ajusta cantidad, precio y descuento, y elige el **impuesto** de la línea (empieza en 0 %). Con **Agregar ítem** sumas más líneas.",
+          "Busca cada producto, ajusta cantidad, precio y descuento, y revisa el **impuesto** de la línea: trae el IVA del producto, y si no lo tiene definido empieza en 0 %. Con **Agregar ítem** sumas más líneas.",
           "Con **Previsualizar** ves cómo queda. Luego oprime **Guardar Borrador**: en ese momento toma número y descuenta el inventario.",
           "Vuelve a **Facturas → Borrador**, abre la factura y cambia el estado de abajo a la derecha de **Borrador** a **Pendiente**.",
         ],
@@ -236,12 +236,12 @@ export const MANUAL: Section[] = [
         intro: "Sirve para pagos completos o abonos. El saldo y la cartera se actualizan al instante.",
         steps: [
           "Abre la factura y oprime **Registrar Pago**, o **Pagar** en la lista.",
-          "Deja el valor completo o escribe el abono y oprime **Realizar Pago**.",
-          "Confirma con **Aceptar**. Si queda saldo, la factura pasa a Pago Parcial.",
+          "Deja el valor completo o escribe el abono.",
+          "En **¿Cómo pagó?** elige efectivo, transferencia, tarjeta, Nequi, Daviplata u otro, y oprime **Guardar pago**. Si queda saldo, la factura pasa a Pago Parcial.",
         ],
         notes: [
-          "Desde esta pantalla el pago queda registrado en efectivo.",
-          "No uses el cambio de estado a «Pagada» para cobrar: ese camino no registra el dinero recibido.",
+          "Elegir el estado **Pagada** abre esta misma ventana: una factura solo queda pagada cuando se registra el dinero.",
+          "Si una factura aparece Pagada pero con saldo, se marcó a mano en una versión anterior. Registra el pago que falta.",
         ],
         images: [{ src: "factura-pago", alt: "Ventana para registrar un pago" }],
       },
@@ -265,12 +265,13 @@ export const MANUAL: Section[] = [
         module: "documents",
         intro: "La nota crédito baja el valor de una factura por una devolución. La nota débito lo sube, por ejemplo por intereses de mora.",
         steps: [
-          "**Nota crédito**: oprime **Nueva Nota Crédito**, elige la factura, escribe cuántas unidades devuelve de cada producto y el motivo. La mercancía vuelve al inventario.",
-          "**Nota débito**: oprime **Nueva Nota Débito**, elige la factura, escribe el concepto, los valores a cobrar y el motivo. No mueve inventario.",
+          "**Nota crédito**: oprime **Nueva Nota Crédito**, elige la factura, escribe cuántas unidades devuelve de cada producto y el motivo. Ves el subtotal, el IVA y el total antes de guardar. La mercancía vuelve al inventario.",
+          "**Nota débito**: oprime **Nueva Nota Débito**, elige la factura, escribe el concepto, los valores a cobrar con su IVA y el motivo. No mueve inventario.",
         ],
         notes: [
-          "La nota crédito descuenta el precio del producto sin el IVA. Consulta con tu contador cómo registrar el impuesto.",
-          "Las notas no crean comprobante contable automático: regístralo en Contabilidad → Comprobantes.",
+          "La nota crédito usa el precio, el descuento y el IVA de la factura, y no deja devolver más de lo vendido.",
+          "Si la factura ya estaba pagada, el programa te avisa cuánto queda a favor del cliente. La devolución del dinero no se registra sola.",
+          "Si la factura tiene comprobante automático, la nota crea el suyo. Las notas de versiones anteriores no llevan IVA ni comprobante y no se cambian.",
         ],
         images: [
           { src: "nota-credito", alt: "Nueva nota crédito" },
@@ -370,7 +371,7 @@ export const MANUAL: Section[] = [
           "Si el cliente pide la venta a su nombre, selecciónalo o créalo con **Nuevo cliente**. Si no, queda como Consumidor Final.",
           "Oprime **Guardar y facturar**. Verás el cambio y podrás **Imprimir** el tiquete.",
         ],
-        notes: ["Al precio del producto se le suma el IVA del 19 %. Escribe en el catálogo el precio sin IVA."],
+        notes: ["Al precio se le suma el IVA de cada producto, o el 19 % si no lo tiene definido. Escribe en el catálogo el precio sin IVA."],
         images: [
           { src: "pos", alt: "Productos y carrito del POS" },
           { src: "pos-cobrar", alt: "Formas de pago" },
@@ -393,10 +394,12 @@ export const MANUAL: Section[] = [
         steps: [
           "Oprime **Nueva Compra**, busca el proveedor y escribe el número de su factura.",
           "Elige el producto, la cantidad y el **costo unitario sin IVA**, y oprime **Agregar a la lista**. Repite con cada producto.",
+          "Revisa el **IVA** de cada producto: trae el del catálogo y lo puedes cambiar según la factura del proveedor. Abajo ves subtotal, IVA y total.",
           "Oprime **Guardar Compra**.",
+          "Para corregirla usa **Editar**. Con **Anular** la mercancía sale del inventario y se anula su comprobante.",
         ],
         notes: [
-          "Al guardar se suma el 19 % de IVA. Por eso el total de la lista de compras es mayor que el de la ventana.",
+          "No se puede anular una compra con pagos registrados ni si ya vendiste parte de la mercancía.",
           "El producto y el proveedor deben existir antes. Los servicios no se compran por aquí.",
         ],
         images: [
@@ -463,11 +466,15 @@ export const MANUAL: Section[] = [
         steps: [
           "Oprime **Nuevo Producto** y escribe nombre, SKU o referencia y precio de venta.",
           "Si ya tienes existencia, llena **Stock Inicial** y **Costo Unitario**.",
+          "Elige el **IVA**: 19 %, 5 % o 0 %. El precio y el costo van sin IVA.",
           "Escribe la unidad y, si quieres avisos, el stock mínimo y máximo.",
           "Activa **Permite decimales** si lo vendes por kilo, metro o litro. Apagado, solo acepta cantidades enteras.",
           "En la lista, el lápiz edita, el botón de encendido activa o desactiva y el último icono abre las **Variantes** (tallas, colores).",
         ],
-        notes: ["El código de barras es el que lee el POS."],
+        notes: [
+          "Los productos creados antes aparecen con IVA **Sin definir**: el POS y las compras les ponen 19 %. Corrige los que sean de 5 % o 0 %; con Importar los cambias todos a la vez.",
+          "El código de barras es el que lee el POS.",
+        ],
         images: [
           { src: "catalogo", alt: "Catálogo de productos" },
           { src: "producto-nuevo", alt: "Formulario de producto nuevo" },
@@ -491,6 +498,7 @@ export const MANUAL: Section[] = [
         notes: [
           "Los artículos se reconocen por el SKU. Los nuevos necesitan SKU, nombre y precio de venta.",
           "La existencia solo se carga en artículos nuevos. La de los que ya existen se corrige en Existencias.",
+          "En la columna **IVA %** escribe 19, 5 o 0.",
           "Una celda vacía no borra el dato que ya tenías.",
           "Con **Deshacer**, en Importaciones anteriores, todo vuelve a como estaba. No se puede si ya usaste o editaste esos artículos.",
           "La existencia inicial entra al inventario, pero no crea comprobante contable. Si vienes de otro programa, usa Saldos Iniciales.",
@@ -601,7 +609,7 @@ export const MANUAL: Section[] = [
         permission: "accounting.entry.read",
         module: "accounting",
         needs: "Configuración contable",
-        intro: "Al facturar, comprar, cobrar o pagar, Bi360 crea solo el comprobante contable. No necesita inteligencia artificial.",
+        intro: "Al facturar, comprar, cobrar, pagar o hacer notas crédito y débito, Bi360 crea solo el comprobante contable. No necesita inteligencia artificial.",
         steps: [
           "En **Configuración Contable** revisa con tu contador las cuentas de ventas, IVA, cartera, inventario, costo, proveedores, caja y bancos. Oprime **Guardar Configuración**.",
           "Ve a **Configuración → Integración IA → Eventos de Automatización**.",

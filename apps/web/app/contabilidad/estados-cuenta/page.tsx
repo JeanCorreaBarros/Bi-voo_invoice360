@@ -1,5 +1,6 @@
 "use client"
 
+import { invoiceStatusLabel, purchaseStatusLabel } from "@/lib/status"
 import { useEffect, useState } from "react"
 import { useAiEvent } from "@/hooks/use-ai-event"
 import { AiSuggestButton } from "@/components/ai-suggest-button"
@@ -164,7 +165,7 @@ export default function EstadosCuentaPage() {
                         <td className="px-5 py-3 text-sm text-right whitespace-nowrap">{money(r.total)}</td>
                         <td className="px-5 py-3 text-sm text-right whitespace-nowrap">{money(r.paid)}</td>
                         <td className="px-5 py-3 text-sm text-right font-semibold whitespace-nowrap">{money(r.balance)}</td>
-                        <td className="px-5 py-3 text-xs text-gray-500 whitespace-nowrap">{r.status}</td>
+                        <td className="px-5 py-3 text-xs text-gray-500 whitespace-nowrap">{invoiceStatusLabel(r.status)}</td>
                       </tr>
                     ))
                   : supplierRows.map((r) => (
@@ -174,7 +175,7 @@ export default function EstadosCuentaPage() {
                         <td className="px-5 py-3 text-sm text-right whitespace-nowrap">{money(r.total)}</td>
                         <td className="px-5 py-3 text-sm text-right whitespace-nowrap">{money(r.paid)}</td>
                         <td className="px-5 py-3 text-sm text-right font-semibold whitespace-nowrap">{money(r.balance)}</td>
-                        <td className="px-5 py-3 text-xs text-gray-500 whitespace-nowrap">{r.status}</td>
+                        <td className="px-5 py-3 text-xs text-gray-500 whitespace-nowrap">{purchaseStatusLabel(r.status)}</td>
                       </tr>
                     ))}
               </tbody>

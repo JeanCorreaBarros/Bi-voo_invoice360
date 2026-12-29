@@ -1,7 +1,12 @@
 import { causeInvoiceSale } from '../../lib/accountingHooks.js'
 import { consumeStock, reverseInvoiceStock } from '../../lib/stockConsumption.js'
 import { parseQuantity } from '../../lib/quantity.js'
-import { voidEntriesOfDocument } from '../accounting/journalEntry.service.js'
+import { taxPercentOf } from '../../lib/tax.js'
+import { round2, voidEntriesOfDocument } from '../accounting/journalEntry.service.js'
+
+// Estos los pone el programa al registrar pagos, notas o anular: escogerlos a
+// mano dejaba facturas «pagadas» sin que el dinero quedara en ninguna parte.
+const AUTOMATIC_STATUS = ['PAID', 'PARTIAL', 'CANCELLED']
 
 // `createInvoice` abre su propia transacción; `createInvoiceCore` es la
 // misma lógica pero recibe un `tx` ya abierto, para poder componerla con
@@ -62,7 +67,7 @@ export async function createInvoiceCore(tx, data) {
       const price = Number(item.orderItemPrice || product.price)
       const subtotal = price * quantity
       const itemDesc = Number(item.orderItemDesc ?? 0)
-      const iva = Number(item.orderItemIva !== undefined ? item.orderItemIva : subtotal * 0.19)
+      const iva = item.orderItemIva !== undefined ? Number(item.orderItemIva) : round2((subtotal - itemDesc) * taxPercentOf(product, item.taxPercent) / 100)
       const total = Number(item.orderItemFinalAmount || subtotal + iva - itemDesc)
 
       // ✅ VALIDAR DATOS ENVIADOS vs CALCULADOS
@@ -102,6 +107,7 @@ export async function createInvoiceCore(tx, data) {
 
     // Base después de descuento
     const taxableBase = totalBeforeTax - globalDiscount
+    const totalItemDesc = productsCache.reduce((sum, item) => sum + item.itemDesc, 0)
 
     // Retenciones (si aplican)
     const reteFuente = taxableBase * (reteFuentePercent / 100)
@@ -138,7 +144,7 @@ export async function createInvoiceCore(tx, data) {
 
     const invoice = await tx.invoice.create({
       data: {
-        status: data.status || "PENDING",
+        status: data.status && !AUTOMATIC_STATUS.includes(data.status) ? data.status : "PENDING",
         dianStatus: "PENDING",
 
         orderId: nextNumber,
@@ -183,7 +189,7 @@ export async function createInvoiceCore(tx, data) {
         orderTotalAfterTax: totalAfterTax,
         orderTotalAmountDue: grandTotal,
 
-        orderAmountPaid: data.orderAmountPaid ?? grandTotal,
+        orderAmountPaid: 0, // lo suben los pagos (payment.service)
         dueDate: calculatedDueDate
       }
     })
@@ -247,7 +253,7 @@ export async function createInvoiceCore(tx, data) {
       invoiceId: invoice.id,
       date: orderDateObj,
       userId: data.userId,
-      subtotal: totalBeforeTax,
+      subtotal: round2(taxableBase - totalItemDesc),
       tax: totalTax,
       costOfGoods
     })
@@ -288,19 +294,23 @@ export async function updateInvoice(db, id, data) {
     if (existing.dianStatus === "APPROVED")
       throw new Error("No se puede modificar una factura aprobada por DIAN")
 
-    // ❌ factura pagada
-    if (existing.status === "PAID")
+    const statusOnly = data.status !== undefined && !(data.items?.length > 0)
+    if (statusOnly && ["PAID", "PARTIAL"].includes(data.status))
+      throw new Error("Para marcarla como pagada usa Registrar Pago: así el dinero queda en caja o bancos")
+
+    const received = await tx.payment.aggregate({ where: { invoiceId: id }, _sum: { amount: true } })
+    const paid = Number(received._sum.amount || 0)
+
+    // ❌ factura pagada. Si se marcó a mano y no tiene pagos, se puede devolver
+    // a pendiente para registrar el pago que falta.
+    if (existing.status === "PAID" && !(statusOnly && paid === 0))
       throw new Error("No se puede modificar una factura pagada")
 
     // ❌ factura anulada
     if (existing.status === "CANCELLED")
       throw new Error("No se puede modificar una factura cancelada")
 
-    const payments = await tx.payment.count({
-      where: { invoiceId: id }
-    })
-
-    if (payments > 0)
+    if (paid > 0)
       throw new Error("No se puede modificar una factura con pagos registrados")
 
     const notes = await tx.creditNote.count({ where: { invoiceId: id } })
@@ -344,7 +354,6 @@ export async function updateInvoice(db, id, data) {
       if (data.orderResolution !== undefined) updateData.orderResolution = data.orderResolution
       if (data.paymentForms !== undefined) updateData.paymentForms = data.paymentForms
       if (data.paymentMethods !== undefined) updateData.paymentMethods = data.paymentMethods
-      if (data.orderAmountPaid !== undefined) updateData.orderAmountPaid = data.orderAmountPaid
       if (data.orderDate !== undefined) updateData.orderDate = new Date(data.orderDate)
       if (data.userId !== undefined) updateData.userId = data.userId
 
@@ -410,7 +419,7 @@ export async function updateInvoice(db, id, data) {
       const price = Number(item.orderItemPrice || product.price)
       const subtotal = price * quantity
       const itemDesc = Number(item.orderItemDesc ?? 0)
-      const iva = Number(item.orderItemIva !== undefined ? item.orderItemIva : subtotal * 0.19)
+      const iva = item.orderItemIva !== undefined ? Number(item.orderItemIva) : round2((subtotal - itemDesc) * taxPercentOf(product, item.taxPercent) / 100)
       const total = Number(item.orderItemFinalAmount || subtotal + iva - itemDesc)
 
       // ✅ VALIDAR DATOS ENVIADOS vs CALCULADOS
@@ -445,6 +454,7 @@ export async function updateInvoice(db, id, data) {
     const reteIcaPercent = Number(data.reteIcaPercent || 0)
 
     const taxableBase = totalBeforeTax - globalDiscount
+    const totalItemDesc = productsCache.reduce((sum, item) => sum + item.itemDesc, 0)
 
     const reteFuente = taxableBase * (reteFuentePercent / 100)
     const reteIca = taxableBase * (reteIcaPercent / 100)
@@ -498,7 +508,7 @@ export async function updateInvoice(db, id, data) {
         orderTotalAfterTax: totalAfterTax,
         orderTotalAmountDue: grandTotal,
 
-        orderAmountPaid: data.orderAmountPaid ?? grandTotal,
+        orderAmountPaid: 0, // lo suben los pagos (payment.service)
 
         // 🔹 INFORMACIÓN ADICIONAL
         orderDate: data.orderDate ? new Date(data.orderDate) : undefined,
@@ -566,7 +576,7 @@ export async function updateInvoice(db, id, data) {
         invoiceId: id,
         date: updateOrderDate,
         userId: data.userId,
-        subtotal: totalBeforeTax,
+        subtotal: round2(taxableBase - totalItemDesc),
         tax: totalTax,
         costOfGoods: productsCache
           .filter((item) => item.product.type !== "SERVICE")
@@ -775,6 +785,9 @@ export async function cancelInvoice(db, prefix, number, userId) {
 
     await reverseInvoiceStock(tx, { invoice, userId })
     await voidEntriesOfDocument(tx, { source: "INVOICE", sourceId: invoice.id })
+    for (const note of await tx.debitNote.findMany({ where: { invoiceId: invoice.id }, select: { id: true } })) {
+      await voidEntriesOfDocument(tx, { source: "DEBIT_NOTE", sourceId: note.id })
+    }
 
     return {
       message: "Factura anulada correctamente",
@@ -784,78 +797,6 @@ export async function cancelInvoice(db, prefix, number, userId) {
   })
 }
 
-
-// ==========================================
-// SERVICIO
-// Calcula el saldo real de una factura
-// ==========================================
-export async function getInvoiceBalance(db, invoiceId) {
-
-  const invoice = await db.invoice.findUnique({
-    where: { id: invoiceId },
-    include: {
-      payments: true
-    }
-  });
-
-  // total pagado
-  const totalPaid = invoice.payments.reduce((sum, payment) => {
-    return sum + Number(payment.amount);
-  }, 0);
-
-  // total factura
-  const totalInvoice = Number(invoice.orderTotalAfterTax);
-
-  // saldo pendiente
-  const balance = totalInvoice - totalPaid;
-
-  return {
-    invoiceId: invoice.id,
-    total: totalInvoice,
-    paid: totalPaid,
-    balance: balance
-  };
-}
-
-
-
-
-// ==========================================
-// ACTUALIZA EL ESTADO DE LA FACTURA
-// SEGÚN LOS PAGOS REGISTRADOS
-// ==========================================
-
-
-
-export async function updateInvoiceStatus(db, invoiceId) {
-
-  const invoice = await db.invoice.findUnique({
-    where: { id: invoiceId },
-    include: { payments: true }
-  });
-
-  const totalPaid = invoice.payments.reduce((sum, p) => {
-    return sum + Number(p.amount);
-  }, 0);
-
-  const totalInvoice = Number(invoice.orderTotalAfterTax);
-
-  let status = "PENDING";
-
-  if (totalPaid === 0) {
-    status = "PENDING";
-  } else if (totalPaid < totalInvoice) {
-    status = "PARTIAL";
-  } else {
-    status = "PAID";
-  }
-
-  await db.invoice.update({
-    where: { id: invoiceId },
-    data: { status }
-  });
-
-}
 
 // Facturación masiva: crea muchas facturas independientes en una sola
 // llamada. Cada una corre en su propia transacción vía createInvoice — un

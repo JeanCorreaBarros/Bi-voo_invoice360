@@ -131,6 +131,8 @@ model Product {
   unit        String?     @default("UND")
   price       Float
   cost        Float?       @default(0)
+  // IVA en %. Vacío = sin definir (ver src/lib/tax.js).
+  taxPercent  Float?
   stock       Decimal     @default(0) @db.Decimal(14, 2)
   minStock    Decimal     @default(0) @db.Decimal(14, 2)
   maxStock    Decimal?    @db.Decimal(14, 2)
@@ -578,6 +580,7 @@ model PurchaseDetail {
   quantity   Decimal @db.Decimal(14, 2)
   cost       Decimal @db.Decimal(14, 2)
   total      Decimal @db.Decimal(14, 2)
+  taxPercent Float? // vacío en compras anteriores: 19 %
 
   purchase Purchase @relation(fields: [purchaseId], references: [id])
   product  Product  @relation(fields: [productId], references: [id])
@@ -785,7 +788,8 @@ model CreditNote {
 
   reason String // motivo de la nota
 
-  amount Decimal @db.Decimal(14, 2)
+  amount Decimal  @db.Decimal(14, 2) // con IVA
+  tax    Decimal? @db.Decimal(14, 2) // vacío en notas anteriores, que no lo llevaban
 
   // usuario que creó la nota
   createdBy String?
@@ -806,7 +810,8 @@ model CreditNoteDetail {
   product   Product @relation(fields: [productId], references: [id])
 
   quantity Float
-  price    Float
+  price    Float // sin IVA
+  tax      Float?
 }
 
 // Nota débito: aumenta el valor de una factura ya emitida (cobros
@@ -821,7 +826,8 @@ model DebitNote {
   reason  String
   concept String? // ej: "Interés de mora", "Cobro adicional no facturado"
 
-  amount Decimal @db.Decimal(14, 2)
+  amount Decimal  @db.Decimal(14, 2) // con IVA
+  tax    Decimal? @db.Decimal(14, 2)
 
   createdBy String?
   user      User?   @relation(fields: [createdBy], references: [id])
@@ -843,6 +849,7 @@ model DebitNoteDetail {
   description String
   quantity    Float @default(1)
   price       Float
+  taxPercent  Float?
 }
 
 // Documento soporte: lo emite la EMPRESA (no el proveedor) cuando compra
@@ -987,6 +994,8 @@ enum JournalEntrySource {
   DEPRECIATION
   CLOSING
   OPENING
+  CREDIT_NOTE
+  DEBIT_NOTE
 }
 
 model JournalEntry {

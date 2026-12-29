@@ -31,6 +31,19 @@ export function PosTicketDialog({
   if (!sale) return null
   const { invoice, payments, change } = sale
 
+  // Una línea por tarifa, sacada de lo que quedó en la factura.
+  const byRate = new Map<number, { percent: number; base: number; tax: number }>()
+  for (const d of invoice.details) {
+    const base = Number(d.orderItemPrice) * Number(d.orderItemQuantity) - Number(d.orderItemDesc || 0)
+    const tax = Number(d.orderItemIva || 0)
+    const percent = base > 0 ? Math.round((tax / base) * 100) : 0
+    const row = byRate.get(percent) ?? { percent, base: 0, tax: 0 }
+    row.base += base
+    row.tax += tax
+    byRate.set(percent, row)
+  }
+  const taxes = [...byRate.values()].sort((a, b) => b.percent - a.percent)
+
   const companyName = company?.tradeName || company?.businessName || "Bi360 by Bi-voo"
   const companyNit = company ? `${company.nit}${company.dv ? "-" + company.dv : ""}` : null
   const companyLocation = [company?.address, company?.city].filter(Boolean).join(", ")
@@ -108,11 +121,13 @@ export function PosTicketDialog({
               <span>Vlr. Base</span>
               <span>Vlr. Impto</span>
             </div>
-            <div className="flex justify-between text-[11px]">
-              <span>IVA 19%</span>
-              <span>{money(invoice.orderTotalBeforeTax)}</span>
-              <span>{money(invoice.orderTotalTax)}</span>
-            </div>
+            {taxes.map((t) => (
+              <div key={t.percent} className="flex justify-between text-[11px]">
+                <span>{t.percent === 0 ? "Sin IVA" : `IVA ${t.percent}%`}</span>
+                <span>{money(t.base)}</span>
+                <span>{money(t.tax)}</span>
+              </div>
+            ))}
           </div>
 
           {/* Pagos */}

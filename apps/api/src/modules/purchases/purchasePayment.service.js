@@ -2,6 +2,8 @@ import { causePurchasePayment } from '../../lib/accountingHooks.js'
 
 export async function createPurchasePayment(db, data, userId) {
   return db.$transaction(async (tx) => {
+    // Bloquea la compra: no se puede pagar y anular (o pagar dos veces) a la vez.
+    await tx.$queryRaw`SELECT id FROM "Purchase" WHERE id = ${Number(data.purchaseId) || 0} FOR UPDATE`
     const purchase = await tx.purchase.findUnique({
       where: { id: Number(data.purchaseId) },
       include: { payments: true }

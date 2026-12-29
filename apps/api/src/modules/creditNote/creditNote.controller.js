@@ -1,4 +1,4 @@
-import { createCreditNote, listCreditNotes, getCreditNoteById } from './creditNote.service.js'
+import { createCreditNote, listCreditNotes, getCreditNoteById, getReturnable } from './creditNote.service.js'
 
 export const create = async (req, res) => {
   try {
@@ -27,6 +27,14 @@ export const getById = async (req, res) => {
     const data = await getCreditNoteById(req.db, Number(req.params.id))
     if (!data) return res.status(404).json({ ok: false, message: 'Nota crédito no encontrada' })
     res.json({ ok: true, data })
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message })
+  }
+}
+
+export const returnable = async (req, res) => {
+  try {
+    res.json({ ok: true, data: await getReturnable(req.db, Number(req.params.invoiceId)) })
   } catch (error) {
     res.status(400).json({ ok: false, message: error.message })
   }

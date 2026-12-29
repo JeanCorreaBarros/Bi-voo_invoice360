@@ -4,12 +4,8 @@ import { useCan } from "@/lib/access"
 import { useState, useEffect, useCallback } from "react"
 import { type Invoice } from "@/lib/invoice-data"
 import { InvoiceDetail } from "./invoice-detail"
-import { Search, Filter, MoreVertical, ChevronDown, X, CreditCard, DollarSign } from "lucide-react"
-import { toast } from "react-hot-toast"
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { Button } from "@/components/ui/button"
+import { Search, Filter, MoreVertical, ChevronDown, X, CreditCard } from "lucide-react"
+import { RegisterPaymentDialog } from "@/components/register-payment-dialog"
 
 type TabFilter = "all" | "draft" | "pending" | "send" | "paid"
 
@@ -28,8 +24,6 @@ export function InvoiceList() {
 
   // Payment Modal State
   const [paymentInvoice, setPaymentInvoice] = useState<Invoice | null>(null)
-  const [paymentAmount, setPaymentAmount] = useState<string>("")
-  const [isProcessingPayment, setIsProcessingPayment] = useState(false)
 
   // Fetch invoices from API
   const fetchInvoices = useCallback(async () => {
@@ -150,71 +144,6 @@ export function InvoiceList() {
   const handleSelectInvoice = (inv: Invoice) => {
     setSelectedInvoice(inv)
     setShowDetail(true)
-  }
-
-  const handlePaymentClick = (inv: Invoice) => {
-    setPaymentInvoice(inv)
-    setPaymentAmount(inv.balanceDue.toString())
-  }
-
-  const confirmPayment = async () => {
-    if (!paymentInvoice) return
-    const amountNum = parseFloat(paymentAmount)
-    if (isNaN(amountNum) || amountNum <= 0) {
-      toast.error("Ingrese un monto válido")
-      return
-    }
-
-    const processPayment = async (amount: number) => {
-      try {
-        setIsProcessingPayment(true)
-        const apiBase = process.env.NEXT_PUBLIC_API_URL || "https://plasticoslc.com/api/"
-        const token = sessionStorage.getItem("token")
-        const res = await fetch(`${apiBase}payments`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "Authorization": `Bearer ${token}`,
-          },
-          body: JSON.stringify({
-            invoiceId: Number(paymentInvoice.id),
-            amount: amount,
-            method: "CASH",
-          }),
-        })
-        if (!res.ok) {
-          const err = await res.json().catch(() => ({}))
-          toast.error((err as any)?.message || "Error al registrar el pago")
-          return
-        }
-        toast.success("Pago registrado exitosamente")
-        setPaymentInvoice(null)
-        fetchInvoices() // Refresh list
-      } catch {
-        toast.error("Error de red al procesar el pago")
-      } finally {
-        setIsProcessingPayment(false)
-      }
-    }
-
-    toast((t) => (
-      <div className="flex flex-col gap-3">
-        <p className="font-semibold text-sm text-[hsl(222,15%,20%)]">
-          ¿Estás seguro de registrar un pago de ${amountNum.toLocaleString("es-CO", { minimumFractionDigits: 2 })} en efectivo (CASH)?
-        </p>
-        <div className="flex justify-end gap-2 mt-1">
-          <Button variant="outline" size="sm" onClick={() => toast.dismiss(t.id)} disabled={isProcessingPayment}>
-            Cancelar
-          </Button>
-          <Button size="sm" className="bg-[hsl(209,83%,23%)] text-white hover:bg-[hsl(209,83%,30%)]" disabled={isProcessingPayment} onClick={() => {
-            toast.dismiss(t.id)
-            processPayment(amountNum)
-          }}>
-            Aceptar
-          </Button>
-        </div>
-      </div>
-    ), { duration: Infinity, id: 'payment-confirm' })
   }
 
   return (
@@ -429,10 +358,10 @@ export function InvoiceList() {
                     <span className={`text-sm font-semibold font-sans transition-colors ${selectedInvoice?.id === inv.id ? "text-white" : "text-[hsl(222,15%,10%)] group-hover:text-white"}`}>
                       ${inv.amount.toLocaleString("en-US", { minimumFractionDigits: 2 })}
                     </span>
-                    {can("payment.create") && inv.status !== "Paid" && inv.status !== "Cancelled" && (
+                    {can("payment.create") && inv.balanceDue > 0 && inv.status !== "Cancelled" && (
                       <button
                         type="button"
-                        onClick={(e) => { e.stopPropagation(); handlePaymentClick(inv) }}
+                        onClick={(e) => { e.stopPropagation(); setPaymentInvoice(inv) }}
                         className={`flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full transition-colors ${selectedInvoice?.id === inv.id
                           ? "bg-green-400/30 text-green-200 hover:bg-green-400/50"
                           : "bg-green-100 text-green-700 hover:bg-green-200 group-hover:bg-green-400/30 group-hover:text-green-100"
@@ -508,49 +437,7 @@ export function InvoiceList() {
         )}
 
         {/* Payment Modal */}
-        <Dialog open={!!paymentInvoice} onOpenChange={(open) => !open && setPaymentInvoice(null)}>
-          <DialogContent className="sm:max-w-[425px] bg-white/95 backdrop-blur-md border border-gray-200/50 shadow-2xl">
-            <DialogHeader>
-              <DialogTitle>Registrar Pago</DialogTitle>
-              <DialogDescription>
-                Introduce el monto a pagar para la factura #{paymentInvoice?.number}.
-              </DialogDescription>
-            </DialogHeader>
-            <div className="grid gap-4 py-4">
-              <div className="grid gap-2">
-                <Label htmlFor="amount">Monto del Pago (Efectivo)</Label>
-                <div className="relative">
-                  <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                  <Input
-                    id="amount"
-                    type="number"
-                    placeholder="0.00"
-                    className="pl-9"
-                    value={paymentAmount}
-                    onChange={(e) => setPaymentAmount(e.target.value)}
-                    disabled={isProcessingPayment}
-                  />
-                </div>
-              </div>
-              {paymentInvoice && (
-                <div className="text-sm text-muted-foreground mt-2">
-                  <div className="flex justify-between">
-                    <span>Saldo Pendiente:</span>
-                    <span className="font-semibold text-gray-900">${paymentInvoice.balanceDue.toLocaleString("es-CO", { minimumFractionDigits: 2 })}</span>
-                  </div>
-                </div>
-              )}
-            </div>
-            <DialogFooter>
-              <Button variant="outline" onClick={() => setPaymentInvoice(null)} disabled={isProcessingPayment}>
-                Cancelar
-              </Button>
-              <Button onClick={confirmPayment} disabled={isProcessingPayment || !paymentAmount} className="bg-green-600 hover:bg-green-700 text-white">
-                {isProcessingPayment ? "Procesando..." : "Realizar Pago"}
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+        <RegisterPaymentDialog invoice={paymentInvoice} onClose={() => setPaymentInvoice(null)} onPaid={fetchInvoices} />
 
       </div>
     </div>

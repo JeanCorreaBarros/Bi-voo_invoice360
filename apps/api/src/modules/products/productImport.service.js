@@ -18,6 +18,7 @@ export const FIELDS = [
   { key: 'name', label: 'Nombre', type: 'text', width: 40 },
   { key: 'price', label: 'Precio de venta', type: 'money', width: 16 },
   { key: 'cost', label: 'Costo unitario', type: 'money', width: 16 },
+  { key: 'taxPercent', label: 'IVA %', type: 'quantity', width: 10 },
   { key: 'stock', label: 'Existencia inicial', type: 'quantity', width: 16 },
   { key: 'unit', label: 'Unidad', type: 'text', width: 10 },
   { key: 'category', label: 'Categoría', type: 'text', width: 20 },
@@ -34,6 +35,7 @@ const COLUMN_NAMES = {
   stock: NAMES.inventory.quantity,
   name: ['nombre del articulo', 'nombre articulo', ...NAMES.inventory.name],
   price: [...NAMES.inventory.price, 'pvp', 'precio publico', 'valor'],
+  taxPercent: ['iva', 'iva porcentaje', 'porcentaje iva', 'porcentaje de iva', 'tarifa iva', 'impuesto', 'tarifa'],
   brand: ['marca', 'fabricante'],
   barcode: ['codigo de barras', 'codigo barras', 'ean', 'barras'],
   minStock: ['stock minimo', 'minimo', 'existencia minima', 'cantidad minima'],
@@ -41,7 +43,7 @@ const COLUMN_NAMES = {
   description: ['descripcion larga', 'detalle', 'observaciones']
 }
 // Lo que se puede actualizar en un artículo que ya existe.
-const UPDATABLE = ['name', 'price', 'cost', 'unit', 'category', 'brand', 'barcode', 'minStock', 'maxStock', 'allowsDecimals', 'description']
+const UPDATABLE = ['name', 'price', 'cost', 'taxPercent', 'unit', 'category', 'brand', 'barcode', 'minStock', 'maxStock', 'allowsDecimals', 'description']
 const TX_OPTIONS = { maxWait: 15000, timeout: 180000 }
 
 const lock = (tx) => tx.$executeRaw`SELECT pg_advisory_xact_lock(360361)`
@@ -105,10 +107,13 @@ function readRow(cells, mapping, decimal) {
     if (!(f.key in mapping)) continue
     let raw = cells[mapping[f.key]]
     if (isBlank(raw)) continue
-    if (f.type === 'money' || f.type === 'quantity') raw = toNumber(raw, decimal) ?? raw
+    if (f.type === 'money' || f.type === 'quantity') raw = toNumber(typeof raw === 'string' ? raw.replace('%', '') : raw, decimal) ?? raw
     try {
-      const value = convert(f, raw)
+      let value = convert(f, raw)
+      // En Excel una celda «19 %» llega como 0.19.
+      if (f.key === 'taxPercent' && value > 0 && value < 1) value = Math.round(value * 10000) / 100
       if (typeof value === 'number' && value < 0) throw new Error('no puede ser negativo')
+      if (f.key === 'taxPercent' && value > 100) throw new Error('debe estar entre 0 y 100')
       values[f.key] = value
     } catch (error) {
       errors.push(`${f.label}: ${error.message}`)

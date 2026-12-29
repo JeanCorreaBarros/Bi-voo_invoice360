@@ -1,6 +1,7 @@
 "use client"
 
 import { useCan } from "@/lib/access"
+import { apiJson } from "@/lib/api-client"
 import { useEffect, useState } from "react"
 import toast, { Toaster } from "react-hot-toast"
 import { Plus, FileMinus, X } from "lucide-react"
@@ -16,11 +17,13 @@ import {
 
 const apiBase = process.env.NEXT_PUBLIC_API_URL || "https://plasticoslc.com/api/"
 
-type Invoice = { id: number; orderPrefix: string; orderId: number; orderReceiverName: string; orderTotalAmountDue: string; status: string; details: { productId: string; itemName: string; orderItemPrice: string; product: { id: string; name: string; sku: string } }[] }
+type Invoice = { id: number; orderPrefix: string; orderId: number; orderReceiverName: string; orderTotalAmountDue: string; status: string }
+type Returnable = { productId: string; name: string; allowsDecimals: boolean; sold: number; returned: number; net: number; tax: number }
 type CreditNote = {
   id: number
   reason: string
   amount: string
+  tax: string | null
   createdAt: string
   invoice: { id: number; orderPrefix: string; orderId: number; orderReceiverName: string }
   details: { id: number; quantity: number; price: number; product: { name: string; sku: string } }[]
@@ -44,7 +47,7 @@ function CreateDialog({ onCreated }: { onCreated: () => void }) {
   const [invoices, setInvoices] = useState<Invoice[]>([])
   const [invoiceId, setInvoiceId] = useState("")
   const [reason, setReason] = useState("")
-  const [lines, setLines] = useState<{ productId: string; quantity: string; price: string }[]>([])
+  const [lines, setLines] = useState<(Returnable & { quantity: string })[]>([])
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
@@ -56,18 +59,26 @@ function CreateDialog({ onCreated }: { onCreated: () => void }) {
       .catch(() => {})
   }, [open])
 
-  const selectedInvoice = invoices.find((i) => String(i.id) === invoiceId)
-
   useEffect(() => {
-    if (selectedInvoice) {
-      setLines(selectedInvoice.details.map((d) => ({ productId: d.productId, quantity: "", price: d.orderItemPrice })))
-    } else {
-      setLines([])
-    }
+    setLines([])
+    if (!invoiceId) return
+    let current = true
+    apiJson(`credit-notes/invoice/${invoiceId}`)
+      .then((r) => current && setLines(r.data.map((l: Returnable) => ({ ...l, quantity: "" }))))
+      .catch((err) => toast.error(err.message))
+    return () => { current = false }
   }, [invoiceId])
 
+  // Mismo cálculo de la API: lo devuelto hasta ahora menos lo devuelto antes.
+  const share = (value: number, l: Returnable, quantity: number) =>
+    Math.round((value * (l.returned + quantity)) / l.sold * 100) / 100 - Math.round((value * l.returned) / l.sold * 100) / 100
+  const subtotal = lines.reduce((s, l) => s + share(l.net, l, Number(l.quantity) || 0), 0)
+  const tax = lines.reduce((s, l) => s + share(l.tax, l, Number(l.quantity) || 0), 0)
+  const available = (l: Returnable) => Math.round((l.sold - l.returned) * 100) / 100
+  const overLimit = lines.some((l) => Number(l.quantity) > available(l))
+
   const submit = async () => {
-    const items = lines.filter((l) => Number(l.quantity) > 0).map((l) => ({ productId: l.productId, quantity: Number(l.quantity), price: Number(l.price) }))
+    const items = lines.filter((l) => Number(l.quantity) > 0).map((l) => ({ productId: l.productId, quantity: Number(l.quantity) }))
     if (!invoiceId || !reason.trim() || items.length === 0) {
       toast.error("Selecciona factura, motivo y al menos una cantidad a devolver")
       return
@@ -82,7 +93,8 @@ function CreateDialog({ onCreated }: { onCreated: () => void }) {
       })
       const result = await res.json()
       if (!res.ok || !result.ok) throw new Error(result?.message || "No se pudo crear la nota crédito")
-      toast.success("Nota crédito creada — stock devuelto y factura ajustada")
+      toast.success("Nota crédito creada: la mercancía volvió al inventario y la factura quedó ajustada")
+      if (result.data.refundDue > 0) toast(`La factura ya estaba pagada: quedan ${money(result.data.refundDue)} a favor del cliente`, { duration: 9000 })
       setInvoiceId(""); setReason(""); setLines([])
       setOpen(false)
       onCreated()
@@ -100,7 +112,7 @@ function CreateDialog({ onCreated }: { onCreated: () => void }) {
           <Plus className="h-4 w-4" /> Nueva Nota Crédito
         </Button>
       </DialogTrigger>
-      <DialogContent className="sm:max-w-lg max-h-[85vh] overflow-y-auto">
+      <DialogContent className="sm:max-w-lg max-h-[calc(100vh-2rem)] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Nueva Nota Crédito</DialogTitle>
         </DialogHeader>
@@ -121,21 +133,33 @@ function CreateDialog({ onCreated }: { onCreated: () => void }) {
             </Select>
           </div>
 
-          {selectedInvoice && (
+          {invoiceId && lines.length > 0 && (
             <div className="space-y-2">
               <Label className="text-[11px] font-bold text-gray-500 uppercase tracking-widest">Cantidad a devolver por ítem</Label>
-              {selectedInvoice.details.map((d, idx) => (
-                <div key={d.productId} className="flex items-center gap-2 text-sm">
-                  <span className="flex-1 truncate text-gray-700">{d.product?.name || d.itemName}</span>
+              {lines.map((l, idx) => (
+                <div key={l.productId} className="flex items-center gap-2 text-sm">
+                  <span className="flex-1 min-w-0">
+                    <span className="block truncate text-gray-700">{l.name}</span>
+                    <span className={`block text-xs ${Number(l.quantity) > available(l) ? "text-red-600" : "text-gray-400"}`}>
+                      Puedes devolver hasta {available(l)}{l.returned > 0 ? ` (ya se devolvieron ${l.returned})` : ""}
+                    </span>
+                  </span>
                   <Input
-                    type="number" min="0" step="any"
-                    value={lines[idx]?.quantity || ""}
-                    onChange={(e) => setLines(lines.map((l, i) => (i === idx ? { ...l, quantity: e.target.value } : l)))}
+                    type="number" min="0" max={available(l)} step={l.allowsDecimals ? "0.01" : "1"}
+                    aria-label={`Cantidad a devolver de ${l.name}`}
+                    value={l.quantity}
+                    disabled={available(l) <= 0}
+                    onChange={(e) => setLines(lines.map((x, i) => (i === idx ? { ...x, quantity: e.target.value } : x)))}
                     className="h-9 w-24"
                     placeholder="0"
                   />
                 </div>
               ))}
+              <div className="rounded-xl bg-gray-50 p-3 text-sm text-gray-600 space-y-1">
+                <div className="flex justify-between"><span>Subtotal</span><span>{money(subtotal)}</span></div>
+                <div className="flex justify-between"><span>IVA</span><span>{money(tax)}</span></div>
+                <div className="flex justify-between font-bold text-gray-900"><span>Total a descontar</span><span>{money(subtotal + tax)}</span></div>
+              </div>
             </div>
           )}
 
@@ -146,7 +170,7 @@ function CreateDialog({ onCreated }: { onCreated: () => void }) {
         </div>
         <DialogFooter>
           <DialogClose asChild><Button variant="outline">Cancelar</Button></DialogClose>
-          <Button onClick={submit} disabled={saving} className="bg-[hsl(209,79%,35%)] hover:bg-[hsl(209,79%,30%)]">
+          <Button onClick={submit} disabled={saving || overLimit} className="bg-[hsl(209,79%,35%)] hover:bg-[hsl(209,79%,30%)]">
             {saving ? "Creando..." : "Crear Nota Crédito"}
           </Button>
         </DialogFooter>
@@ -202,7 +226,7 @@ export default function NotasCreditoPage() {
               <table className="w-full">
                 <thead>
                   <tr className="bg-gray-50 border-b border-gray-100">
-                    {["Factura", "Cliente", "Motivo", "Valor", "Fecha", "Usuario"].map((h) => (
+                    {["Factura", "Cliente", "Motivo", "IVA", "Valor", "Fecha", "Usuario"].map((h) => (
                       <th key={h} className="px-5 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider whitespace-nowrap">{h}</th>
                     ))}
                   </tr>
@@ -213,6 +237,7 @@ export default function NotasCreditoPage() {
                       <td className="px-5 py-3 text-sm font-semibold text-gray-900 whitespace-nowrap">{n.invoice.orderPrefix}-{n.invoice.orderId}</td>
                       <td className="px-5 py-3 text-sm text-gray-700">{n.invoice.orderReceiverName}</td>
                       <td className="px-5 py-3 text-sm text-gray-500 max-w-xs truncate">{n.reason}</td>
+                      <td className="px-5 py-3 text-sm text-gray-500 whitespace-nowrap">{n.tax == null ? "—" : money(n.tax)}</td>
                       <td className="px-5 py-3 text-sm font-bold text-red-600 whitespace-nowrap">-{money(n.amount)}</td>
                       <td className="px-5 py-3 text-xs text-gray-400 whitespace-nowrap">{new Date(n.createdAt).toLocaleDateString("es-CO")}</td>
                       <td className="px-5 py-3 text-xs text-gray-500">{n.user?.name || "—"}</td>

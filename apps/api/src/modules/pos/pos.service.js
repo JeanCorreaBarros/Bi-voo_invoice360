@@ -113,7 +113,8 @@ export async function searchProducts(db, { q, limit } = {}) {
       price: true,
       stock: true,
       allowsDecimals: true,
-      category: true
+      category: true,
+      taxPercent: true
     }
   })
 }

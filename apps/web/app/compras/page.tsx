@@ -1,9 +1,11 @@
 "use client"
 
 import { useCan } from "@/lib/access"
+import { apiJson } from "@/lib/api-client"
+import { DEFAULT_TAX, sumLines, taxRatesWith } from "@/lib/tax"
 import { DashboardHeader } from "@/components/dashboard-header"
 import { useState, useEffect, useRef } from "react"
-import { Plus, Trash2, X, Edit2, Search, ChevronLeft, ChevronRight, User, Hash, Phone, Mail, MapPin, Box, DollarSign, FileText, Sparkles } from "lucide-react"
+import { Ban, Plus, Trash2, X, Edit2, Search, ChevronLeft, ChevronRight, User, Hash, Phone, Mail, MapPin, Box, DollarSign, FileText, Sparkles } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
 import toast from "react-hot-toast"
@@ -25,6 +27,9 @@ interface Product {
   name: string
   sku: string
   price: number
+  cost?: number | null
+  taxPercent?: number | null
+  type?: string
   stock: number
 }
 
@@ -43,6 +48,7 @@ interface PurchaseItem {
   productName: string
   quantity: number | string
   cost: number | string
+  taxPercent: number
 }
 
 interface PurchaseDetail {
@@ -52,6 +58,7 @@ interface PurchaseDetail {
   quantity: string | number
   cost: string | number
   total: string | number
+  taxPercent?: number | null
   product?: {
     id: string
     name: string
@@ -71,6 +78,7 @@ interface Purchase {
   tax: string | number
   total: string | number
   status: string
+  openingBalanceId?: number | null
   createdAt: string
   date?: string
 }
@@ -83,11 +91,17 @@ interface CreateModalState {
   items: PurchaseItem[]
   selectedProduct: string
   selectedProductCost: number
+  selectedTax: number
   quantity: number
 }
 
+const CancelledBadge = () => <span className="px-2 py-0.5 bg-red-100 text-red-700 rounded-full text-xs font-semibold">Anulada</span>
+
+const canCancel = (p: Purchase) => p.status !== "CANCELLED" && !p.openingBalanceId
+const isEditable = (p: Purchase) => p.status === "DRAFT" && !p.openingBalanceId
+
 // Componente de tarjeta para mobile
-function PurchaseCard({ purchase, onEdit }: { purchase: Purchase; onEdit: (purchase: Purchase) => void }) {
+function PurchaseCard({ purchase, onEdit, onCancel }: { purchase: Purchase; onEdit: (purchase: Purchase) => void; onCancel: (purchase: Purchase) => void }) {
   const can = useCan()
   return (
     <div className="bg-white border border-gray-200 rounded-lg p-4 space-y-3">
@@ -96,9 +110,12 @@ function PurchaseCard({ purchase, onEdit }: { purchase: Purchase; onEdit: (purch
           <h3 className="font-semibold text-gray-900">{purchase.supplierName}</h3>
           <p className="text-sm text-gray-500 mt-1">NIT: {purchase.supplierNit}</p>
         </div>
-        <span className="px-2 py-1 bg-blue-100 text-blue-800 rounded-full text-xs font-medium">
-          {purchase.invoiceNumber}
-        </span>
+        <div className="flex flex-col items-end gap-1">
+          <span className="px-2 py-1 bg-blue-100 text-blue-800 rounded-full text-xs font-medium">
+            {purchase.invoiceNumber}
+          </span>
+          {purchase.status === "CANCELLED" && <CancelledBadge />}
+        </div>
       </div>
 
       <div className="space-y-2">
@@ -132,13 +149,20 @@ function PurchaseCard({ purchase, onEdit }: { purchase: Purchase; onEdit: (purch
         </div>
       </div>
 
-      {can("purchase.manage") && <div className="pt-2 border-t">
-        <button
+      {can("purchase.manage") && canCancel(purchase) && <div className="pt-2 border-t flex gap-2">
+        {isEditable(purchase) && <button
           onClick={() => onEdit(purchase)}
           className="w-full flex items-center justify-center gap-2 p-2 hover:bg-gray-100 rounded-lg transition-colors text-blue-600 border border-blue-200"
         >
           <Edit2 className="h-4 w-4" />
           <span className="text-sm font-medium">Editar</span>
+        </button>}
+        <button
+          onClick={() => onCancel(purchase)}
+          className="w-full flex items-center justify-center gap-2 p-2 hover:bg-red-50 rounded-lg transition-colors text-red-600 border border-red-200"
+        >
+          <Ban className="h-4 w-4" />
+          <span className="text-sm font-medium">Anular</span>
         </button>
       </div>}
     </div>
@@ -262,6 +286,7 @@ function ProductsSection({
   onRemoveItem: (i: number) => void
   onProductSelect: (id: string) => void
 }) {
+  const totals = sumLines(form.items.map((i) => ({ net: Math.round(Number(i.quantity) * Number(i.cost) * 100) / 100, taxPercent: i.taxPercent })))
   return (
     <div className="space-y-4">
       <div className="border border-gray-100 rounded-2xl p-4 sm:p-5 bg-gray-50/50 space-y-4">
@@ -271,7 +296,7 @@ function ProductsSection({
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
-          <div className="md:col-span-6">
+          <div className="md:col-span-5">
             <label className="block text-xs font-semibold text-gray-500 mb-1.5 ml-1">Seleccionar Producto</label>
             <div className="relative">
               <select
@@ -280,7 +305,7 @@ function ProductsSection({
                 className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 text-sm focus:ring-2 focus:ring-[hsl(209,79%,27%)] outline-none appearance-none transition-all"
               >
                 <option value="">Buscar producto...</option>
-                {products.map((p) => (
+                {products.filter((p) => p.type !== "SERVICE").map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name} ({p.sku})
                   </option>
@@ -292,7 +317,7 @@ function ProductsSection({
             </div>
           </div>
 
-          <div className="md:col-span-3">
+          <div className="md:col-span-2">
             <label className="block text-xs font-semibold text-gray-500 mb-1.5 ml-1">Cantidad</label>
             <input
               type="number"
@@ -304,7 +329,7 @@ function ProductsSection({
           </div>
 
           <div className="md:col-span-3">
-            <label className="block text-xs font-semibold text-gray-500 mb-1.5 ml-1">Costo Unit.</label>
+            <label className="block text-xs font-semibold text-gray-500 mb-1.5 ml-1">Costo Unit. (sin IVA)</label>
             <div className="relative">
               <span className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 text-sm">$</span>
               <input
@@ -316,6 +341,18 @@ function ProductsSection({
                 className="w-full bg-white border border-gray-200 rounded-xl pl-8 pr-4 py-3 text-sm focus:ring-2 focus:ring-[hsl(209,79%,27%)] outline-none transition-all"
               />
             </div>
+          </div>
+
+          <div className="md:col-span-2">
+            <label htmlFor="purchase-tax" className="block text-xs font-semibold text-gray-500 mb-1.5 ml-1">IVA</label>
+            <select
+              id="purchase-tax"
+              value={form.selectedTax}
+              onChange={(e) => setForm({ ...form, selectedTax: Number(e.target.value) })}
+              className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 text-sm focus:ring-2 focus:ring-[hsl(209,79%,27%)] outline-none transition-all"
+            >
+              {taxRatesWith(form.selectedTax).map((r) => <option key={r} value={r}>{r} %</option>)}
+            </select>
           </div>
         </div>
 
@@ -345,6 +382,7 @@ function ProductsSection({
                     <th className="px-5 py-4 text-left font-bold text-[11px] uppercase tracking-wider">Producto</th>
                     <th className="px-5 py-4 text-center font-bold text-[11px] uppercase tracking-wider">Cant.</th>
                     <th className="px-5 py-4 text-center font-bold text-[11px] uppercase tracking-wider">Costo</th>
+                    <th className="px-5 py-4 text-center font-bold text-[11px] uppercase tracking-wider">IVA</th>
                     <th className="px-5 py-4 text-end font-bold text-[11px] uppercase tracking-wider">Subtotal</th>
                     <th className="px-5 py-4 text-center w-12"></th>
                   </tr>
@@ -361,6 +399,7 @@ function ProductsSection({
                       <td className="px-5 py-4 font-medium text-gray-800">{item.productName}</td>
                       <td className="px-5 py-4 text-center text-gray-600">{item.quantity}</td>
                       <td className="px-5 py-4 text-center text-gray-600">${Number(item.cost).toFixed(2)}</td>
+                      <td className="px-5 py-4 text-center text-gray-600">{item.taxPercent} %</td>
                       <td className="px-5 py-4 text-end font-bold text-[hsl(209,79%,20%)]">
                         ${(Number(item.quantity) * Number(item.cost)).toFixed(2)}
                       </td>
@@ -395,6 +434,7 @@ function ProductsSection({
                       <div className="flex items-center gap-3 text-xs text-gray-500">
                         <span>Cant: <span className="font-semibold text-gray-700">{item.quantity}</span></span>
                         <span>Costo: <span className="font-semibold text-gray-700">${Number(item.cost).toFixed(2)}</span></span>
+                        <span>IVA: <span className="font-semibold text-gray-700">{item.taxPercent} %</span></span>
                       </div>
                     </div>
                     <div className="text-right">
@@ -416,11 +456,10 @@ function ProductsSection({
 
             {/* Total Footer */}
             <div className="pt-2 flex justify-end">
-              <div className="flex items-center gap-3 bg-[hsl(209,79%,27%,0.05)] px-5 py-3 rounded-2xl border border-[hsl(209,79%,27%,0.1)]">
-                <span className="text-sm font-bold text-gray-500">Total Compra:</span>
-                <span className="text-xl font-black text-[hsl(209,79%,27%)]">
-                  ${form.items.reduce((acc, item) => acc + (Number(item.quantity) * Number(item.cost)), 0).toFixed(2)}
-                </span>
+              <div className="w-full sm:w-72 space-y-1 bg-[hsl(209,79%,27%,0.05)] px-5 py-3 rounded-2xl border border-[hsl(209,79%,27%,0.1)] text-sm text-gray-600">
+                <div className="flex justify-between"><span>Subtotal</span><span>${totals.subtotal.toFixed(2)}</span></div>
+                <div className="flex justify-between"><span>IVA</span><span>${totals.iva.toFixed(2)}</span></div>
+                <div className="flex justify-between items-baseline font-black text-[hsl(209,79%,27%)]"><span>Total compra</span><span className="text-xl">${totals.total.toFixed(2)}</span></div>
               </div>
             </div>
           </div>
@@ -452,6 +491,7 @@ function CreatePurchaseModal({ isOpen, onClose, onPurchaseCreated }: {
     items: [],
     selectedProduct: "",
     selectedProductCost: 0,
+    selectedTax: DEFAULT_TAX,
     quantity: 1,
   })
   const apiBase = process.env.NEXT_PUBLIC_API_URL || "https://plasticoslc.com/api"
@@ -497,7 +537,7 @@ function CreatePurchaseModal({ isOpen, onClose, onPurchaseCreated }: {
     if (form.quantity <= 0) { toast.error("La cantidad debe ser mayor a 0"); return }
     const product = products.find(p => p.id === form.selectedProduct)
     if (!product) return
-    setForm({ ...form, items: [...form.items, { productId: form.selectedProduct, productName: product.name, quantity: form.quantity, cost: form.selectedProductCost }], selectedProduct: "", selectedProductCost: 0, quantity: 1 })
+    setForm({ ...form, items: [...form.items, { productId: form.selectedProduct, productName: product.name, quantity: form.quantity, cost: form.selectedProductCost, taxPercent: form.selectedTax }], selectedProduct: "", selectedProductCost: 0, selectedTax: DEFAULT_TAX, quantity: 1 })
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -512,11 +552,11 @@ function CreatePurchaseModal({ isOpen, onClose, onPurchaseCreated }: {
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify({ supplierId: form.supplierId, supplierName: form.supplierName, supplierNit: form.supplierNit, invoiceNumber: form.invoiceNumber, items: form.items }),
       })
-      if (!res.ok) throw new Error("Error al crear compra")
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.message || "Error al crear compra")
       toast.success("Compra creada exitosamente")
       onPurchaseCreated()
       onClose()
-      setForm({ supplierId: "", supplierName: "", supplierNit: "", invoiceNumber: "", items: [], selectedProduct: "", selectedProductCost: 0, quantity: 1 })
+      setForm({ supplierId: "", supplierName: "", supplierNit: "", invoiceNumber: "", items: [], selectedProduct: "", selectedProductCost: 0, selectedTax: DEFAULT_TAX, quantity: 1 })
       setSelectedSupplier(null)
       setSearchTerm('')
     } catch (err: any) {
@@ -593,7 +633,7 @@ function CreatePurchaseModal({ isOpen, onClose, onPurchaseCreated }: {
                 onRemoveItem={(i) => setForm({ ...form, items: form.items.filter((_, idx) => idx !== i) })}
                 onProductSelect={(id) => {
                   const product = products.find(p => p.id === id)
-                  setForm({ ...form, selectedProduct: id, selectedProductCost: product?.price || 0 })
+                  setForm({ ...form, selectedProduct: id, selectedProductCost: product?.cost ?? 0, selectedTax: product?.taxPercent ?? DEFAULT_TAX })
                 }}
               />
             </section>
@@ -646,7 +686,7 @@ function EditPurchaseModal({ isOpen, purchase, onClose, onPurchaseUpdated }: {
   const [loading, setLoading] = useState(false)
   const [form, setForm] = useState<CreateModalState>({
     supplierId: "", supplierName: "", supplierNit: "", invoiceNumber: "",
-    items: [], selectedProduct: "", selectedProductCost: 0, quantity: 1,
+    items: [], selectedProduct: "", selectedProductCost: 0, selectedTax: DEFAULT_TAX, quantity: 1,
   })
   const apiBase = process.env.NEXT_PUBLIC_API_URL || "https://plasticoslc.com/api"
 
@@ -662,8 +702,9 @@ function EditPurchaseModal({ isOpen, purchase, onClose, onPurchaseUpdated }: {
           productName: d.product?.name || '',
           quantity: Number(d.quantity),
           cost: Number(d.cost),
+          taxPercent: d.taxPercent ?? DEFAULT_TAX,
         })) || [],
-        selectedProduct: "", selectedProductCost: 0, quantity: 1,
+        selectedProduct: "", selectedProductCost: 0, selectedTax: DEFAULT_TAX, quantity: 1,
       })
       setSearchTerm(purchase.supplierName)
     }
@@ -710,7 +751,7 @@ function EditPurchaseModal({ isOpen, purchase, onClose, onPurchaseUpdated }: {
     if (form.quantity <= 0) { toast.error("La cantidad debe ser mayor a 0"); return }
     const product = products.find(p => p.id === form.selectedProduct)
     if (!product) return
-    setForm({ ...form, items: [...form.items, { productId: form.selectedProduct, productName: product.name, quantity: form.quantity, cost: form.selectedProductCost }], selectedProduct: "", selectedProductCost: 0, quantity: 1 })
+    setForm({ ...form, items: [...form.items, { productId: form.selectedProduct, productName: product.name, quantity: form.quantity, cost: form.selectedProductCost, taxPercent: form.selectedTax }], selectedProduct: "", selectedProductCost: 0, selectedTax: DEFAULT_TAX, quantity: 1 })
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -726,7 +767,7 @@ function EditPurchaseModal({ isOpen, purchase, onClose, onPurchaseUpdated }: {
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify({ supplierId: form.supplierId || undefined, supplierName: form.supplierName, supplierNit: form.supplierNit, invoiceNumber: form.invoiceNumber, items: form.items }),
       })
-      if (!res.ok) throw new Error("Error al actualizar compra")
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.message || "Error al actualizar compra")
       toast.success("Compra actualizada con éxito")
       onPurchaseUpdated()
       onClose()
@@ -801,7 +842,7 @@ function EditPurchaseModal({ isOpen, purchase, onClose, onPurchaseUpdated }: {
                 onRemoveItem={(i) => setForm({ ...form, items: form.items.filter((_, idx) => idx !== i) })}
                 onProductSelect={(id) => {
                   const product = products.find(p => p.id === id)
-                  setForm({ ...form, selectedProduct: id, selectedProductCost: product?.price || 0 })
+                  setForm({ ...form, selectedProduct: id, selectedProductCost: product?.cost ?? 0, selectedTax: product?.taxPercent ?? DEFAULT_TAX })
                 }}
               />
             </section>
@@ -851,7 +892,7 @@ export default function ComprasPage() {
     setLoading(true)
     try {
       const token = sessionStorage.getItem("token")
-      const res = await fetch(`${apiBase}purchases`, {
+      const res = await fetch(`${apiBase}purchases?limit=1000`, {
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       })
       if (res.ok) {
@@ -864,6 +905,7 @@ export default function ComprasPage() {
             productName: detail.product?.name || '',
             quantity: Number(detail.quantity),
             cost: Number(detail.cost),
+            taxPercent: detail.taxPercent ?? DEFAULT_TAX,
           })),
         })))
       }
@@ -871,6 +913,17 @@ export default function ComprasPage() {
       toast.error("Error al cargar compras")
     } finally {
       setLoading(false)
+    }
+  }
+
+  const handleCancel = async (purchase: Purchase) => {
+    if (!confirm(`¿Anular la compra ${purchase.invoiceNumber} de ${purchase.supplierName}? La mercancía sale del inventario y se anula su comprobante contable. Esta acción no se puede deshacer.`)) return
+    try {
+      await apiJson(`purchases/${purchase.id}/cancel`, { method: "PATCH" })
+      toast.success("Compra anulada")
+      fetchPurchases()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "No se pudo anular la compra")
     }
   }
 
@@ -1018,9 +1071,15 @@ export default function ComprasPage() {
                             {new Date(purchase.createdAt || purchase.date).toLocaleDateString()}
                           </td>
                           <td className="px-6 py-4">
-                            {can("purchase.manage") && <button onClick={() => { setSelectedPurchase(purchase); setIsEditModalOpen(true) }} className="text-blue-600 hover:text-blue-800 flex items-center gap-1 font-medium">
-                              <Edit2 className="h-4 w-4" />Editar
-                            </button>}
+                            {purchase.status === "CANCELLED" && <CancelledBadge />}
+                            {can("purchase.manage") && canCancel(purchase) && <div className="flex items-center gap-4">
+                              {isEditable(purchase) && <button onClick={() => { setSelectedPurchase(purchase); setIsEditModalOpen(true) }} className="text-blue-600 hover:text-blue-800 flex items-center gap-1 font-medium">
+                                <Edit2 className="h-4 w-4" />Editar
+                              </button>}
+                              <button onClick={() => handleCancel(purchase)} className="text-red-600 hover:text-red-800 flex items-center gap-1 font-medium">
+                                <Ban className="h-4 w-4" />Anular
+                              </button>
+                            </div>}
                           </td>
                         </tr>
                       ))}
@@ -1032,7 +1091,7 @@ export default function ComprasPage() {
               {/* Mobile Cards */}
               <div className="md:hidden space-y-3 mb-6">
                 {paginatedPurchases.map((purchase) => (
-                  <PurchaseCard key={purchase.id} purchase={purchase} onEdit={(p) => { setSelectedPurchase(p); setIsEditModalOpen(true) }} />
+                  <PurchaseCard key={purchase.id} purchase={purchase} onCancel={handleCancel} onEdit={(p) => { setSelectedPurchase(p); setIsEditModalOpen(true) }} />
                 ))}
               </div>
 

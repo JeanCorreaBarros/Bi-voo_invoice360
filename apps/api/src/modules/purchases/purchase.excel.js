@@ -26,7 +26,7 @@ export async function generatePurchasesExcel(res, purchases) {
       subtotal: Number(p.subtotal),
       tax: Number(p.tax),
       total: Number(p.total),
-      status: p.status
+      status: p.status === 'CANCELLED' ? 'Anulada' : 'Registrada'
     })
   }
 

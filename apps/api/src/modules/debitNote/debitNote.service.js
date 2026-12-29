@@ -1,9 +1,15 @@
+import { causeDebitNote } from '../../lib/accountingHooks.js'
+import { parseTaxPercent } from '../../lib/tax.js'
+import { round2 } from '../accounting/journalEntry.service.js'
+import { settledStatus } from '../invoices/invoiceStatus.js'
+
 // Nota débito: aumenta el valor de una factura ya emitida (cobros
 // adicionales, intereses de mora, correcciones al alza). No toca
 // inventario — es un ajuste puramente financiero.
 export async function createDebitNote(db, data, userId) {
   return db.$transaction(async (tx) => {
-    const invoice = await tx.invoice.findUnique({ where: { id: data.invoiceId } })
+    await tx.$queryRaw`SELECT id FROM invoices WHERE id = ${Number(data.invoiceId) || 0} FOR UPDATE`
+    const invoice = await tx.invoice.findUnique({ where: { id: Number(data.invoiceId) || 0 }, include: { payments: true } })
     if (!invoice) throw new Error('Factura no existe')
     if (invoice.status === 'CANCELLED') {
       throw new Error('No se puede hacer una nota débito a una factura anulada')
@@ -13,25 +19,38 @@ export async function createDebitNote(db, data, userId) {
       throw new Error('Debe enviar al menos un ítem para la nota débito')
     }
 
-    let total = 0
+    if (!data.reason?.trim()) throw new Error('Escribe el motivo de la nota débito')
+
+    let subtotal = 0
+    let tax = 0
     const lines = data.items.map((item) => {
       const quantity = Number(item.quantity || 1)
       const price = Number(item.price)
-      total += quantity * price
+      if (!(quantity > 0) || !(price > 0)) throw new Error('La cantidad y el valor de cada ítem deben ser mayores a cero')
+      const taxPercent = parseTaxPercent(item.taxPercent) ?? 0
+      const net = round2(quantity * price)
+      subtotal += net
+      tax += round2(net * taxPercent / 100)
       return {
         productId: item.productId || undefined,
         description: item.description,
         quantity,
-        price
+        price,
+        taxPercent
       }
     })
 
+    subtotal = round2(subtotal)
+    tax = round2(tax)
+    const total = round2(subtotal + tax)
+
     const debitNote = await tx.debitNote.create({
       data: {
-        invoiceId: data.invoiceId,
+        invoiceId: invoice.id,
         reason: data.reason,
         concept: data.concept || undefined,
         amount: total,
+        tax,
         createdBy: userId || undefined
       }
     })
@@ -40,10 +59,13 @@ export async function createDebitNote(db, data, userId) {
       data: lines.map((l) => ({ ...l, debitNoteId: debitNote.id }))
     })
 
-    const newTotal = Number(invoice.orderTotalAmountDue) + total
+    await causeDebitNote(tx, { debitNoteId: debitNote.id, invoice, userId, subtotal, tax })
+
+    const newTotal = round2(Number(invoice.orderTotalAmountDue ?? invoice.orderTotalAfterTax) + total)
+    const paid = round2(invoice.payments.reduce((sum, p) => sum + Number(p.amount), 0))
     await tx.invoice.update({
       where: { id: invoice.id },
-      data: { orderTotalAmountDue: newTotal }
+      data: { orderTotalAmountDue: newTotal, status: settledStatus(invoice.status, newTotal, paid) }
     })
 
     return tx.debitNote.findUnique({

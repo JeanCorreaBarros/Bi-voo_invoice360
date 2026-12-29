@@ -435,6 +435,8 @@ export default function NuevaFacturaPage() {
                         productId: value.productId,
                         descripcion: value.productName,
                         precio: value.precio,
+                        // Sin IVA definido en el producto se deja el que estaba.
+                        impuesto: value.taxPercent != null ? `${value.taxPercent}%` : item.impuesto,
                     };
                 }
 
@@ -450,10 +452,10 @@ export default function NuevaFacturaPage() {
                     const clamped = clamp(n, 0, 1e12);
                     newValue = Math.round(clamped * 100) / 100;
                 } else if (field === "cantidad") {
-                    // cantidad should be an integer and non-negative
+                    // Hasta 2 decimales; la API rechaza fracciones si el producto no las permite.
                     const n = Number(value) || 0;
                     const clamped = clamp(n, 0, 1e9);
-                    newValue = Math.round(clamped);
+                    newValue = Math.round(clamped * 100) / 100;
                 }
                 return item.id === id ? { ...item, [field]: newValue } : item;
             })
@@ -712,7 +714,7 @@ export default function NuevaFacturaPage() {
                 orderTotalTax: impuestos || 0,
                 orderTaxPer: items && items[0] ? String(items[0].impuesto).replace("%", "") : "0",
                 orderTotalAfterTax: total || 0,
-                orderAmountPaid: total || 0,
+                orderAmountPaid: 0,
                 orderTotalAmountDue: total || 0,
                 sellerId: vendedor || "",
                 note: notes,
@@ -887,7 +889,7 @@ export default function NuevaFacturaPage() {
                 orderTotalTax: impuestos || 0,
                 orderTaxPer: items && items[0] ? String(items[0].impuesto).replace("%", "") : "0",
                 orderTotalAfterTax: total || 0,
-                orderAmountPaid: total || 0,
+                orderAmountPaid: 0,
                 orderTotalAmountDue: total || 0,
                 sellerId: vendedor || "",
                 note: notes,
@@ -1491,7 +1493,7 @@ export default function NuevaFacturaPage() {
                                                                             key={p.id}
                                                                             className="px-4 py-3 hover:bg-blue-50 cursor-pointer border-b border-gray-50 last:border-0 transition-colors"
                                                                             onMouseDown={() => {
-                                                                                updateItem(item.id, "referencia", { __selectedProduct: true, productId: p.id, productName: p.name, productSku: p.sku, precio: p.price });
+                                                                                updateItem(item.id, "referencia", { __selectedProduct: true, productId: p.id, productName: p.name, productSku: p.sku, precio: p.price, taxPercent: p.taxPercent });
                                                                                 setShowProductDropdown(null);
                                                                             }}
                                                                         >
@@ -1538,7 +1540,8 @@ export default function NuevaFacturaPage() {
                                                     value={item.impuesto}
                                                     onChange={(e) => updateItem(item.id, "impuesto", e.target.value)}
                                                 >
-                                                    <option>0%</option>
+                                                    {!["0%", "5%", "19%"].includes(item.impuesto) && <option>{item.impuesto}</option>}
+<option>0%</option>
                                                     <option>5%</option>
                                                     <option>19%</option>
                                                 </select>
@@ -1652,7 +1655,7 @@ export default function NuevaFacturaPage() {
                                                                 key={p.id}
                                                                 className="px-3 py-2 hover:bg-gray-100 cursor-pointer border-b last:border-0"
                                                                 onMouseDown={() => {
-                                                                    updateItem(item.id, "referencia", { __selectedProduct: true, productId: p.id, productName: p.name, productSku: p.sku, precio: p.price });
+                                                                    updateItem(item.id, "referencia", { __selectedProduct: true, productId: p.id, productName: p.name, productSku: p.sku, precio: p.price, taxPercent: p.taxPercent });
                                                                     setShowProductDropdown(null);
                                                                 }}
                                                             >
@@ -1706,7 +1709,8 @@ export default function NuevaFacturaPage() {
                                                 value={item.impuesto}
                                                 onChange={(e) => updateItem(item.id, "impuesto", e.target.value)}
                                             >
-                                                <option>0%</option>
+                                                {!["0%", "5%", "19%"].includes(item.impuesto) && <option>{item.impuesto}</option>}
+<option>0%</option>
                                                 <option>5%</option>
                                                 <option>19%</option>
                                             </select>

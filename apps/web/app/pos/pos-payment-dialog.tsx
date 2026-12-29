@@ -15,6 +15,7 @@ import {
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Banknote, CreditCard, Wifi, MoreHorizontal, Plus, Minus, Trash2, UserPlus, X } from "lucide-react"
 import toast from "react-hot-toast"
+import { sumLines } from "@/lib/tax"
 import type { CartLine, PosCustomer } from "./pos-types"
 import { CASH_DENOMINATIONS, money } from "./pos-types"
 
@@ -66,11 +67,8 @@ export function PosPaymentDialog({
   const [note, setNote] = useState("")
 
   const totals = useMemo(() => {
-    const subtotal = cart.reduce((s, l) => s + l.price * l.quantity, 0)
-    const iva = subtotal * 0.19
-    const total = subtotal + iva
     const productsCount = cart.reduce((s, l) => s + l.quantity, 0)
-    return { subtotal, iva, total, productsCount }
+    return { ...sumLines(cart.map((l) => ({ net: l.price * l.quantity, taxPercent: l.taxPercent }))), productsCount }
   }, [cart])
 
   const cardTotal = cardRows.reduce((s, r) => s + (Number(r.valor) || 0), 0)

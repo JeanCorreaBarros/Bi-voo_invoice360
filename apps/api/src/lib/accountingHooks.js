@@ -61,11 +61,83 @@ export async function causeInvoiceSale(tx, { invoiceId, date, userId, subtotal, 
   })
 }
 
+// Nota crédito: lo contrario de la venta. Solo si la venta tiene comprobante:
+// sin él, bajar cartera e ingresos dejaría cuentas en negativo.
+// `costShare` es la parte del costo de la venta que vuelve al inventario.
+export async function causeCreditNote(tx, { creditNoteId, invoiceId, userId, amount, tax, costShare }) {
+  const sale = await tx.journalEntry.findFirst({
+    where: { source: 'INVOICE', sourceId: String(invoiceId), status: 'POSTED' },
+    include: { lines: true }
+  })
+  if (!sale) return null
+
+  const settings = await getAccountingSettings(tx)
+  if (!settings?.accountsReceivableAccountId || !settings?.salesAccountId || !settings?.salesTaxAccountId) {
+    throw new Error('Completa las cuentas en Contabilidad → Configuración Contable antes de crear la nota crédito')
+  }
+
+  const lines = [
+    { accountId: settings.salesAccountId, debit: round2(amount - tax), credit: 0, description: 'Devolución en venta' },
+    { accountId: settings.salesTaxAccountId, debit: round2(tax), credit: 0, description: 'IVA de la devolución' },
+    { accountId: settings.accountsReceivableAccountId, debit: 0, credit: round2(amount), description: 'Cartera' }
+  ].filter((l) => l.debit > 0 || l.credit > 0)
+
+  // El costo sale del comprobante de la venta: el del producto pudo cambiar.
+  const soldCost = sale.lines
+    .filter((l) => l.accountId === settings.inventoryAccountId)
+    .reduce((sum, l) => sum + Number(l.credit), 0)
+  const cost = round2(soldCost * costShare)
+  if (cost > 0 && settings.costOfSalesAccountId) {
+    lines.push(
+      { accountId: settings.inventoryAccountId, debit: cost, credit: 0, description: 'Entrada de inventario' },
+      { accountId: settings.costOfSalesAccountId, debit: 0, credit: cost, description: 'Costo de venta' }
+    )
+  }
+
+  return createJournalEntryInTx(tx, {
+    type: 'DIARIO',
+    date: new Date(),
+    description: 'Causación automática de nota crédito',
+    source: 'CREDIT_NOTE',
+    sourceId: String(creditNoteId),
+    createdBy: userId,
+    lines
+  })
+}
+
+// Nota débito: Débito Cartera, Crédito Ventas + IVA. Las facturas del programa
+// anterior tienen su cartera en el comprobante de saldos iniciales.
+export async function causeDebitNote(tx, { debitNoteId, invoice, userId, subtotal, tax }) {
+  const posted = invoice.openingBalanceId
+    ? await isEventEnabled(tx, 'fact_causacion_automatica')
+    : await tx.journalEntry.count({ where: { source: 'INVOICE', sourceId: String(invoice.id), status: 'POSTED' } })
+  if (!posted) return null
+
+  const settings = await getAccountingSettings(tx)
+  if (!settings?.accountsReceivableAccountId || !settings?.salesAccountId || !settings?.salesTaxAccountId) {
+    throw new Error('Completa las cuentas en Contabilidad → Configuración Contable antes de crear la nota débito')
+  }
+
+  return createJournalEntryInTx(tx, {
+    type: 'DIARIO',
+    date: new Date(),
+    description: 'Causación automática de nota débito',
+    source: 'DEBIT_NOTE',
+    sourceId: String(debitNoteId),
+    createdBy: userId,
+    lines: [
+      { accountId: settings.accountsReceivableAccountId, debit: round2(subtotal + tax), credit: 0, description: 'Cartera' },
+      { accountId: settings.salesAccountId, debit: 0, credit: round2(subtotal), description: 'Cobro adicional' },
+      { accountId: settings.salesTaxAccountId, debit: 0, credit: round2(tax), description: 'IVA generado' }
+    ].filter((l) => l.debit > 0 || l.credit > 0)
+  })
+}
+
 // Compra: Débito Inventario + IVA descontable, Crédito Proveedores.
 // Simplificación de fase A: el IVA de la compra se lleva a la misma cuenta
 // "IVA por pagar" (posición neta), no a una cuenta de IVA descontable separada.
-export async function causePurchase(tx, { purchaseId, date, userId, subtotal, tax }) {
-  if (!(await isEventEnabled(tx, 'cont_causacion_compras'))) return null
+export async function causePurchase(tx, { purchaseId, date, userId, subtotal, tax, replacing = false }) {
+  if (!replacing && !(await isEventEnabled(tx, 'cont_causacion_compras'))) return null
 
   const settings = await getAccountingSettings(tx)
   if (!settings?.inventoryAccountId || !settings?.accountsPayableAccountId) return null

@@ -5,6 +5,7 @@ import toast from "react-hot-toast"
 import { useAuth } from "@/lib/auth-context"
 import Link from "next/link"
 import { useCan } from "@/lib/access"
+import { sumLines } from "@/lib/tax"
 import { DashboardHeader } from "@/components/dashboard-header"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -158,6 +159,7 @@ export default function PosPage() {
           quantity: product.allowsDecimals && product.type === "PRODUCT" ? Math.min(1, product.stock) : 1,
           stock: product.stock,
           allowsDecimals: product.allowsDecimals,
+          taxPercent: product.taxPercent,
           type: product.type,
         },
       ]
@@ -195,11 +197,10 @@ export default function PosPage() {
     }
   }
 
-  const totals = useMemo(() => {
-    const subtotal = cart.reduce((s, l) => s + l.price * l.quantity, 0)
-    const iva = subtotal * 0.19
-    return { subtotal, iva, total: subtotal + iva }
-  }, [cart])
+  const totals = useMemo(
+    () => sumLines(cart.map((l) => ({ net: l.price * l.quantity, taxPercent: l.taxPercent }))),
+    [cart]
+  )
 
   const handleCreateCustomer = async (data: { name: string; nit: string; phone?: string }) => {
     const created = await authFetch("customers", {

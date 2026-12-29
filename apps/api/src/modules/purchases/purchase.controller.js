@@ -79,7 +79,7 @@ export const getById = async (req, res) => {
 
 export const cancel = async (req, res) => {
   try {
-    const purchase = await cancelPurchase(req.db, Number(req.params.id))
+    const purchase = await cancelPurchase(req.db, Number(req.params.id), req.user.id)
 
     return res.json({
       ok: true,
@@ -98,7 +98,8 @@ export const update = async (req, res) => {
     const purchase = await updatePurchase(
       req.db,
       Number(req.params.id),
-      req.body
+      req.body,
+      req.user.id
     )
 
     return res.json({

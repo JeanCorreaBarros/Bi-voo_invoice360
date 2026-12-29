@@ -12,8 +12,7 @@ import {
   CreditCard,
   Eye,
   Calendar,
-  AlarmClock,
-  DollarSign
+  AlarmClock
 } from "lucide-react"
 import { InvoiceEditDialog } from "./invoice-edit-dialog"
 import { toast } from "react-hot-toast"
@@ -33,8 +32,7 @@ import {
   DialogDescription
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
+import { RegisterPaymentDialog } from "@/components/register-payment-dialog"
 
 interface InvoiceDetailProps {
   invoice: Invoice
@@ -52,9 +50,7 @@ export function InvoiceDetail({ invoice, onRefresh }: InvoiceDetailProps) {
   const [showPdfPreview, setShowPdfPreview] = useState(false)
   const [pdfUrl, setPdfUrl] = useState<string | null>(null)
   const [isPdfLoading, setIsPdfLoading] = useState(false)
-  const [isPayingInvoice, setIsPayingInvoice] = useState(false)
   const [showPaymentModal, setShowPaymentModal] = useState(false)
-  const [paymentAmount, setPaymentAmount] = useState<string>("")
 
   // Sync internal state with invoice prop when it changes
   useEffect(() => {
@@ -91,7 +87,28 @@ export function InvoiceDetail({ invoice, onRefresh }: InvoiceDetailProps) {
     "Overdue": { label: "Vencida", bg: "bg-red-100", text: "text-red-700" }
   }
 
+  // Una factura «pagada» con saldo se marcó a mano: aún se puede registrar el pago.
+  const canPay = can("payment.create") && invoice.status !== "Cancelled" && invoice.balanceDue > 0
+
+  // «Pagada» y «Pago parcial» salen de los pagos registrados: elegir «Pagada»
+  // abre el registro del dinero, no cambia el estado a mano.
+  const statusOptions = (
+    <>
+      <SelectItem value="Draft">Borrador</SelectItem>
+      <SelectItem value="Sent">Enviada</SelectItem>
+      <SelectItem value="Unsent">Pendiente</SelectItem>
+      {selectedStatus === "Partial" && <SelectItem value="Partial" disabled>Pago Parcial</SelectItem>}
+      {(selectedStatus === "Paid" || canPay) && <SelectItem value="Paid" disabled={selectedStatus === "Paid"}>Pagada</SelectItem>}
+      <SelectItem value="Cancelled">Anulada</SelectItem>
+      <SelectItem value="Overdue">Vencida</SelectItem>
+    </>
+  )
+
   const handleStatusChange = async (newStatus: Invoice['status']) => {
+    if (newStatus === "Paid") {
+      setShowPaymentModal(true)
+      return
+    }
     const isCancel = newStatus === "Cancelled"
     if (isCancel && !confirm(
       `¿Anular la factura ${invoice.number}? La mercancía vuelve al inventario y se anula su comprobante contable. Esta acción no se puede deshacer.`
@@ -234,69 +251,6 @@ export function InvoiceDetail({ invoice, onRefresh }: InvoiceDetailProps) {
     }
   }
 
-  const handlePaymentClick = () => {
-    setPaymentAmount(invoice.balanceDue.toString())
-    setShowPaymentModal(true)
-  }
-
-  const confirmPayment = async () => {
-    const amountNum = parseFloat(paymentAmount)
-    if (isNaN(amountNum) || amountNum <= 0) {
-      toast.error("Ingrese un monto válido")
-      return
-    }
-
-    const processPayment = async (amount: number) => {
-      setIsPayingInvoice(true)
-      try {
-        const apiBase = process.env.NEXT_PUBLIC_API_URL || "https://plasticoslc.com/api/"
-        const token = sessionStorage.getItem("token")
-        const res = await fetch(`${apiBase}payments`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "Authorization": `Bearer ${token}`,
-          },
-          body: JSON.stringify({
-            invoiceId: Number(invoice.id),
-            amount: amount,
-            method: "CASH",
-          }),
-        })
-        if (!res.ok) {
-          const err = await res.json().catch(() => ({}))
-          toast.error((err as any)?.message || "Error al registrar el pago")
-          return
-        }
-        toast.success(`Pago exitoso de $${amount.toLocaleString("es-CO", { minimumFractionDigits: 2 })}`)
-        setShowPaymentModal(false)
-        onRefresh?.()
-      } catch {
-        toast.error("Error de red al procesar el pago")
-      } finally {
-        setIsPayingInvoice(false)
-      }
-    }
-
-    toast((t) => (
-      <div className="flex flex-col gap-3">
-        <p className="font-semibold text-sm text-[hsl(222,15%,20%)]">
-          ¿Estás seguro de registrar un pago de ${amountNum.toLocaleString("es-CO", { minimumFractionDigits: 2 })} en efectivo (CASH)?
-        </p>
-        <div className="flex justify-end gap-2 mt-1">
-          <Button variant="outline" size="sm" onClick={() => toast.dismiss(t.id)} disabled={isPayingInvoice}>
-            Cancelar
-          </Button>
-          <Button size="sm" className="bg-[hsl(209,83%,23%)] text-white hover:bg-[hsl(209,83%,30%)]" disabled={isPayingInvoice} onClick={() => {
-            toast.dismiss(t.id)
-            processPayment(amountNum)
-          }}>
-            Aceptar
-          </Button>
-        </div>
-      </div>
-    ), { duration: Infinity, id: 'payment-confirm-detail' })
-  }
 
   const formatDate = (dateStr?: string | null) => {
     if (!dateStr) return null
@@ -348,8 +302,8 @@ export function InvoiceDetail({ invoice, onRefresh }: InvoiceDetailProps) {
                     <Eye className="h-4 w-4 mr-2" />
                     Previsualizar PDF
                   </DropdownMenuItem>
-                  {invoice.status !== "Paid" && invoice.status !== "Cancelled" && (
-                    <DropdownMenuItem onClick={handlePaymentClick} disabled={isPayingInvoice}>
+                  {canPay && (
+                    <DropdownMenuItem onClick={() => setShowPaymentModal(true)}>
                       <CreditCard className="h-4 w-4 mr-2" />
                       Registrar pago
                     </DropdownMenuItem>
@@ -515,21 +469,16 @@ export function InvoiceDetail({ invoice, onRefresh }: InvoiceDetailProps) {
                 <Send className="h-4 w-4" />
               )}
             </button>
-            {can("payment.create") && invoice.status !== "Paid" && invoice.status !== "Cancelled" && (
+            {canPay && (
               <button
                 type="button"
-                onClick={handlePaymentClick}
-                disabled={isPayingInvoice}
+                onClick={() => setShowPaymentModal(true)}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-green-600 text-white text-xs font-bold hover:bg-green-700 active:scale-95 transition-all disabled:opacity-60 shadow-sm disabled:cursor-not-allowed"
                 aria-label="Registrar pago"
-                title="Registrar pago en efectivo"
+                title="Registrar pago"
               >
-                {isPayingInvoice ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <CreditCard className="h-3.5 w-3.5" />
-                )}
-                {isPayingInvoice ? "Procesando..." : "Registrar Pago"}
+                <CreditCard className="h-3.5 w-3.5" />
+                Registrar Pago
               </button>
             )}
           </div>
@@ -537,15 +486,7 @@ export function InvoiceDetail({ invoice, onRefresh }: InvoiceDetailProps) {
             <SelectTrigger className="w-[180px] hidden md:flex bg-[hsl(209,83%,23%)] text-white border-none">
               <SelectValue placeholder="Seleccionar estado" />
             </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="Draft">Borrador</SelectItem>
-              <SelectItem value="Sent">Enviada</SelectItem>
-              <SelectItem value="Unsent">Pendiente</SelectItem>
-              <SelectItem value="Partial">Pago Parcial</SelectItem>
-              <SelectItem value="Paid">Pagada</SelectItem>
-              <SelectItem value="Cancelled">Anulada</SelectItem>
-              <SelectItem value="Overdue">Vencida</SelectItem>
-            </SelectContent>
+            <SelectContent>{statusOptions}</SelectContent>
           </Select>
         </div>
 
@@ -555,15 +496,7 @@ export function InvoiceDetail({ invoice, onRefresh }: InvoiceDetailProps) {
             <SelectTrigger className="w-full h-11 bg-[hsl(209,83%,23%)] text-white border-none">
               <SelectValue placeholder="Seleccionar estado" />
             </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="Draft">Borrador</SelectItem>
-              <SelectItem value="Sent">Enviada</SelectItem>
-              <SelectItem value="Unsent">Pendiente</SelectItem>
-              <SelectItem value="Partial">Pago Parcial</SelectItem>
-              <SelectItem value="Paid">Pagada</SelectItem>
-              <SelectItem value="Cancelled">Anulada</SelectItem>
-              <SelectItem value="Overdue">Vencida</SelectItem>
-            </SelectContent>
+            <SelectContent>{statusOptions}</SelectContent>
           </Select>
         </div>
       </div>
@@ -654,47 +587,11 @@ export function InvoiceDetail({ invoice, onRefresh }: InvoiceDetailProps) {
       </Dialog>
 
       {/* Payment Modal */}
-      <Dialog open={showPaymentModal} onOpenChange={setShowPaymentModal}>
-        <DialogContent className="sm:max-w-[425px] bg-white/95 backdrop-blur-md border border-gray-200/50 shadow-2xl">
-          <DialogHeader>
-            <DialogTitle>Registrar Pago</DialogTitle>
-            <DialogDescription>
-              Introduce el monto a pagar para la factura #{invoice.number}. El método de pago será Efectivo (CASH).
-            </DialogDescription>
-          </DialogHeader>
-          <div className="grid gap-4 py-4">
-            <div className="grid gap-2">
-              <Label htmlFor="amount">Monto del Pago</Label>
-              <div className="relative">
-                <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                <Input
-                  id="amount"
-                  type="number"
-                  placeholder="0.00"
-                  className="pl-9"
-                  value={paymentAmount}
-                  onChange={(e) => setPaymentAmount(e.target.value)}
-                  disabled={isPayingInvoice}
-                />
-              </div>
-            </div>
-            <div className="text-sm text-muted-foreground mt-2">
-              <div className="flex justify-between">
-                <span>Saldo Pendiente:</span>
-                <span className="font-semibold text-gray-900">${invoice.balanceDue.toLocaleString("es-CO", { minimumFractionDigits: 2 })}</span>
-              </div>
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setShowPaymentModal(false)} disabled={isPayingInvoice}>
-              Cancelar
-            </Button>
-            <Button onClick={confirmPayment} disabled={isPayingInvoice || !paymentAmount} className="bg-green-600 hover:bg-green-700 text-white">
-              {isPayingInvoice ? "Procesando..." : "Realizar Pago"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <RegisterPaymentDialog
+        invoice={showPaymentModal ? invoice : null}
+        onClose={() => setShowPaymentModal(false)}
+        onPaid={() => onRefresh?.()}
+      />
     </div>
   )
 }

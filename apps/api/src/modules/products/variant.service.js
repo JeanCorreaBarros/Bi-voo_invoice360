@@ -24,6 +24,7 @@ export async function createVariant(db, parentId, data, userId) {
       unit: data.unit || parent.unit,
       price: data.price != null ? Number(data.price) : parent.price,
       cost: data.cost != null ? Number(data.cost) : parent.cost,
+      taxPercent: parent.taxPercent,
       stock,
       allowsDecimals,
       minStock: data.minStock != null ? Number(data.minStock) : parent.minStock,

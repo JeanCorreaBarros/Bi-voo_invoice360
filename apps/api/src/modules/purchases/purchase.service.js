@@ -1,6 +1,25 @@
 import { causePurchase } from '../../lib/accountingHooks.js'
 import { parseQuantity } from '../../lib/quantity.js'
 import { endOfRange } from '../../lib/dates.js'
+import { taxPercentOf } from '../../lib/tax.js'
+import { round2, voidEntriesOfDocument } from '../accounting/journalEntry.service.js'
+
+function priceLine(item, product) {
+  const cost = Number(item.cost)
+  if (!Number.isFinite(cost) || cost < 0) throw new Error(`El costo de "${product.name}" no es válido`)
+  const taxPercent = taxPercentOf(product, item.taxPercent)
+  const net = round2(cost * item.quantity)
+  return { cost, taxPercent, net, tax: round2(net * taxPercent / 100) }
+}
+
+// Devolver más mercancía de la que queda dejaría existencias negativas.
+async function assertStockNotNegative(tx, productIds) {
+  const missing = await tx.product.findFirst({ where: { id: { in: productIds }, stock: { lt: 0 } } })
+  if (missing) throw new Error(`Ya se vendió o se usó parte de "${missing.name}": no hay existencias suficientes para devolver esta compra`)
+}
+
+const paidAmount = async (tx, purchaseId) =>
+  Number((await tx.purchasePayment.aggregate({ where: { purchaseId }, _sum: { amount: true } }))._sum.amount || 0)
 
 export const createPurchase = async (db, data, userId) => {
 
@@ -26,18 +45,17 @@ export const createPurchase = async (db, data, userId) => {
 
       item.quantity = parseQuantity(item.quantity, { product })
 
-      const itemTotal = Number(item.cost) * Number(item.quantity)
-      const itemTax = itemTotal * 0.19
-
-      subtotal += itemTotal
-      tax += itemTax
-      total += itemTotal + itemTax
+      const line = priceLine(item, product)
+      subtotal = round2(subtotal + line.net)
+      tax = round2(tax + line.tax)
+      total = round2(subtotal + tax)
 
       productsCache.push({
         product,
         quantity: item.quantity,
-        cost: item.cost,
-        total: itemTotal
+        cost: line.cost,
+        taxPercent: line.taxPercent,
+        total: line.net
       })
     }
 
@@ -63,6 +81,7 @@ export const createPurchase = async (db, data, userId) => {
           productId: item.product.id,
           quantity: item.quantity,
           cost: item.cost,
+          taxPercent: item.taxPercent,
           total: item.total
         }
       })
@@ -166,10 +185,11 @@ export const getPurchaseById = async (db, id) => {
   })
 }
 
-export const cancelPurchase = async (db, id) => {
+export const cancelPurchase = async (db, id, userId) => {
 
   return db.$transaction(async (tx) => {
 
+    await tx.$queryRaw`SELECT id FROM "Purchase" WHERE id = ${id} FOR UPDATE`
     const purchase = await tx.purchase.findUnique({
       where: { id },
       include: { details: true }
@@ -183,6 +203,16 @@ export const cancelPurchase = async (db, id) => {
 
     if (purchase.openingBalanceId)
       throw new Error('Es un saldo inicial del programa anterior: se corrige deshaciendo la carga en Saldos Iniciales')
+
+    if (await paidAmount(tx, id) > 0)
+      throw new Error('La compra tiene pagos registrados: no se puede anular')
+
+    // Condicionado: si dos personas anulan a la vez, solo una sigue.
+    const { count } = await tx.purchase.updateMany({
+      where: { id, status: { not: 'CANCELLED' } },
+      data: { status: 'CANCELLED' }
+    })
+    if (count === 0) throw new Error('La compra ya está cancelada')
 
     // 🔥 Revertir inventario
     const defaultWarehouseCancel = await tx.warehouse.findFirst({ where: { isDefault: true } })
@@ -205,25 +235,24 @@ export const cancelPurchase = async (db, id) => {
           quantity: Number(detail.quantity),
           reference: 'PURCHASE_CANCEL',
           referenceId: purchase.id,
+          userId,
           warehouseId: defaultWarehouseCancel?.id
         }
       })
     }
 
-    // Cambiar estado
-    const updated = await tx.purchase.update({
-      where: { id },
-      data: { status: 'CANCELLED' }
-    })
+    await assertStockNotNegative(tx, purchase.details.map((d) => d.productId))
+    await voidEntriesOfDocument(tx, { source: 'PURCHASE', sourceId: id })
 
-    return updated
+    return tx.purchase.findUnique({ where: { id } })
   })
 }
 
-export const updatePurchase = async (db, id, data) => {
+export const updatePurchase = async (db, id, data, userId) => {
 
   return db.$transaction(async (tx) => {
 
+    await tx.$queryRaw`SELECT id FROM "Purchase" WHERE id = ${id} FOR UPDATE`
     const existing = await tx.purchase.findUnique({
       where: { id },
       include: { details: true }
@@ -240,6 +269,9 @@ export const updatePurchase = async (db, id, data) => {
 
     if (existing.status !== 'DRAFT')
       throw new Error('Solo se puede editar compras en estado DRAFT')
+
+    if (!data.items?.length)
+      throw new Error('Agrega al menos un producto')
 
     // 🔥 1. Revertir inventario anterior
     const defaultWarehouseUpdate = await tx.warehouse.findFirst({ where: { isDefault: true } })
@@ -284,21 +316,23 @@ export const updatePurchase = async (db, id, data) => {
       if (!product)
         throw new Error('Producto no existe')
 
-      item.quantity = parseQuantity(item.quantity, { product })
-      const itemTotal = Number(item.cost) * Number(item.quantity)
-      const itemTax = itemTotal * 0.19
+      if (product.type === "SERVICE")
+        throw new Error('No se puede comprar un servicio')
 
-      subtotal += itemTotal
-      tax += itemTax
-      total += itemTotal + itemTax
+      item.quantity = parseQuantity(item.quantity, { product })
+      const line = priceLine(item, product)
+      subtotal = round2(subtotal + line.net)
+      tax = round2(tax + line.tax)
+      total = round2(subtotal + tax)
 
       await tx.purchaseDetail.create({
         data: {
           purchaseId: id,
           productId: item.productId,
           quantity: item.quantity,
-          cost: item.cost,
-          total: itemTotal
+          cost: line.cost,
+          taxPercent: line.taxPercent,
+          total: line.net
         }
       })
 
@@ -321,6 +355,17 @@ export const updatePurchase = async (db, id, data) => {
           warehouseId: defaultWarehouseUpdate?.id
         }
       })
+    }
+
+    await assertStockNotNegative(tx, existing.details.map((d) => d.productId))
+    const paid = await paidAmount(tx, id)
+    if (total < paid - 0.01)
+      throw new Error(`Ya se pagaron ${paid.toFixed(2)} de esta compra: el total no puede quedar en ${total.toFixed(2)}`)
+
+    // El comprobante automático se reemplaza por uno con los valores nuevos.
+    if (await voidEntriesOfDocument(tx, { source: 'PURCHASE', sourceId: id }) > 0) {
+      const entry = await causePurchase(tx, { purchaseId: id, date: existing.date, userId, subtotal, tax, replacing: true })
+      if (!entry) throw new Error('Completa las cuentas en Contabilidad → Configuración Contable antes de editar esta compra')
     }
 
     // 🔥 4. Actualizar compra

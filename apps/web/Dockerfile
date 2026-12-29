@@ -13,6 +13,8 @@ FROM base AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=3005
+# Docker pone aquí el id del contenedor y Next atendería en una sola red: 502.
+ENV HOSTNAME=0.0.0.0
 
 COPY --from=builder /repo/apps/web/.next/standalone ./
 COPY --from=builder /repo/apps/web/.next/static ./apps/web/.next/static
