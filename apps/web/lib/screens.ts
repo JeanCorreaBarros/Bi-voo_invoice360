@@ -17,6 +17,7 @@ const SCREENS: Record<string, string[]> = {
   "/proveedores": ["supplier.read"],
   "/notas-credito": ["document.read"],
   "/notas-debito": ["document.read"],
+  "/envios-dian": ["invoice.update", "document.manage"],
   "/documento-soporte": ["document.read"],
   "/reportes": ["report.read", "accounting.entry.read"],
   "/usuarios": ["user.read"],

@@ -6,6 +6,7 @@ import { modernTemplate } from './templates/modern.template.js'
 import { dianTemplate } from './templates/dian.template.js'
 import { listInvoiceAccounts } from '../treasury/bankAccount.service.js'
 import { resolutionText } from '../resolution/resolution.service.js'
+import { loadRepresentation } from '../dian/representation.js'
 import { getInvoiceDocument } from '../electronicInvoicing/electronicInvoicing.service.js'
 
 // Marca de agua suave con el logo de la empresa.
@@ -42,7 +43,7 @@ export async function loadInvoiceForDocument(db, invoiceId) {
   ])
   invoice.company = company
   invoice.paymentAccounts = ['PAID', 'CANCELLED'].includes(invoice.status) ? [] : accounts
-  invoice.dian = document.registered ? { cufe: document.cufe, number: document.number } : null
+  invoice.dian = document.registered ? { cufe: document.cufe, number: document.number, ...(document.documentId ? await loadRepresentation(db, document.documentId) : {}) } : null
   // Facturas hechas antes de escribir la autorización: vale la actual si las cubre.
   if (!invoice.resolutionInfo && resolution && !invoice.openingBalanceId
     && invoice.orderId >= resolution.fromNumber && invoice.orderId <= resolution.toNumber) {
@@ -62,7 +63,7 @@ export async function renderInvoicePDF(invoice, style = 'modern') {
   })
 
   const qrImage = invoice.dian
-    && await generateQR(`https://catalogo-vpfe.dian.gov.co/document/searchqr?documentkey=${invoice.dian.cufe}`)
+    && await generateQR(invoice.dian.qr ?? `https://catalogo-vpfe.dian.gov.co/document/searchqr?documentkey=${invoice.dian.cufe}`)
   let logo = companyLogo(invoice.company)
   try {
     if (logo) addWatermark(doc, logo)

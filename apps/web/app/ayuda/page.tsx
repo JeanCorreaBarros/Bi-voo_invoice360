@@ -76,7 +76,7 @@ const FAQS = [
   },
   {
     q: "¿Bi360 envía mis facturas a la DIAN?",
-    a: "Todavía no. Si usas la facturación gratuita de la DIAN, puedes registrar en cada factura su número y su CUFE. Elige la opción en Configuración > Factura electrónica.",
+    a: "Sí, las facturas y las notas, cuando tu empresa asocia su certificado digital y la DIAN aprueba sus pruebas. Se hace en Configuración > Factura electrónica. Si usas la facturación gratuita de la DIAN, puedes registrar en cada factura su número y su CUFE.",
   },
   {
     q: "¿Cómo hago para que el cliente vea a qué cuenta pagarme?",

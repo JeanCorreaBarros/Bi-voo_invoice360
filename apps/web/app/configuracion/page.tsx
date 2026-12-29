@@ -13,6 +13,7 @@ import { PosSettings } from "@/components/pos-settings"
 import { ResolutionsSettings } from "@/components/resolutions-settings"
 import { PaymentAccountsSettings } from "@/components/payment-accounts-settings"
 import { ElectronicSettings } from "@/components/electronic-settings"
+import { EmailSettings } from "@/components/email-settings"
 import { FIELD, LABEL, PERSON_TYPES, PlaceFields, RESPONSIBILITIES, SelectField } from "@/components/party-fields"
 import {
   SaveIcon,
@@ -36,6 +37,7 @@ import {
   Pencil,
   MessageCircle,
   Store,
+  Mail,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -64,7 +66,7 @@ function useIsMobile(breakpoint = 640) {
   return isMobile
 }
 
-type TabId = "info-general" | "legal" | "contacto" | "ubicacion" | "resoluciones" | "cuentas" | "dian" | "pos" | "integracion-ia"
+type TabId = "info-general" | "legal" | "contacto" | "ubicacion" | "resoluciones" | "cuentas" | "correo" | "dian" | "pos" | "integracion-ia"
 
 const MOBILE_TABS: { id: TabId; label: string; icon: React.ReactNode; short: string }[] = [
   { id: "info-general", icon: <Building2 size={18} />, label: "Información General", short: "Info" },
@@ -73,6 +75,7 @@ const MOBILE_TABS: { id: TabId; label: string; icon: React.ReactNode; short: str
   { id: "ubicacion",    icon: <MapPin size={18} />,    label: "Ubicación",            short: "Ubicación" },
   { id: "resoluciones", icon: <FileText size={18} />,  label: "Numeración",           short: "Numerac." },
   { id: "cuentas",      icon: <Landmark size={18} />,  label: "Cuentas de cobro",     short: "Cuentas" },
+  { id: "correo",       icon: <Mail size={18} />,      label: "Correo",               short: "Correo" },
   { id: "dian",         icon: <ShieldCheck size={18} />, label: "Factura electrónica", short: "DIAN" },
   { id: "pos",          icon: <Store size={18} />,     label: "Punto de venta",       short: "POS" },
   { id: "integracion-ia", icon: <Bot size={18} />,     label: "Integración IA",       short: "IA" },
@@ -240,7 +243,7 @@ export default function ConfiguracionPage() {
   const tabs = MOBILE_TABS.filter(({ id }) => {
     if (id === "pos") return isTenantUser && can("pos.manage") && (!modules || modules.includes("pos"))
     if (id === "resoluciones") return isTenantUser && can("resolution.manage")
-    if (id === "cuentas" || id === "dian") return isTenantUser && can("company.manage") && (!modules || modules.includes("invoicing"))
+    if (id === "cuentas" || id === "correo" || id === "dian") return isTenantUser && can("company.manage") && (!modules || modules.includes("invoicing"))
     if (id === "integracion-ia") return can("accounting.settings.manage")
     return can("company.manage")
   })
@@ -632,6 +635,7 @@ export default function ConfiguracionPage() {
   const billingPanel = (id: TabId) =>
     id === "resoluciones" ? <ResolutionsSettings />
     : id === "dian" ? <ElectronicSettings onGoTo={(tab) => setActiveTab(tab as TabId)} />
+    : id === "correo" ? <EmailSettings />
     : id === "cuentas" ? (
       <PaymentAccountsSettings
         companyId={empresaId} companyName={empresaData.businessName}
@@ -985,7 +989,7 @@ export default function ConfiguracionPage() {
                     </Card>
                   </TabsContent>
 
-                  {([["resoluciones", "Numeración de facturas"], ["cuentas", "Cuentas de cobro"], ["dian", "Factura electrónica"]] as [TabId, string][]).map(([id, title]) => (
+                  {([["resoluciones", "Numeración de facturas"], ["cuentas", "Cuentas de cobro"], ["correo", "Correo para enviar documentos"], ["dian", "Factura electrónica"]] as [TabId, string][]).map(([id, title]) => (
                     <TabsContent key={id} value={id}>
                       <Card className="shadow-xl">
                         <CardHeader><CardTitle>{title}</CardTitle></CardHeader>

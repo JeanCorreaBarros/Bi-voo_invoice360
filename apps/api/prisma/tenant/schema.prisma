@@ -134,6 +134,8 @@ model Product {
   cost        Float?      @default(0)
   // IVA en %. Vacío = sin definir (ver src/lib/tax.js).
   taxPercent  Float?
+  // Con IVA 0: excluido (true) o exento (false). La DIAN los trata distinto.
+  taxExcluded Boolean     @default(false)
   stock       Decimal     @default(0) @db.Decimal(14, 2)
   minStock    Decimal     @default(0) @db.Decimal(14, 2)
   maxStock    Decimal?    @db.Decimal(14, 2)
@@ -369,7 +371,8 @@ model Invoice {
   id      Int             @id @default(autoincrement())
   details InvoiceDetail[]
 
-  // NOT_SENT | REGISTERED (se escribió el CUFE de una factura hecha en la DIAN) | ACCEPTED | VOIDED
+  // NOT_SENT | REGISTERED (se escribió el CUFE de una factura hecha en la DIAN) | VOIDED
+  // Enviada por Bi360: PENDING (sin respuesta) | ACCEPTED | REJECTED
   dianStatus String? @default("NOT_SENT") @db.VarChar(20)
 
   // Autorización de numeración vigente el día que se hizo la factura.
@@ -380,6 +383,7 @@ model Invoice {
   emailedTo String?   @db.VarChar(250)
 
   electronicDocuments ElectronicDocument[]
+  dianDocuments       DianDocument[]
 
   // La mercancía ya había salido con remisiones: esta factura no mueve inventario.
   fromDeliveryNotes Boolean                    @default(false)
@@ -851,6 +855,8 @@ model CreditNote {
 
   details CreditNoteDetail[]
 
+  dianDocuments DianDocument[]
+
   createdAt DateTime @default(now())
 }
 
@@ -887,6 +893,8 @@ model DebitNote {
   user      User?   @relation(fields: [createdBy], references: [id])
 
   details DebitNoteDetail[]
+
+  dianDocuments DianDocument[]
 
   createdAt DateTime @default(now())
 }
@@ -1403,6 +1411,27 @@ model ElectronicInvoiceSettings {
   pinIv         String?
   pinAuthTag    String?
 
+  // Certificado digital (.p12) de la empresa. La llave va cifrada y nunca se
+  // devuelve; la contraseña del archivo no se guarda.
+  certKeyCiphertext String?
+  certKeyIv         String?
+  certKeyAuthTag    String?
+  certChain         String? // PEM público: el de la empresa primero
+  certOwner         String?
+  certIssuer        String?
+  certSerial        String?   @db.VarChar(60)
+  certNitMatches    Boolean?
+  certValidFrom     DateTime?
+  certValidTo       DateTime?
+  certUploadedAt    DateTime?
+
+  // Consecutivo de archivos enviados: la DIAN pide reiniciarlo cada año.
+  fileYear   Int @default(0)
+  fileNumber Int @default(0)
+
+  testApprovedAt DateTime?
+  productionAt   DateTime?
+
   updatedBy String?
   updatedAt DateTime @updatedAt
 
@@ -1426,6 +1455,76 @@ model ElectronicDocument {
 
   @@index([invoiceId, createdAt])
   @@map("electronic_documents")
+}
+
+// Correo de salida de la empresa. Una sola fila.
+model EmailSettings {
+  id Int @id @default(1)
+
+  email    String  @db.VarChar(250)
+  fromName String? @db.VarChar(120)
+  provider String  @db.VarChar(20) // ver modules/email/providers.js
+  host     String  @db.VarChar(250)
+  port     Int
+  username String  @db.VarChar(250)
+
+  passCiphertext String
+  passIv         String
+  passAuthTag    String
+
+  verifiedAt DateTime
+  updatedBy  String?
+  updatedAt  DateTime @updatedAt
+
+  @@map("email_settings")
+}
+
+// Cada factura o nota que Bi360 firma y manda a la DIAN, con lo que respondió.
+model DianDocument {
+  id Int @id @default(autoincrement())
+
+  environment String  @db.VarChar(12) // TEST | PRODUCTION
+  kind        String  @db.VarChar(12) // INVOICE | CREDIT_NOTE | DEBIT_NOTE
+  isTest      Boolean @default(false) // del set de pruebas: no es una venta
+
+  invoiceId    Int?
+  invoice      Invoice?    @relation(fields: [invoiceId], references: [id])
+  creditNoteId Int?
+  creditNote   CreditNote? @relation(fields: [creditNoteId], references: [id])
+  debitNoteId  Int?
+  debitNote    DebitNote?  @relation(fields: [debitNoteId], references: [id])
+
+  number   String   @db.VarChar(40)
+  uuid     String   @db.VarChar(100) // CUFE o CUDE
+  issuedAt DateTime // fecha y hora con la que se firmó
+  total    Decimal  @db.Decimal(14, 2)
+
+  // PENDING (sin respuesta) | ACCEPTED | REJECTED
+  status     String  @default("PENDING") @db.VarChar(12)
+  trackId    String? @db.VarChar(100)
+  statusCode String? @db.VarChar(10)
+  message    String?
+  errors     Json?
+
+  fileName    String  @db.VarChar(60)
+  xml         String
+  responseXml String? // respuesta firmada de la DIAN
+  attachedXml String? // contenedor que se le entrega al cliente
+
+  emailedAt DateTime?
+  emailedTo String?   @db.VarChar(250)
+
+  userId     String?
+  answeredAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([invoiceId])
+  @@index([creditNoteId])
+  @@index([debitNoteId])
+  @@index([isTest, createdAt])
+  @@index([uuid])
+  @@map("dian_documents")
 }
 
 // =========================

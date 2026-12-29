@@ -1,5 +1,6 @@
 import { loadInvoiceForDocument, renderInvoicePDF } from './invoice-pdf.service.js'
-import { parseEmail, sendInvoiceEmail } from './email.service.js'
+import { parseEmail, sendInvoiceEmail } from '../email/email.service.js'
+import { deliveryPackage, markEmailed } from '../dian/representation.js'
 
 export async function downloadInvoicePDF(req, res) {
   try {
@@ -22,7 +23,13 @@ export async function sendInvoiceByEmail(req, res) {
     if (invoice.status === 'CANCELLED') throw new Error('La factura está anulada')
     if (invoice.status === 'DRAFT') throw new Error('La factura es un borrador: cámbiale el estado antes de enviarla')
     const pdf = await renderInvoicePDF(invoice, req.body.style)
-    await sendInvoiceEmail({ to: email, invoice, pdf })
+    // La factura electrónica viaja como la pide la DIAN: un .zip con el XML y el PDF.
+    const electronic = invoice.dian?.documentId && await deliveryPackage(req.db, invoice.dian.documentId, invoice.company, pdf)
+    await sendInvoiceEmail(req.db, {
+      to: email, invoice, subject: electronic?.subject,
+      attachments: electronic?.attachments ?? [{ filename: `factura-${invoice.orderPrefix}-${invoice.orderId}.pdf`, content: pdf }]
+    })
+    if (electronic) await markEmailed(req.db, invoice.dian.documentId, email)
 
     await req.db.invoice.update({ where: { id: invoice.id }, data: { emailedAt: new Date(), emailedTo: email } })
     res.json({ ok: true, message: `Factura enviada a ${email}` })

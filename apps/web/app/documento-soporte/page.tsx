@@ -200,7 +200,7 @@ export default function DocumentoSoportePage() {
 
           <div className="flex items-start gap-2 bg-amber-50 border border-amber-100 rounded-xl px-4 py-3 text-sm text-amber-800">
             <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
-            <span>Estos documentos quedan como borrador interno. El envío electrónico a la DIAN se activará cuando conectes un proveedor tecnológico (fase pendiente).</span>
+            <span>Estos documentos quedan como borrador interno. Bi360 todavía no los envía a la DIAN.</span>
           </div>
 
           {loading ? (

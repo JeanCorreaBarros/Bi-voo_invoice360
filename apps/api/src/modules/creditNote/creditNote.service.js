@@ -168,9 +168,10 @@ export async function createCreditNote(db, data, userId) {
 export async function listCreditNotes(db) {
   return db.creditNote.findMany({
     include: {
-      invoice: { select: { id: true, orderPrefix: true, orderId: true, orderReceiverName: true } },
+      invoice: { select: { id: true, orderPrefix: true, orderId: true, orderReceiverName: true, orderReceiverEmail: true, dianStatus: true } },
       details: { include: { product: { select: { id: true, name: true, sku: true } } } },
-      user: { select: { name: true } }
+      user: { select: { name: true } },
+      dianDocuments: { orderBy: { id: 'desc' }, take: 1, select: { id: true, number: true, status: true, message: true, errors: true, emailedTo: true } }
     },
     orderBy: { createdAt: 'desc' }
   })

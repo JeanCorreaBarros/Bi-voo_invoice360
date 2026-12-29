@@ -30,6 +30,7 @@ interface Product {
   price: number
   cost?: number | null
   taxPercent?: number | null
+  taxExcluded?: boolean
   stock: number
   minStock?: number
   maxStock?: number | null
@@ -71,15 +72,16 @@ function StatusBadge({ active }: { active: boolean }) {
 ───────────────────────────────────────────── */
 const fieldClass = "w-full h-11 border border-gray-200 rounded-xl px-3 py-2 text-sm bg-gray-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/30 transition-all"
 
-function TaxField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+function TaxField({ value, excluded, onChange }: { value: string; excluded: boolean; onChange: (v: { taxPercent: string; taxExcluded: boolean }) => void }) {
   return (
     <div className="space-y-1.5">
       <label htmlFor="product-tax" className="block text-[11px] font-bold text-gray-500 uppercase tracking-widest ml-1">IVA</label>
-      <select id="product-tax" value={value} onChange={(e) => onChange(e.target.value)} className={fieldClass}>
+      <select id="product-tax" value={value === "0" && excluded ? "excluded" : value} onChange={(e) => onChange({ taxPercent: e.target.value === "excluded" ? "0" : e.target.value, taxExcluded: e.target.value === "excluded" })} className={fieldClass}>
         {value === "" && <option value="">Sin definir (POS y compras usan 19 %)</option>}
         {taxRatesWith(value === "" ? null : Number(value)).map((r) => (
-          <option key={r} value={String(r)}>{r === 0 ? "0 % (exento o excluido)" : `${r} %`}</option>
+          <option key={r} value={String(r)}>{r === 0 ? "0 % (exento)" : `${r} %`}</option>
         ))}
+        <option value="excluded">Excluido de IVA</option>
       </select>
     </div>
   )
@@ -91,7 +93,7 @@ function TaxField({ value, onChange }: { value: string; onChange: (v: string) =>
 function ProductCreateModal({ onProductCreated }: { onProductCreated: () => void }) {
   const [open, setOpen] = useState(false)
   const [form, setForm] = useState({
-    name: "", sku: "", price: "", stock: "", cost: "", category: "", brand: "", unit: "UND", barcode: "", minStock: "", maxStock: "", allowsDecimals: false, taxPercent: "19",
+    name: "", sku: "", price: "", stock: "", cost: "", category: "", brand: "", unit: "UND", barcode: "", minStock: "", maxStock: "", allowsDecimals: false, taxPercent: "19", taxExcluded: false,
   })
   const [loading, setLoading] = useState(false)
 
@@ -114,6 +116,7 @@ function ProductCreateModal({ onProductCreated }: { onProductCreated: () => void
           stock: Number(form.stock),
           cost: form.cost ? Number(form.cost) : 0,
           taxPercent: form.taxPercent === "" ? null : Number(form.taxPercent),
+          taxExcluded: form.taxExcluded,
           category: form.category || undefined,
           brand: form.brand || undefined,
           unit: form.unit || undefined,
@@ -129,7 +132,7 @@ function ProductCreateModal({ onProductCreated }: { onProductCreated: () => void
       }
       toast.success("Producto creado exitosamente")
       onProductCreated()
-      setForm({ name: "", sku: "", price: "", stock: "", cost: "", category: "", brand: "", unit: "UND", barcode: "", minStock: "", maxStock: "", allowsDecimals: false, taxPercent: "19" })
+      setForm({ name: "", sku: "", price: "", stock: "", cost: "", category: "", brand: "", unit: "UND", barcode: "", minStock: "", maxStock: "", allowsDecimals: false, taxPercent: "19", taxExcluded: false })
       setOpen(false)
     } catch (err: any) {
       toast.error(err.message || "Error al crear producto")
@@ -246,7 +249,7 @@ function ProductCreateModal({ onProductCreated }: { onProductCreated: () => void
                 />
               </div>
 
-              <TaxField value={form.taxPercent} onChange={(taxPercent) => setForm({ ...form, taxPercent })} />
+              <TaxField value={form.taxPercent} excluded={form.taxExcluded} onChange={(tax) => setForm({ ...form, ...tax })} />
 
               <div className="space-y-1.5">
                 <label className="block text-[11px] font-bold text-gray-500 uppercase tracking-widest ml-1">Unidad de Medida</label>
@@ -317,7 +320,7 @@ function ProductEditModal({ product, onClose, onProductUpdated }: {
   onProductUpdated: () => void
 }) {
   const [form, setForm] = useState({
-    name: "", sku: "", price: "", stock: "", cost: "", category: "", brand: "", unit: "", barcode: "", minStock: "", maxStock: "", allowsDecimals: false, taxPercent: "",
+    name: "", sku: "", price: "", stock: "", cost: "", category: "", brand: "", unit: "", barcode: "", minStock: "", maxStock: "", allowsDecimals: false, taxPercent: "", taxExcluded: false,
   })
   const [loading, setLoading] = useState(false)
 
@@ -337,6 +340,7 @@ function ProductEditModal({ product, onClose, onProductUpdated }: {
         maxStock: product.maxStock != null ? String(product.maxStock) : "",
         allowsDecimals: Boolean(product.allowsDecimals),
         taxPercent: product.taxPercent != null ? String(product.taxPercent) : "",
+        taxExcluded: Boolean(product.taxExcluded),
       })
   }, [product])
 
@@ -360,6 +364,7 @@ function ProductEditModal({ product, onClose, onProductUpdated }: {
           stock: Number(form.stock),
           cost: form.cost ? Number(form.cost) : 0,
           taxPercent: form.taxPercent === "" ? null : Number(form.taxPercent),
+          taxExcluded: form.taxExcluded,
           category: form.category || undefined,
           brand: form.brand || undefined,
           unit: form.unit || undefined,
@@ -471,7 +476,7 @@ function ProductEditModal({ product, onClose, onProductUpdated }: {
                 <input name="cost" type="number" min="0" step="0.01" value={form.cost} onChange={handleChange} className={fieldClass} />
               </div>
 
-              <TaxField value={form.taxPercent} onChange={(taxPercent) => setForm({ ...form, taxPercent })} />
+              <TaxField value={form.taxPercent} excluded={form.taxExcluded} onChange={(tax) => setForm({ ...form, ...tax })} />
 
               <div className="space-y-1.5">
                 <label className="block text-[11px] font-bold text-gray-500 uppercase tracking-widest ml-1">Unidad de Medida</label>

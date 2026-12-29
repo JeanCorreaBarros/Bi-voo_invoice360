@@ -5,7 +5,7 @@ import { auth } from '../../middlewares/auth.middleware.js'
 import { hasAnyPermission, hasPermission } from '../../middlewares/permission.middleware.js'
 import { requireTenant } from '../../middlewares/tenant.middleware.js'
 import { formatDate, formatMoney } from '../invoice-pdf/templates/shared.js'
-import { parseEmail, sendDocumentEmail } from '../invoice-pdf/email.service.js'
+import { parseEmail, sendDocumentEmail } from '../email/email.service.js'
 import { listInvoiceAccounts } from '../treasury/bankAccount.service.js'
 import { renderDocumentPDF } from './salesDocument.pdf.js'
 import * as service from './salesDocument.service.js'
@@ -99,11 +99,11 @@ router.post('/:id/email', WRITE, handle(async (req, res) => {
   const { document, company, accounts, pdf } = await pdfOf(req, req.body.prices !== false)
   if (document.status === 'CANCELLED') throw new Error('El documento está anulado')
   const { name, the } = service.TYPES[document.type]
-  await sendDocumentEmail({
-    to, company, accounts, pdf,
+  await sendDocumentEmail(req.db, {
+    to, company, accounts,
     footer: document.type === 'PROFORMA' ? company?.invoiceFooter : null,
     subject: `${name} ${document.code}`,
-    filename: `${document.code}.pdf`,
+    attachments: [{ filename: `${document.code}.pdf`, content: pdf }],
     lines: [
       `Hola, ${document.customerName}.`,
       `Te enviamos ${the} ${document.code} del ${formatDate(document.date)}${document.type === 'DELIVERY_NOTE' ? '.' : ` por $${formatMoney(document.total)}.`}`,

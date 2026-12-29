@@ -41,6 +41,7 @@ export async function updateProduct(db, id, { stock, ...data }, userId) {
   }
 
   if (data.taxPercent !== undefined) data.taxPercent = parseTaxPercent(data.taxPercent)
+  if (data.taxExcluded !== undefined) data.taxExcluded = Boolean(data.taxExcluded)
 
   return db.$transaction(async (tx) => {
     if (data.allowsDecimals === false && product.allowsDecimals && hasFraction(stock ?? product.stock)) {

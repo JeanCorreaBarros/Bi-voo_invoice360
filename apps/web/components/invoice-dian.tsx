@@ -7,10 +7,11 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { FIELD, LABEL } from "@/components/party-fields"
 import { useCan } from "@/lib/access"
 import { apiJson } from "@/lib/api-client"
+import { DianStatus, downloadXml, type DianDoc } from "@/components/dian-status"
 import type { Invoice } from "@/lib/invoice-data"
 
 type Doc = {
-  mode: string; registered: boolean; cufe: string | null; number: string | null; emailedAt: string | null; emailedTo: string | null
+  mode: string; environment: string; status: string; documentId: number | null; sent: DianDoc[]; registered: boolean; cufe: string | null; number: string | null; emailedAt: string | null; emailedTo: string | null
   history: { id: string; action: string; number: string | null; cufe: string | null; detail: string | null; user: string | null; createdAt: string }[]
 }
 const moment = (iso: string) => new Date(iso).toLocaleString("es-CO", { dateStyle: "short", timeStyle: "short" })
@@ -45,11 +46,26 @@ export function InvoiceDian({ invoice, version, onChanged }: { invoice: Invoice;
     } catch (err) { toast.error(err instanceof Error ? err.message : "No se pudo guardar") }
     finally { setSaving(false) }
   }
+  const send = async () => {
+    setSaving(true)
+    try {
+      const { data } = await apiJson(`dian/invoices/${invoice.id}/send`, { method: "POST" })
+      if (data.status === "ACCEPTED") toast.success("La DIAN aceptó la factura")
+      else toast.error(data.status === "REJECTED" ? "La DIAN rechazó la factura: mira los motivos" : "La DIAN no contestó. Consulta de nuevo en unos minutos")
+      onChanged()
+    } catch (err) { toast.error(err instanceof Error ? err.message : "No se pudo enviar", { duration: 9000 }) }
+    finally {
+      setDoc((await apiJson(`electronic-invoicing/invoices/${invoice.id}`).catch(() => ({ data: doc }))).data)
+      setSaving(false)
+    }
+  }
   const open = (d: "add" | "remove") => { setForm({ number: "", cufe: "", reason: "" }); setDialog(d) }
 
   if (!doc) return null
+  const canSend = doc.mode === "OWN_SOFTWARE" && doc.environment === "PRODUCTION" && !doc.registered && can("invoice.update") && invoice.status !== "Cancelled" && invoice.status !== "Draft"
+  const last = doc.sent[0]
   const canRegister = doc.mode === "DIAN_FREE" && !doc.registered && can("invoice.update") && invoice.status !== "Cancelled" && invoice.status !== "Draft"
-  const showDian = doc.registered || canRegister || doc.history.length > 0
+  const showDian = doc.registered || canRegister || canSend || Boolean(last) || doc.history.length > 0
   if (!showDian && !doc.emailedAt) return null
 
   return (
@@ -58,11 +74,14 @@ export function InvoiceDian({ invoice, version, onChanged }: { invoice: Invoice;
       {showDian && (
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 flex-1 basis-56">
-            <p className="font-bold text-gray-900">{doc.registered ? `Factura electrónica ${doc.number}` : "Sin factura electrónica de la DIAN"}</p>
+            <p className="font-bold text-gray-900">{doc.registered ? `Factura electrónica ${doc.number}` : canSend ? "Sin validar por la DIAN" : "Sin factura electrónica de la DIAN"}</p>
             {doc.registered && <p className="text-xs text-gray-600 break-all">CUFE {doc.cufe}</p>}
+            {last && (last.status !== "ACCEPTED" || (last.errors?.length ?? 0) > 0) && <div className="mt-2"><DianStatus doc={last} /></div>}
           </div>
           {canRegister && <Button size="sm" variant="outline" onClick={() => open("add")}>Registrar CUFE</Button>}
-          {doc.registered && can("invoice.update") && <Button size="sm" variant="ghost" className="text-red-600" onClick={() => open("remove")}>Quitar CUFE</Button>}
+          {canSend && <Button size="sm" disabled={saving} onClick={send} className="bg-[hsl(209,79%,27%)] hover:bg-[hsl(209,79%,32%)] text-white">{saving ? "Esperando a la DIAN..." : doc.status === "PENDING" ? "Consultar a la DIAN" : last ? "Enviar de nuevo" : "Enviar a la DIAN"}</Button>}
+          {doc.documentId && <Button size="sm" variant="outline" onClick={() => downloadXml(doc.documentId!, doc.number!)}>Descargar XML</Button>}
+          {doc.registered && !doc.documentId && can("invoice.update") && <Button size="sm" variant="ghost" className="text-red-600" onClick={() => open("remove")}>Quitar CUFE</Button>}
         </div>
       )}
       {doc.history.length > 1 && (

@@ -1,6 +1,7 @@
 import { encrypt } from '../../lib/crypto.js'
 import { verificationDigit } from '../../lib/parties.js'
 import { toBusinessDay } from '../../lib/dates.js'
+import { certificateInfo, documentsOf } from '../dian/dian.service.js'
 
 // Un CUFE real son 96 caracteres hexadecimales (SHA-384).
 export const isCufe = (value) => /^[0-9a-f]{96}$/i.test(value ?? '')
@@ -22,6 +23,9 @@ export async function getSettings(db) {
     softwareId: s.softwareId,
     testSetId: s.testSetId,
     hasPin: Boolean(s.pinCiphertext),
+    certificate: certificateInfo(s),
+    testApprovedAt: s.testApprovedAt ?? null,
+    productionAt: s.productionAt ?? null,
     updatedAt: s.updatedAt ?? null,
     checklist: await buildChecklist(db, s)
   }
@@ -80,11 +84,13 @@ async function buildChecklist(db, settings) {
       hint: incompleteCustomers ? `A ${incompleteCustomers} de ${customers} les falta tipo de documento, municipio o correo` : customers ? null : 'Todavía no hay clientes' }
   ]
   if (settings.mode === 'OWN_SOFTWARE') {
+    const certificate = certificateInfo(settings)
     items.push(
-      { label: 'Clave técnica de la numeración', ok: usable.some((r) => r.technicalKey), tab: 'resoluciones' },
+      { label: 'Clave técnica de la numeración', ok: usable.some((r) => r.technicalKey),
+        hint: 'Se trae de la DIAN en el paso 4, cuando el software quede en producción' },
       { label: 'Identificador y PIN del software', ok: Boolean(settings.softwareId && settings.pinCiphertext) },
-      { label: 'Identificador del set de pruebas', ok: Boolean(settings.testSetId) },
-      { label: 'Certificado digital y envío a la DIAN', ok: false, hint: 'Esta parte todavía no está construida en Bi360' }
+      { label: 'Certificado digital vigente', ok: Boolean(certificate && certificate.daysLeft >= 0),
+        hint: certificate ? 'El que subiste está vencido' : 'Súbelo en el paso 2' }
     )
   }
   return items
@@ -106,6 +112,7 @@ export async function registerCufe(db, invoiceId, { cufe, number }, userId) {
     if (invoice.openingBalanceId) throw new Error('Es un saldo inicial del programa anterior, no una factura de Bi360')
     if (invoice.status === 'CANCELLED') throw new Error('La factura está anulada')
     if (invoice.status === 'DRAFT') throw new Error('La factura es un borrador: cámbiale el estado primero')
+    if (['ACCEPTED', 'PENDING'].includes(invoice.dianStatus)) throw new Error('Esta factura se envió a la DIAN desde Bi360')
     if (invoice.dianStatus === 'REGISTERED') throw new Error('Esta factura ya tiene CUFE. Si quedó mal, quítalo primero')
 
     const other = await tx.invoice.findFirst({ where: { cufe: value, id: { not: invoiceId } } })
@@ -135,20 +142,26 @@ export async function removeCufe(db, invoiceId, { reason }, userId) {
 }
 
 export async function getInvoiceDocument(db, invoiceId) {
-  const [settings, invoice, history] = await Promise.all([
+  const [settings, invoice, history, sent] = await Promise.all([
     loadSettings(db),
     db.invoice.findUnique({ where: { id: invoiceId }, select: { cufe: true, dianStatus: true, emailedAt: true, emailedTo: true } }),
-    db.electronicDocument.findMany({ where: { invoiceId }, orderBy: { createdAt: 'desc' } })
+    db.electronicDocument.findMany({ where: { invoiceId }, orderBy: { createdAt: 'desc' } }),
+    documentsOf(db, { invoiceId })
   ])
   if (!invoice) throw new Error('Factura no encontrada')
   const users = await db.user.findMany({ where: { id: { in: history.map((h) => h.userId).filter(Boolean) } }, select: { id: true, name: true } })
   const names = new Map(users.map((u) => [u.id, u.name]))
-  const registered = invoice.dianStatus === 'REGISTERED'
+  const accepted = invoice.dianStatus === 'ACCEPTED' ? sent.find((d) => d.status === 'ACCEPTED') : null
+  const registered = invoice.dianStatus === 'REGISTERED' || Boolean(accepted)
   return {
     mode: settings.mode,
+    environment: settings.environment,
+    status: invoice.dianStatus,
     registered,
+    documentId: accepted?.id ?? null,
     cufe: registered ? invoice.cufe : null,
-    number: registered ? history.find((h) => h.action === 'REGISTERED')?.number ?? null : null,
+    number: accepted?.number ?? (registered ? history.find((h) => h.action === 'REGISTERED')?.number ?? null : null),
+    sent,
     emailedAt: invoice.emailedAt,
     emailedTo: invoice.emailedTo,
     history: history.map(({ userId, ...h }) => ({ ...h, user: names.get(userId) ?? null }))

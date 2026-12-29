@@ -11,7 +11,7 @@ const BOTTOM = 720
 export const termText = (days) => (days ? `Crédito ${days} días` : 'Contado')
 
 /** `withPrices: false` es la remisión que se entrega en bodega, sin valores. */
-export async function renderDocumentPDF(document, company, accounts, { withPrices = true } = {}) {
+export async function renderDocumentPDF(document, company, accounts, { withPrices = true, title, dian } = {}) {
   const doc = new PDFDocument({ size: 'LETTER', margin: LEFT })
   const chunks = []
   const finished = new Promise((resolve, reject) => {
@@ -23,7 +23,7 @@ export async function renderDocumentPDF(document, company, accounts, { withPrice
   try { if (logo) addWatermark(doc, logo) } catch { logo = null }
 
   doc.rect(0, 0, doc.page.width, 70).fill(BLUE)
-  doc.fillColor('white').font('Helvetica-Bold').fontSize(18).text(TYPES[document.type].name.toUpperCase(), LEFT, 26)
+  doc.fillColor('white').font('Helvetica-Bold').fontSize(18).text((title ?? TYPES[document.type].name).toUpperCase(), LEFT, 26)
   doc.text(document.code, LEFT, 26, { width: WIDTH, align: 'right' }).fillColor('black')
 
   if (logo) doc.image(logo, LEFT, 82, { fit: [100, 70] })
@@ -42,7 +42,7 @@ export async function renderDocumentPDF(document, company, accounts, { withPrice
   doc.font('Helvetica').fontSize(9)
   const facts = [`Fecha: ${formatDate(document.date)}`]
   if (document.validUntil) facts.push(`Válida hasta: ${formatDate(document.validUntil)}`)
-  if (withPrices) facts.push(termText(document.paymentTermDays))
+  if (withPrices && !title) facts.push(termText(document.paymentTermDays))
   if (document.source) facts.push(`Según ${document.source.code}`)
   if (document.seller) facts.push(`Vendedor: ${document.seller}`)
   let fy = 84
@@ -113,6 +113,12 @@ export async function renderDocumentPDF(document, company, accounts, { withPrice
     total('Total', document.total, true)
     y += 6
   }
+  if (dian) {
+    room(130)
+    doc.image(dian.qr, LEFT, y, { width: 90 })
+    doc.font('Helvetica').fontSize(8).text(dian.lines.join('\n'), LEFT + 105, y + 8, { width: WIDTH - 105 })
+    y += 102
+  }
   if (document.note) {
     doc.font('Helvetica').fontSize(9)
     room(doc.heightOfString(document.note, { width: WIDTH }) + 14)
@@ -130,7 +136,7 @@ export async function renderDocumentPDF(document, company, accounts, { withPrice
   }
 
   doc.font('Helvetica').fontSize(8).fillColor('#4b5563')
-  doc.text(`${document.status === 'CANCELLED' ? 'ANULADA. ' : ''}Este documento no es una factura.`, LEFT, 735, { width: WIDTH, lineBreak: false })
+  doc.text(dian ? '' : `${document.status === 'CANCELLED' ? 'ANULADA. ' : ''}${title ? 'Documento interno. No ha sido transmitido a la DIAN.' : 'Este documento no es una factura.'}`, LEFT, 735, { width: WIDTH, lineBreak: false })
   doc.end()
   return finished
 }

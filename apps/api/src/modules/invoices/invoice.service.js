@@ -11,7 +11,7 @@ import { round2, voidEntriesOfDocument } from '../accounting/journalEntry.servic
 const AUTOMATIC_STATUS = ['PAID', 'PARTIAL', 'CANCELLED']
 
 // Ya existe ante la DIAN: solo se corrige con notas.
-const isAtDian = (invoice) => ['ACCEPTED', 'APPROVED', 'REGISTERED'].includes(invoice.dianStatus)
+const isAtDian = (invoice) => ['PENDING', 'ACCEPTED', 'APPROVED', 'REGISTERED'].includes(invoice.dianStatus)
 
 // Un precio o total en 0 (un obsequio) es un valor, no un campo vacío.
 const isGiven = (value) => value !== undefined && value !== null && value !== ''
@@ -304,7 +304,9 @@ export async function updateInvoice(db, id, data) {
 
     const statusOnly = data.status !== undefined && !(data.items?.length > 0)
     if (isAtDian(existing) && !(statusOnly && Object.keys(data).every((key) => ['status', 'userId'].includes(key))))
-      throw new Error("Esta factura ya está registrada ante la DIAN: se corrige con una nota crédito o débito")
+      throw new Error(existing.dianStatus === "PENDING"
+        ? "La DIAN todavía no contesta por esta factura. Consulta su estado antes de cambiarla"
+        : "Esta factura ya está registrada ante la DIAN: se corrige con una nota crédito o débito")
 
     if (statusOnly && ["PAID", "PARTIAL"].includes(data.status))
       throw new Error("Para marcarla como pagada usa Registrar Pago: así el dinero queda en caja o bancos")
@@ -767,9 +769,9 @@ export async function cancelInvoice(db, prefix, number, userId) {
 
     // 🔴 Si ya fue validada por DIAN
     if (isAtDian(invoice)) {
-      throw new Error(
-        "Esta factura ya está registrada ante la DIAN. Debes hacer una nota crédito."
-      )
+      throw new Error(invoice.dianStatus === "PENDING"
+        ? "La DIAN todavía no contesta por esta factura. Consulta su estado antes de anularla"
+        : "Esta factura ya está registrada ante la DIAN. Debes hacer una nota crédito.")
     }
 
     // 🔴 Si ya está anulada

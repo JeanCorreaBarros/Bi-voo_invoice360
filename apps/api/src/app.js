@@ -58,6 +58,8 @@ import aiSettingsRoutes from "./modules/aiSettings/aiSettings.routes.js"
 import aiChatRoutes from "./modules/aiChat/aiChat.routes.js"
 import treasuryRoutes from "./modules/treasury/treasury.routes.js"
 import paymentAccountRoutes from './modules/treasury/paymentAccount.routes.js'
+import emailRoutes from './modules/email/email.routes.js'
+import dianRoutes from './modules/dian/dian.routes.js'
 import electronicInvoicingRoutes from './modules/electronicInvoicing/electronicInvoicing.routes.js'
 import purchasePaymentRoutes from "./modules/purchases/purchasePayment.routes.js"
 import fixedAssetRoutes from "./modules/fixedAssets/fixedAsset.routes.js"
@@ -163,6 +165,8 @@ app.use("/api/ai", aiChatRoutes)
 
 app.use("/api/treasury", treasuryRoutes)
 app.use("/api/electronic-invoicing", electronicInvoicingRoutes)
+app.use("/api/email-settings", emailRoutes)
+app.use("/api/dian", dianRoutes)
 app.use("/api/payment-accounts", paymentAccountRoutes)
 
 app.use("/api/purchase-payments", purchasePaymentRoutes)

@@ -1,6 +1,8 @@
 "use client"
 
+import { NoteActions, type NoteDian } from "@/components/note-actions"
 import { useCan } from "@/lib/access"
+import { apiJson } from "@/lib/api-client"
 import { TAX_RATES, sumLines } from "@/lib/tax"
 import { useEffect, useState } from "react"
 import toast, { Toaster } from "react-hot-toast"
@@ -25,7 +27,8 @@ type DebitNote = {
   amount: string
   tax: string | null
   createdAt: string
-  invoice: { id: number; orderPrefix: string; orderId: number; orderReceiverName: string }
+  invoice: { id: number; orderPrefix: string; orderId: number; orderReceiverName: string; orderReceiverEmail: string | null; dianStatus: string }
+  dianDocuments: NoteDian[]
   details: { id: number; description: string; quantity: number; price: number }[]
   user: { name: string } | null
 }
@@ -189,13 +192,17 @@ export default function NotasDebitoPage() {
   }
 
   useEffect(() => { fetchNotes() }, [])
+  const [canSendDian, setCanSendDian] = useState(false)
+  useEffect(() => {
+    if (can("document.manage")) apiJson("dian/outbox").then((r) => setCanSendDian(r.data.mode === "OWN_SOFTWARE" && r.data.environment === "PRODUCTION")).catch(() => {})
+  }, [])
 
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col">
       <Toaster position="top-right" />
       <DashboardHeader />
       <main className="flex-1 p-4 md:p-6 lg:p-8 pb-24 lg:pb-8">
-        <div className="max-w-5xl mx-auto space-y-5">
+        <div className="max-w-7xl mx-auto space-y-5">
           <div className="flex items-center justify-between gap-3">
             <div>
               <h1 className="text-xl sm:text-2xl font-bold text-gray-900">Notas Débito</h1>
@@ -216,7 +223,7 @@ export default function NotasDebitoPage() {
               <table className="w-full">
                 <thead>
                   <tr className="bg-gray-50 border-b border-gray-100">
-                    {["Factura", "Cliente", "Concepto", "IVA", "Valor", "Fecha", "Usuario"].map((h) => (
+                    {["Factura", "Cliente", "Concepto", "IVA", "Valor", "Fecha", "Usuario", ""].map((h) => (
                       <th key={h} className="px-5 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider whitespace-nowrap">{h}</th>
                     ))}
                   </tr>
@@ -231,6 +238,7 @@ export default function NotasDebitoPage() {
                       <td className="px-5 py-3 text-sm font-bold text-emerald-600 whitespace-nowrap">+{money(n.amount)}</td>
                       <td className="px-5 py-3 text-xs text-gray-400 whitespace-nowrap">{new Date(n.createdAt).toLocaleDateString("es-CO")}</td>
                       <td className="px-5 py-3 text-xs text-gray-500">{n.user?.name || "—"}</td>
+                      <td className="px-3 py-3"><NoteActions kind="debito" note={n} canSend={canSendDian} onChanged={fetchNotes} /></td>
                     </tr>
                   ))}
                 </tbody>

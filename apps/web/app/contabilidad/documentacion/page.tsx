@@ -20,12 +20,10 @@ const TOPICS: Topic[] = [
   {
     id: "dian-estado",
     title: "Conexión con la DIAN: estado actual",
-    status: "pendiente",
     content: [
-      "Bi360 todavía no transmite facturas electrónicas, notas ni documentos soporte a la DIAN. En Configuración → Factura electrónica eliges cómo factura tu empresa y ves qué datos te faltan.",
+      "Bi360 envía a la DIAN las facturas de venta y las notas crédito y débito. Los documentos soporte y las ventas del POS todavía no se transmiten.",
+      "Para enviar, cada empresa registra el software en la DIAN con su propio NIT, asocia su certificado digital (.p12 o .pfx) de una entidad acreditada por el ONAC y pasa el set de pruebas. Todo se hace en Configuración → Factura electrónica.",
       "Con la facturación gratuita de la DIAN haces la factura en la página de la DIAN y registras en Bi360 su número y su CUFE. Esa herramienta no se conecta con otros programas, y su certificado gratuito solo sirve allí.",
-      "Para que Bi360 envíe directamente, cada empresa registra el software en la DIAN con su propio NIT, pasa el set de pruebas y compra un certificado digital de una entidad acreditada por el ONAC. Esa parte está en construcción; los datos ya se pueden guardar.",
-      "Mientras tanto, la contabilidad, las notas, el inventario y la tesorería funcionan completos para la operación interna.",
     ],
   },
   {
@@ -33,7 +31,7 @@ const TOPICS: Topic[] = [
     title: "¿Qué es el CUFE?",
     content: [
       "El CUFE (Código Único de Facturación Electrónica) es un hash SHA-384 que identifica de forma única cada factura electrónica ante la DIAN. Se calcula a partir de los datos de la factura, la fecha, el software y la clave técnica asignada por la DIAN al facturador.",
-      "Bi360 solo imprime un CUFE cuando lo registras de una factura que ya existe en la DIAN. Sin CUFE, la factura sale como documento interno de cobro.",
+      "Bi360 solo imprime un CUFE cuando la DIAN aceptó la factura o cuando lo registras de una que ya existe allí. Sin CUFE, la factura sale como documento interno de cobro.",
     ],
   },
   {
@@ -286,7 +284,7 @@ export default function DocumentacionPage() {
             <div className="space-y-1">
               <p className="font-bold text-amber-900">Nota sobre Transmisión Electrónica</p>
               <p className="text-amber-700/90 leading-relaxed">
-                La transmisión electrónica directa a la DIAN (facturas, notas, documento soporte) todavía no está conectada. Mira el primer tema de esta lista para ver el detalle y las alternativas vigentes.
+                Las facturas y las notas se envían a la DIAN cuando la empresa asocia su certificado. El documento soporte todavía no. Mira el primer tema de esta lista.
               </p>
             </div>
           </div>

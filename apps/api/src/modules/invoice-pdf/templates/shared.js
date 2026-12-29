@@ -45,7 +45,7 @@ export function dianFooter(doc, invoice, qrImage, pageWidth) {
   if (invoice.resolutionInfo) doc.text(invoice.resolutionInfo, 40, 711, { width: pageWidth - 80, lineBreak: false })
   if (invoice.dian) {
     doc.image(qrImage, 40, 620, { width: 85 })
-    doc.text(`Factura electrónica DIAN No. ${invoice.dian.number}`, 40, 722, { width: pageWidth - 80 })
+    doc.text(`Factura electrónica DIAN No. ${invoice.dian.number}${invoice.dian.validated ? ` · Validada por la DIAN el ${invoice.dian.validated}` : ''}`, 40, 722, { width: pageWidth - 80 })
     doc.text(`CUFE: ${invoice.dian.cufe}`, 40, 733, { width: pageWidth - 80, lineBreak: false })
   } else {
     doc.text('Documento interno de cobro. No ha sido transmitido a la DIAN.', 40, 722, { width: pageWidth - 80, lineBreak: false })

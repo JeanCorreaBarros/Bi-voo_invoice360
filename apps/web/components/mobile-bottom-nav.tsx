@@ -29,7 +29,7 @@ import {
   Palette,
   ClipboardList,
   FileCheck2,
-  Truck,
+  SendHorizontal, Truck,
 } from "lucide-react"
 import { useState, useEffect } from "react"
 import { useRouter, usePathname } from "next/navigation"
@@ -64,6 +64,7 @@ const allNavItems = [
   { icon: ClipboardList, label: "Cotizaciones", section: "gestion", href: "/cotizaciones", module: "invoicing" },
   { icon: FileCheck2, label: "Prefacturas", section: "gestion", href: "/prefacturas", module: "invoicing" },
   { icon: Truck, label: "Remisiones", section: "gestion", href: "/remisiones", module: "invoicing" },
+  { icon: SendHorizontal, label: "Envíos a la DIAN", section: "gestion", href: "/envios-dian", module: "invoicing" },
   { icon: DollarSign, label: "Cartera", section: "gestion", href: "/cartera", module: "receivables" },
   { icon: BarChart3, label: "Reportes", section: "gestion", href: "/reportes", module: "reports" },
   { icon: Users, label: "Clientes", section: "gestion", href: "/clientes" },

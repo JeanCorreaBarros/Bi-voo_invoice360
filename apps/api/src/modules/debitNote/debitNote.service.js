@@ -78,9 +78,10 @@ export async function createDebitNote(db, data, userId) {
 export async function listDebitNotes(db) {
   return db.debitNote.findMany({
     include: {
-      invoice: { select: { id: true, orderPrefix: true, orderId: true, orderReceiverName: true } },
+      invoice: { select: { id: true, orderPrefix: true, orderId: true, orderReceiverName: true, orderReceiverEmail: true, dianStatus: true } },
       details: true,
-      user: { select: { name: true } }
+      user: { select: { name: true } },
+      dianDocuments: { orderBy: { id: 'desc' }, take: 1, select: { id: true, number: true, status: true, message: true, errors: true, emailedTo: true } }
     },
     orderBy: { createdAt: 'desc' }
   })
