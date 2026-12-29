@@ -1,5 +1,6 @@
 "use client"
 
+import { formatDay, today } from "@/lib/dates"
 import { useEffect, useState } from "react"
 import toast, { Toaster } from "react-hot-toast"
 import { Button } from "@/components/ui/button"
@@ -102,7 +103,7 @@ export default function ComprobantesPage() {
   const [suppliers, setSuppliers] = useState<Party[]>([])
 
   const [type, setType] = useState("DIARIO")
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [date, setDate] = useState(() => today())
   const [description, setDescription] = useState("")
   const [lines, setLines] = useState<LineForm[]>([{ ...emptyLine }, { ...emptyLine }])
   const [lineSuggestions, setLineSuggestions] = useState<Record<number, { cuenta?: string; clasificacion?: string }>>({})
@@ -178,7 +179,7 @@ export default function ComprobantesPage() {
 
   const resetForm = () => {
     setType("DIARIO")
-    setDate(new Date().toISOString().slice(0, 10))
+    setDate(today())
     setDescription("")
     setLines([{ ...emptyLine }, { ...emptyLine }])
     setLineSuggestions({})
@@ -312,7 +313,7 @@ export default function ComprobantesPage() {
                     <div className="flex items-center gap-3 min-w-0">
                       <ChevronDown className={`h-4 w-4 text-gray-400 shrink-0 transition-transform ${expanded ? "rotate-180" : ""}`} />
                       <span className="text-sm font-mono text-gray-700 whitespace-nowrap">{entry.type}-{entry.number}</span>
-                      <span className="text-sm text-gray-500 whitespace-nowrap">{new Date(entry.date).toLocaleDateString("es-CO")}</span>
+                      <span className="text-sm text-gray-500 whitespace-nowrap">{formatDay(entry.date)}</span>
                       <span className="text-sm text-gray-700 truncate hidden sm:inline">{entry.description || "—"}</span>
                     </div>
                     <div className="flex items-center gap-3 shrink-0">

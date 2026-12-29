@@ -71,6 +71,18 @@ const PRIORITY_META: Record<Ticket["priority"], { label: string; className: stri
 
 const FAQS = [
   {
+    q: "¿Cómo paso una cotización a factura?",
+    a: "Abre Menú > Cotizaciones, entra a la cotización y oprime Facturar. Si primero vas a entregar, usa Hacer remisión y después facturas la remisión: el inventario se descuenta una sola vez.",
+  },
+  {
+    q: "¿Bi360 envía mis facturas a la DIAN?",
+    a: "Todavía no. Si usas la facturación gratuita de la DIAN, puedes registrar en cada factura su número y su CUFE. Elige la opción en Configuración > Factura electrónica.",
+  },
+  {
+    q: "¿Cómo hago para que el cliente vea a qué cuenta pagarme?",
+    a: "En Configuración > Cuentas de cobro crea la cuenta y deja marcado Mostrarla en la factura. Sale en el PDF y en el correo.",
+  },
+  {
     q: "Existencias me avisa que el kardex no explica unos productos, ¿qué hago?",
     a: "Son productos creados con una versión anterior. Oprime Revisar para ver qué movimiento se va a registrar y Aceptar y cuadrar para hacerlo. Tus existencias y tu contabilidad no cambian.",
   },

@@ -42,6 +42,8 @@ const REFERENCE_LABELS: Record<string, string> = {
   INVOICE: "Factura",
   "INVOICE-UPDATE": "Factura editada",
   INVOICE_REVERT: "Factura anulada o editada",
+  DELIVERY_NOTE: "Remisión",
+  DELIVERY_NOTE_REVERT: "Remisión anulada",
 }
 
 function getToken() {

@@ -38,16 +38,17 @@ model User {
 
   cashMovements CashMovement[] // movimientos de caja
 
-  creditNotes CreditNote[] // notas crédito creadas
-  debitNotes  DebitNote[] // notas débito creadas
+  creditNotes      CreditNote[] // notas crédito creadas
+  debitNotes       DebitNote[] // notas débito creadas
   supportDocuments SupportDocument[] // documentos soporte creados
 
   priceChanges ProductPriceHistory[] // cambios de precio realizados
 
-  journalEntries JournalEntry[] // comprobantes contables creados
+  journalEntries   JournalEntry[] // comprobantes contables creados
   purchasePayments PurchasePayment[] // pagos a proveedores registrados
-  stockTransfers StockTransfer[] // transferencias de inventario registradas
-  openingBalances OpeningBalance[] // cargas de saldos iniciales
+  stockTransfers   StockTransfer[] // transferencias de inventario registradas
+  openingBalances  OpeningBalance[] // cargas de saldos iniciales
+  salesDocuments   SalesDocument[] // cotizaciones, prefacturas y remisiones
 
   recurringInvoiceTemplates RecurringInvoiceTemplate[]
   scheduledInvoices         ScheduledInvoice[]
@@ -130,7 +131,7 @@ model Product {
   brand       String?
   unit        String?     @default("UND")
   price       Float
-  cost        Float?       @default(0)
+  cost        Float?      @default(0)
   // IVA en %. Vacío = sin definir (ver src/lib/tax.js).
   taxPercent  Float?
   stock       Decimal     @default(0) @db.Decimal(14, 2)
@@ -140,7 +141,7 @@ model Product {
   // Unidad de venta: apagado = solo cantidades enteras; encendido = hasta 2
   // decimales (kilos, metros, litros).
   allowsDecimals Boolean @default(false)
-  active      Boolean     @default(true)
+  active         Boolean @default(true)
 
   // Variantes: cualquier producto puede tener "hijos" que representan sus
   // variantes (talla, color, sabor, presentación...). Cada variante es un
@@ -163,14 +164,15 @@ model Product {
   components KitComponent[] @relation("KitComponents")
   partOfKits KitComponent[] @relation("ComponentOfKits")
 
-  movements       InventoryMovement[]
-  invoicesDetails InvoiceDetail[]
-  purchaseDetails PurchaseDetail[]
-  priceHistory    ProductPriceHistory[]
-  stockTransfers  StockTransfer[]
+  movements              InventoryMovement[]
+  invoicesDetails        InvoiceDetail[]
+  purchaseDetails        PurchaseDetail[]
+  priceHistory           ProductPriceHistory[]
+  stockTransfers         StockTransfer[]
   debitNoteDetails       DebitNoteDetail[]
   supportDocumentDetails SupportDocumentDetail[]
   creditNoteDetails      CreditNoteDetail[]
+  salesDocumentLines     SalesDocumentLine[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -367,7 +369,21 @@ model Invoice {
   id      Int             @id @default(autoincrement())
   details InvoiceDetail[]
 
+  // NOT_SENT | REGISTERED (se escribió el CUFE de una factura hecha en la DIAN) | ACCEPTED | VOIDED
   dianStatus String? @default("NOT_SENT") @db.VarChar(20)
+
+  // Autorización de numeración vigente el día que se hizo la factura.
+  resolutionInfo String? @db.VarChar(300)
+
+  // Último envío por correo al cliente.
+  emailedAt DateTime?
+  emailedTo String?   @db.VarChar(250)
+
+  electronicDocuments ElectronicDocument[]
+
+  // La mercancía ya había salido con remisiones: esta factura no mueve inventario.
+  fromDeliveryNotes Boolean                    @default(false)
+  documentLines     SalesDocumentInvoiceLine[]
 
   sellerId String?
   seller   User?   @relation("InvoiceSeller", fields: [sellerId], references: [id])
@@ -385,8 +401,8 @@ model Invoice {
   openingBalance   OpeningBalance? @relation(fields: [openingBalanceId], references: [id])
 
   recurringTemplateId String?
-  recurringTemplate    RecurringInvoiceTemplate? @relation(fields: [recurringTemplateId], references: [id])
-  scheduledInvoice     ScheduledInvoice?
+  recurringTemplate   RecurringInvoiceTemplate? @relation(fields: [recurringTemplateId], references: [id])
+  scheduledInvoice    ScheduledInvoice?
 
   // Presente solo si la factura se generó desde el POS: permite calcular
   // el arqueo del turno (ventas + pagos en efectivo de ese lapso).
@@ -430,6 +446,13 @@ model Resolution {
   toNumber      Int
   active        Boolean  @default(true)
   createdAt     DateTime @default(now())
+
+  // Datos de la autorización de numeración que entrega la DIAN.
+  resolutionNumber String?   @db.VarChar(30)
+  resolutionDate   DateTime? @db.Date
+  validFrom        DateTime? @db.Date
+  validTo          DateTime? @db.Date
+  technicalKey     String?   @db.VarChar(120)
 
   posSettings PosSettings[]
 
@@ -595,6 +618,15 @@ model Supplier {
   address String?
   active  Boolean @default(true)
 
+  // Datos que exige la factura electrónica (códigos de la DIAN y del DANE).
+  documentType      String? @db.VarChar(2) // 13 cédula, 31 NIT...
+  dv                String? @db.VarChar(1)
+  personType        String? @db.VarChar(10) // JURIDICA | NATURAL
+  taxResponsibility String? @db.VarChar(60) // O-13, O-15, O-23, O-47, R-99-PN
+  city              String?
+  department        String?
+  municipalityCode  String? @db.VarChar(5)
+
   journalEntryLines JournalEntryLine[]
 
   createdAt DateTime @default(now())
@@ -610,6 +642,16 @@ model Customer {
   address String?
   active  Boolean @default(true)
 
+  // Datos que exige la factura electrónica (códigos de la DIAN y del DANE).
+  documentType      String? @db.VarChar(2) // 13 cédula, 31 NIT...
+  dv                String? @db.VarChar(1)
+  personType        String? @db.VarChar(10) // JURIDICA | NATURAL
+  taxResponsibility String? @db.VarChar(60) // O-13, O-15, O-23, O-47, R-99-PN
+  city              String?
+  department        String?
+  municipalityCode  String? @db.VarChar(5)
+
+  salesDocuments    SalesDocument[]
   journalEntryLines JournalEntryLine[]
 
   createdAt DateTime @default(now())
@@ -635,7 +677,9 @@ model CompanyProfile {
 
   // Información fiscal
   taxRegime         String? // Régimen (Simplificado, Responsable IVA, etc)
-  taxResponsibility String? // R-99-PN, R-99-PJ
+  taxResponsibility String? // O-13, O-15, O-23, O-47, R-99-PN
+  personType        String? @db.VarChar(10) // JURIDICA | NATURAL
+  ciiu              String? @db.VarChar(20) // actividad económica
 
   // Contacto
   email      String?
@@ -644,6 +688,12 @@ model CompanyProfile {
   city       String?
   department String?
   country    String? @default("Colombia")
+
+  municipalityCode String? @db.VarChar(5) // código DANE
+  postalCode       String? @db.VarChar(10)
+
+  // Texto libre al pie de la factura (condiciones, línea de cartera...).
+  invoiceFooter String? @db.VarChar(500)
 
   // Branding
   logo         String?
@@ -681,6 +731,10 @@ model Payment {
   reference String? // referencia bancaria o comprobante
 
   note String? // observaciones del pago
+
+  // Cuenta bancaria donde entró el dinero (si no fue en efectivo).
+  bankAccountId String?
+  bankAccount   BankAccount? @relation(fields: [bankAccountId], references: [id])
 
   // =========================
   // AUDITORÍA
@@ -847,7 +901,7 @@ model DebitNoteDetail {
   product   Product? @relation(fields: [productId], references: [id])
 
   description String
-  quantity    Float @default(1)
+  quantity    Float  @default(1)
   price       Float
   taxPercent  Float?
 }
@@ -868,7 +922,7 @@ model SupportDocument {
   concept String
 
   subtotal Float
-  tax      Float  @default(0)
+  tax      Float @default(0)
   total    Float
 
   status String @default("DRAFT") // DRAFT | ISSUED | CANCELLED
@@ -892,7 +946,7 @@ model SupportDocumentDetail {
   product   Product? @relation(fields: [productId], references: [id])
 
   description String
-  quantity    Float @default(1)
+  quantity    Float  @default(1)
   price       Float
   total       Float
 }
@@ -999,10 +1053,10 @@ enum JournalEntrySource {
 }
 
 model JournalEntry {
-  id          Int      @id @default(autoincrement())
+  id          Int              @id @default(autoincrement())
   number      Int
   type        JournalEntryType
-  date        DateTime @default(now())
+  date        DateTime         @default(now())
   description String?
 
   status JournalEntryStatus @default(POSTED)
@@ -1064,9 +1118,9 @@ enum AIProvider {
 model AIIntegrationSettings {
   id Int @id @default(autoincrement())
 
-  provider AIProvider?
-  model    String?
-  temperature Float? @default(0.7)
+  provider    AIProvider?
+  model       String?
+  temperature Float?      @default(0.7)
 
   // Cifrado con AES-256-GCM (ver apps/api/src/lib/crypto.js). Nunca se
   // expone en texto plano por ningún endpoint.
@@ -1106,17 +1160,17 @@ model AIIntegrationSettings {
 model AccountingSettings {
   id Int @id @default(autoincrement())
 
-  salesAccountId              String? // Ingresos por ventas (crédito)
-  salesTaxAccountId           String? // IVA por pagar (crédito en venta, débito en compra)
-  accountsReceivableAccountId String? // Clientes / cartera (débito en venta)
-  inventoryAccountId          String? // Inventario de mercancías (débito en compra, crédito en costo de venta)
-  costOfSalesAccountId        String? // Costo de mercancía vendida (débito en costo de venta)
-  accountsPayableAccountId    String? // Proveedores (crédito en compra)
-  cashAccountId                String? // Caja (débito en pago en efectivo)
-  bankAccountId                String? // Bancos (débito en pago no efectivo)
-  depreciationExpenseAccountId String? // Gasto por depreciación (débito al depreciar)
+  salesAccountId                   String? // Ingresos por ventas (crédito)
+  salesTaxAccountId                String? // IVA por pagar (crédito en venta, débito en compra)
+  accountsReceivableAccountId      String? // Clientes / cartera (débito en venta)
+  inventoryAccountId               String? // Inventario de mercancías (débito en compra, crédito en costo de venta)
+  costOfSalesAccountId             String? // Costo de mercancía vendida (débito en costo de venta)
+  accountsPayableAccountId         String? // Proveedores (crédito en compra)
+  cashAccountId                    String? // Caja (débito en pago en efectivo)
+  bankAccountId                    String? // Bancos (débito en pago no efectivo)
+  depreciationExpenseAccountId     String? // Gasto por depreciación (débito al depreciar)
   accumulatedDepreciationAccountId String? // Depreciación acumulada (crédito al depreciar)
-  retainedEarningsAccountId String? // Utilidad/Pérdida del ejercicio (cierre contable)
+  retainedEarningsAccountId        String? // Utilidad/Pérdida del ejercicio (cierre contable)
 
   updatedAt DateTime @updatedAt
 }
@@ -1133,7 +1187,14 @@ model BankAccount {
   accountId     String? // cuenta contable del PUC asociada (opcional)
   active        Boolean @default(true)
 
+  // Lo que ve el cliente en la factura para saber dónde pagar.
+  showOnInvoice  Boolean @default(false)
+  holderName     String? @db.VarChar(200)
+  holderDocument String? @db.VarChar(30)
+  paymentKey     String? @db.VarChar(100) // llave Bre-B, celular o correo
+
   reconciliations BankReconciliation[]
+  payments        Payment[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1199,9 +1260,9 @@ model FixedAsset {
   purchaseDate DateTime
   purchaseCost Decimal  @db.Decimal(14, 2)
 
-  usefulLifeMonths       Int
-  method                 DepreciationMethod @default(STRAIGHT_LINE)
-  accumulatedDepreciation Decimal           @default(0) @db.Decimal(14, 2)
+  usefulLifeMonths        Int
+  method                  DepreciationMethod @default(STRAIGHT_LINE)
+  accumulatedDepreciation Decimal            @default(0) @db.Decimal(14, 2)
   lastDepreciatedAt       DateTime?
 
   active Boolean @default(true)
@@ -1311,17 +1372,167 @@ model OpeningBalance {
   // Sin FK, igual que JournalEntry.sourceId: el comprobante se elimina al deshacer.
   journalEntryId Int?
 
-  createdById  String?
-  createdBy    User?   @relation(fields: [createdById], references: [id])
+  createdById   String?
+  createdBy     User?     @relation(fields: [createdById], references: [id])
   createdByName String?
-  postedAt     DateTime?
-  postedByName String?
-  undoneAt     DateTime?
-  undoneByName String?
+  postedAt      DateTime?
+  postedByName  String?
+  undoneAt      DateTime?
+  undoneByName  String?
 
   invoices  Invoice[]
   purchases Purchase[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+// Cómo factura electrónicamente esta empresa. Una sola fila.
+model ElectronicInvoiceSettings {
+  id Int @id @default(1)
+
+  // NONE | DIAN_FREE (hace las facturas en la herramienta gratuita de la DIAN
+  // y registra aquí el CUFE) | OWN_SOFTWARE (Bi360 transmite a la DIAN)
+  mode        String  @default("NONE") @db.VarChar(20)
+  environment String  @default("TEST") @db.VarChar(12) // TEST | PRODUCTION
+  softwareId  String? @db.VarChar(60)
+  testSetId   String? @db.VarChar(60)
+
+  // PIN del software, cifrado con lib/crypto.js. Nunca se devuelve.
+  pinCiphertext String?
+  pinIv         String?
+  pinAuthTag    String?
+
+  updatedBy String?
+  updatedAt DateTime @updatedAt
+
+  @@map("electronic_invoice_settings")
+}
+
+// Historial de lo que pasó con cada factura ante la DIAN.
+model ElectronicDocument {
+  id        String  @id @default(cuid())
+  invoiceId Int
+  invoice   Invoice @relation(fields: [invoiceId], references: [id])
+
+  action  String  @db.VarChar(20) // REGISTERED | REMOVED
+  channel String  @db.VarChar(20) // DIAN_FREE | OWN_SOFTWARE
+  number  String? @db.VarChar(40) // número con el que salió en la DIAN
+  cufe    String? @db.VarChar(100)
+  detail  String?
+
+  userId    String?
+  createdAt DateTime @default(now())
+
+  @@index([invoiceId, createdAt])
+  @@map("electronic_documents")
+}
+
+// =========================
+// COTIZACIONES, PREFACTURAS Y REMISIONES
+// =========================
+// Un solo modelo para los tres. Cada unidad de una línea sigue un único camino
+// (pasa a otro documento o a una factura): lo que falta por convertir se
+// calcula de `children` e `invoiceLines`, nunca se escribe a mano.
+
+model SalesDocument {
+  id     Int    @id @default(autoincrement())
+  type   String @db.VarChar(15) // QUOTE | PROFORMA | DELIVERY_NOTE
+  number Int
+
+  status   String @default("OPEN") @db.VarChar(12) // OPEN | ACCEPTED | REJECTED | CANCELLED
+  progress String @default("NONE") @db.VarChar(10) // NONE | PARTIAL | DONE: cuánto se ha convertido
+
+  date       DateTime  @default(now())
+  validUntil DateTime? // solo cotizaciones
+
+  // Datos del cliente el día que se hizo el documento.
+  customerId      String?
+  customer        Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  customerName    String    @db.VarChar(250)
+  customerNit     String    @default("") @db.VarChar(50)
+  customerAddress String    @default("")
+  customerPhone   String    @default("") @db.VarChar(50)
+  customerEmail   String    @default("") @db.VarChar(250)
+
+  paymentTermDays Int     @default(0)
+  note            String?
+  sellerId        String?
+
+  // Solo remisiones.
+  warehouseId     String?
+  deliveryAddress String?
+  carrier         String? @db.VarChar(200)
+
+  subtotal Decimal @db.Decimal(14, 2)
+  discount Decimal @default(0) @db.Decimal(14, 2)
+  tax      Decimal @db.Decimal(14, 2)
+  total    Decimal @db.Decimal(14, 2)
+
+  sourceId Int?
+  source   SalesDocument?  @relation("DocumentSource", fields: [sourceId], references: [id])
+  children SalesDocument[] @relation("DocumentSource")
+
+  lines SalesDocumentLine[]
+
+  cancelReason String?
+  emailedAt    DateTime?
+  emailedTo    String?   @db.VarChar(250)
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([type, number])
+  @@index([type, status, progress])
+  @@index([customerId])
+  @@index([sourceId])
+  @@map("sales_documents")
+}
+
+model SalesDocumentLine {
+  id         Int           @id @default(autoincrement())
+  documentId Int
+  document   SalesDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  productId   String
+  product     Product @relation(fields: [productId], references: [id])
+  name        String
+  description String?
+
+  quantity   Decimal @db.Decimal(14, 2)
+  price      Decimal @db.Decimal(14, 2) // sin IVA
+  discount   Decimal @default(0) @db.Decimal(14, 2) // en pesos, de toda la línea
+  taxPercent Float
+  tax        Decimal @db.Decimal(14, 2)
+  total      Decimal @db.Decimal(14, 2)
+
+  sourceLineId Int?
+  sourceLine   SalesDocumentLine?  @relation("LineSource", fields: [sourceLineId], references: [id])
+  children     SalesDocumentLine[] @relation("LineSource")
+
+  invoiceLines SalesDocumentInvoiceLine[]
+
+  @@index([documentId])
+  @@index([sourceLineId])
+  @@map("sales_document_lines")
+}
+
+// Qué cantidad de una línea quedó en qué factura. Al anular la factura se
+// apaga y la cantidad vuelve a quedar por facturar.
+model SalesDocumentInvoiceLine {
+  id        Int               @id @default(autoincrement())
+  lineId    Int
+  line      SalesDocumentLine @relation(fields: [lineId], references: [id], onDelete: Cascade)
+  invoiceId Int
+  invoice   Invoice           @relation(fields: [invoiceId], references: [id])
+  quantity  Decimal           @db.Decimal(14, 2)
+  discount  Decimal           @default(0) @db.Decimal(14, 2)
+  active    Boolean           @default(true)
+
+  @@index([lineId])
+  @@index([invoiceId])
+  @@map("sales_document_invoice_lines")
 }

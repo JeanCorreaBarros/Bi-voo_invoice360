@@ -1,5 +1,6 @@
 "use client"
 
+import { formatDay } from "@/lib/dates"
 import { useCan } from "@/lib/access"
 import { useEffect, useState } from "react"
 import toast, { Toaster } from "react-hot-toast"
@@ -257,10 +258,10 @@ export default function LotesPage() {
                     </td>
                     <td className="px-4 py-3 text-xs font-mono text-gray-600">{b.batchNumber}</td>
                     <td className="px-4 py-3 text-xs text-gray-500">
-                      {b.manufactureDate ? new Date(b.manufactureDate).toLocaleDateString("es-CO") : "—"}
+                      {b.manufactureDate ? formatDay(b.manufactureDate) : "—"}
                     </td>
                     <td className="px-4 py-3 text-xs text-gray-500">
-                      {b.expiryDate ? new Date(b.expiryDate).toLocaleDateString("es-CO") : "—"}
+                      {b.expiryDate ? formatDay(b.expiryDate) : "—"}
                     </td>
                     <td className="px-4 py-3 text-sm text-gray-600">{b.initialQuantity} {b.unit}</td>
                     <td className="px-4 py-3 text-sm font-bold text-gray-900">{b.quantity} {b.unit}</td>

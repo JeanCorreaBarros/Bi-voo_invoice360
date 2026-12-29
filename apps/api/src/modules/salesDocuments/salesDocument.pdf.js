@@ -1,0 +1,136 @@
+import PDFDocument from 'pdfkit'
+import { formatDate, formatMoney, paymentBlock } from '../invoice-pdf/templates/shared.js'
+import { addWatermark, companyLogo } from '../invoice-pdf/invoice-pdf.service.js'
+import { TYPES } from './salesDocument.service.js'
+
+const BLUE = '#0E477B'
+const LEFT = 40
+const WIDTH = 532
+const BOTTOM = 720
+
+export const termText = (days) => (days ? `Crédito ${days} días` : 'Contado')
+
+/** `withPrices: false` es la remisión que se entrega en bodega, sin valores. */
+export async function renderDocumentPDF(document, company, accounts, { withPrices = true } = {}) {
+  const doc = new PDFDocument({ size: 'LETTER', margin: LEFT })
+  const chunks = []
+  const finished = new Promise((resolve, reject) => {
+    doc.on('data', (c) => chunks.push(c)); doc.on('end', () => resolve(Buffer.concat(chunks))); doc.on('error', reject)
+  })
+  const isDelivery = document.type === 'DELIVERY_NOTE'
+
+  let logo = companyLogo(company)
+  try { if (logo) addWatermark(doc, logo) } catch { logo = null }
+
+  doc.rect(0, 0, doc.page.width, 70).fill(BLUE)
+  doc.fillColor('white').font('Helvetica-Bold').fontSize(18).text(TYPES[document.type].name.toUpperCase(), LEFT, 26)
+  doc.text(document.code, LEFT, 26, { width: WIDTH, align: 'right' }).fillColor('black')
+
+  if (logo) doc.image(logo, LEFT, 82, { fit: [100, 70] })
+  let y = 84
+  const centered = (value, size = 9, bold = false) => {
+    if (!value) return
+    doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(size).text(value, 150, y, { width: 270, align: 'center' })
+    y = doc.y + 1
+  }
+  centered(company?.tradeName || company?.businessName, 12, true)
+  if (company?.tradeName && company.businessName !== company.tradeName) centered(company.businessName, 10)
+  centered(company?.nit && `NIT: ${company.nit}${company.dv ? `-${company.dv}` : ''}`)
+  centered([company?.address, company?.city].filter(Boolean).join(', '))
+  centered([company?.phone, company?.email].filter(Boolean).join(' · '))
+
+  doc.font('Helvetica').fontSize(9)
+  const facts = [`Fecha: ${formatDate(document.date)}`]
+  if (document.validUntil) facts.push(`Válida hasta: ${formatDate(document.validUntil)}`)
+  if (withPrices) facts.push(termText(document.paymentTermDays))
+  if (document.source) facts.push(`Según ${document.source.code}`)
+  if (document.seller) facts.push(`Vendedor: ${document.seller}`)
+  let fy = 84
+  for (const fact of facts) { doc.text(fact, 430, fy, { width: 142, align: 'right' }); fy = doc.y + 2 }
+
+  // Cliente
+  y = Math.max(y, fy, 158) + 8
+  const boxTop = y
+  y += 9
+  const row = (value, bold) => {
+    if (!value) return
+    doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(bold ? 11 : 9.5).text(value, LEFT + 10, y, { width: WIDTH - 20 })
+    y = doc.y + 2
+  }
+  row(document.customerName, true)
+  row([document.customerNit && `NIT o cédula: ${document.customerNit}`, document.customerPhone && `Teléfono: ${document.customerPhone}`].filter(Boolean).join('   '))
+  row([document.customerAddress && `Dirección: ${document.customerAddress}`, document.customerEmail].filter(Boolean).join('   '))
+  if (isDelivery) {
+    row(document.deliveryAddress && `Entregar en: ${document.deliveryAddress}`)
+    row(document.carrier && `Transporta: ${document.carrier}`)
+  }
+  y += 6
+  doc.roundedRect(LEFT, boxTop, WIDTH, y - boxTop, 6).stroke('#d1d5db')
+  y += 12
+
+  // Productos
+  const columns = withPrices
+    ? [['Producto', 50, 200], ['Cant', 252, 48], ['Precio', 302, 72], ['Desc', 376, 62], ['IVA', 440, 50], ['Total', 492, 72]]
+    : [['Producto', 50, 420], ['Cantidad', 472, 92]]
+  const cells = (values, bold) => {
+    doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(9)
+    columns.forEach(([, x, width], i) => doc.text(values[i], x, y, { width, align: i ? 'right' : 'left' }))
+  }
+  const tableHeader = () => {
+    doc.rect(LEFT, y, WIDTH, 22).fill('#f3f4f6').fillColor('black')
+    y += 7; cells(columns.map((c) => c[0]), true); y += 21
+  }
+  const room = (height, header) => {
+    if (y + height <= BOTTOM) return
+    doc.addPage(); y = 50
+    if (header) tableHeader()
+  }
+  tableHeader()
+  for (const line of document.lines) {
+    const name = [line.name, line.description].filter(Boolean).join('\n')
+    doc.font('Helvetica').fontSize(9)
+    const height = doc.heightOfString(name, { width: columns[0][2] })
+    room(height, true)
+    const quantity = line.quantity.toLocaleString('es-CO', { maximumFractionDigits: 2 })
+    cells(withPrices
+      ? [name, quantity, formatMoney(line.price), formatMoney(line.discount), `${line.taxPercent}%`, formatMoney(line.total)]
+      : [name, quantity])
+    y += height + 7
+  }
+  doc.moveTo(LEFT, y).lineTo(LEFT + WIDTH, y).stroke('#e5e7eb')
+  y += 14
+
+  if (withPrices) {
+    room(95)
+    const total = (label, value, bold, sign = '') => {
+      doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(bold ? 12 : 10)
+      doc.text(label, 340, y, { width: 100 }).text(`${sign}$${formatMoney(value)}`, 440, y, { width: 124, align: 'right' })
+      y += bold ? 20 : 15
+    }
+    total('Subtotal', document.subtotal)
+    if (Number(document.discount) > 0) total('Descuentos', document.discount, false, '-')
+    total('IVA', document.tax)
+    total('Total', document.total, true)
+    y += 6
+  }
+  if (document.note) {
+    doc.font('Helvetica').fontSize(9)
+    room(doc.heightOfString(document.note, { width: WIDTH }) + 14)
+    doc.font('Helvetica-Bold').text('Notas', LEFT, y).font('Helvetica').text(document.note, LEFT, doc.y + 2, { width: WIDTH })
+    y = doc.y + 12
+  }
+  if (isDelivery) {
+    room(80)
+    y += 45
+    doc.moveTo(LEFT, y).lineTo(270, y).stroke('#6b7280').moveTo(340, y).lineTo(LEFT + WIDTH, y).stroke('#6b7280')
+    doc.fontSize(9).text('Entrega', LEFT, y + 5).text('Recibe: nombre, cédula y fecha', 340, y + 5)
+  } else if (document.type === 'PROFORMA') {
+    room(40 + (accounts.length * 45))
+    paymentBlock(doc, { company, paymentAccounts: accounts }, LEFT, y, WIDTH)
+  }
+
+  doc.font('Helvetica').fontSize(8).fillColor('#4b5563')
+  doc.text(`${document.status === 'CANCELLED' ? 'ANULADA. ' : ''}Este documento no es una factura.`, LEFT, 735, { width: WIDTH, lineBreak: false })
+  doc.end()
+  return finished
+}

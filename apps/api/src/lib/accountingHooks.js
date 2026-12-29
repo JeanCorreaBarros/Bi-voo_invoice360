@@ -169,11 +169,12 @@ export async function causePurchase(tx, { purchaseId, date, userId, subtotal, ta
 }
 
 // Pago recibido de un cliente: Débito Caja/Bancos (según método), Crédito Cartera.
-export async function causeInvoicePayment(tx, { paymentId, date, userId, amount, method }) {
+export async function causeInvoicePayment(tx, { paymentId, date, userId, amount, method, bankLedgerAccountId }) {
   if (!(await isEventEnabled(tx, 'cont_causacion_pagos'))) return null
 
   const settings = await getAccountingSettings(tx)
-  const debitAccountId = method === 'CASH' ? settings?.cashAccountId : settings?.bankAccountId
+  // Si el banco elegido tiene su propia cuenta del PUC, el dinero entra a esa.
+  const debitAccountId = method === 'CASH' ? settings?.cashAccountId : bankLedgerAccountId || settings?.bankAccountId
   if (!debitAccountId || !settings?.accountsReceivableAccountId) return null
 
   const lines = [

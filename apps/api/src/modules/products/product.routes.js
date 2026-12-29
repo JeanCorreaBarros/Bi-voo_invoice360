@@ -31,7 +31,7 @@ router.post(
 )
 
 // Quien vende, compra o maneja inventario necesita elegir productos.
-router.get('/', hasAnyPermission('product.read', 'invoice.create', 'invoice.update', 'purchase.manage', 'inventory.read', 'batch.manage'), list)
+router.get('/', hasAnyPermission('product.read', 'invoice.create', 'invoice.update', 'salesDocument.manage', 'deliveryNote.manage', 'purchase.manage', 'inventory.read', 'batch.manage'), list)
 
 router.get('/kits', hasPermission('product.read'), getAllKits)
 

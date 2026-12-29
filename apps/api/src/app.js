@@ -57,11 +57,14 @@ import accountingRoutes from "./modules/accounting/accounting.routes.js"
 import aiSettingsRoutes from "./modules/aiSettings/aiSettings.routes.js"
 import aiChatRoutes from "./modules/aiChat/aiChat.routes.js"
 import treasuryRoutes from "./modules/treasury/treasury.routes.js"
+import paymentAccountRoutes from './modules/treasury/paymentAccount.routes.js'
+import electronicInvoicingRoutes from './modules/electronicInvoicing/electronicInvoicing.routes.js'
 import purchasePaymentRoutes from "./modules/purchases/purchasePayment.routes.js"
 import fixedAssetRoutes from "./modules/fixedAssets/fixedAsset.routes.js"
 import posRoutes from "./modules/pos/pos.routes.js"
 import publicTenantRoutes from "./modules/public/publicTenant.routes.js"
 import adminRoutes from "./modules/admin/admin.routes.js"
+import salesDocumentRoutes from './modules/salesDocuments/salesDocument.routes.js'
 import openingBalanceRoutes from "./modules/openingBalances/openingBalance.routes.js"
 
 
@@ -118,6 +121,7 @@ app.use('/api/products', productRoutes)
 app.use('/api/product-imports', productImportRoutes)
 
 app.use('/api/invoices', invoiceRoutes)
+app.use('/api/sales-documents', salesDocumentRoutes)
 app.use('/api/recurring-invoice-templates', recurringTemplateRoutes)
 app.use('/api/scheduled-invoices', scheduledInvoiceRoutes)
 
@@ -158,6 +162,8 @@ app.use("/api/settings", aiSettingsRoutes)
 app.use("/api/ai", aiChatRoutes)
 
 app.use("/api/treasury", treasuryRoutes)
+app.use("/api/electronic-invoicing", electronicInvoicingRoutes)
+app.use("/api/payment-accounts", paymentAccountRoutes)
 
 app.use("/api/purchase-payments", purchasePaymentRoutes)
 

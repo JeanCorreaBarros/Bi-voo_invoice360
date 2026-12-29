@@ -1,3 +1,4 @@
+import { formatDay } from '../../lib/dates.js'
 import ExcelJS from 'exceljs'
 
 export async function generatePurchasesExcel(res, purchases) {
@@ -22,7 +23,7 @@ export async function generatePurchasesExcel(res, purchases) {
       supplierName: p.supplierName,
       supplierNit: p.supplierNit || '',
       invoiceNumber: p.invoiceNumber || '',
-      date: new Date(p.date).toLocaleDateString('es-CO'),
+      date: formatDay(p.date),
       subtotal: Number(p.subtotal),
       tax: Number(p.tax),
       total: Number(p.total),

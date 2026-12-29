@@ -15,6 +15,10 @@ const OPEN_UNTIL_NOW = [
   'report.read'
 ]
 
+// Permisos nuevos que reciben los roles que ya podían facturar: quien factura
+// también cotiza y despacha. No les abre nada que no pudieran hacer con una factura.
+const WITH_INVOICING = ['salesDocument.read', 'salesDocument.manage', 'deliveryNote.manage']
+
 export async function seedTenantRolesAndPermissions(tenantDb) {
   const permissionsList = [
     'user.create',
@@ -56,6 +60,7 @@ export async function seedTenantRolesAndPermissions(tenantDb) {
     'pos.manage',
 
     ...OPEN_UNTIL_NOW,
+    ...WITH_INVOICING,
     'company.manage',
     'resolution.manage'
   ]
@@ -64,18 +69,23 @@ export async function seedTenantRolesAndPermissions(tenantDb) {
   // vuelve a ver los permisos como nuevos y termina de repartirlos.
   await tenantDb.$transaction(async (tx) => {
     const known = new Set((await tx.permission.findMany({ select: { code: true } })).map((p) => p.code))
-    const created = []
-    for (const code of permissionsList.filter((c) => !known.has(c))) {
-      created.push(await tx.permission.create({ data: { code } }))
-    }
+    const missing = permissionsList.filter((c) => !known.has(c))
+    // skipDuplicates: si dos copias del servidor arrancan a la vez, ninguna se cae.
+    await tx.permission.createMany({ data: missing.map((code) => ({ code })), skipDuplicates: true })
+    const created = await tx.permission.findMany({ where: { code: { in: missing } } })
 
-    const inherited = created.filter((p) => OPEN_UNTIL_NOW.includes(p.code))
-    if (known.size === 0 || inherited.length === 0) return
-    const roles = await tx.role.findMany({ where: { name: { not: 'ADMIN' } }, select: { id: true } })
-    await tx.rolePermission.createMany({
-      data: roles.flatMap((role) => inherited.map((p) => ({ roleId: role.id, permissionId: p.id }))),
-      skipDuplicates: true
-    })
+    if (known.size === 0) return
+    const inherit = async (codes, where) => {
+      const permissions = created.filter((p) => codes.includes(p.code))
+      if (permissions.length === 0) return
+      const roles = await tx.role.findMany({ where: { name: { not: 'ADMIN' }, ...where }, select: { id: true } })
+      await tx.rolePermission.createMany({
+        data: roles.flatMap((role) => permissions.map((p) => ({ roleId: role.id, permissionId: p.id }))),
+        skipDuplicates: true
+      })
+    }
+    await inherit(OPEN_UNTIL_NOW)
+    await inherit(WITH_INVOICING, { permissions: { some: { permission: { code: 'invoice.create' } } } })
   })
 
   const adminRole = await tenantDb.role.upsert({
@@ -89,21 +99,10 @@ export async function seedTenantRolesAndPermissions(tenantDb) {
 
   const allPermissions = await tenantDb.permission.findMany()
 
-  for (const permission of allPermissions) {
-    await tenantDb.rolePermission.upsert({
-      where: {
-        roleId_permissionId: {
-          roleId: adminRole.id,
-          permissionId: permission.id
-        }
-      },
-      update: {},
-      create: {
-        roleId: adminRole.id,
-        permissionId: permission.id
-      }
-    })
-  }
+  await tenantDb.rolePermission.createMany({
+    data: allPermissions.map((p) => ({ roleId: adminRole.id, permissionId: p.id })),
+    skipDuplicates: true
+  })
 
   return adminRole
 }

@@ -37,6 +37,9 @@ import {
   FilePlus2,
   FileStack,
   Store,
+  ClipboardList,
+  FileCheck2,
+  Truck,
 } from "lucide-react"
 
 import {
@@ -52,6 +55,9 @@ import {
 ───────────────────────────────────────────── */
 export const navItems = [
   { icon: FileText, label: "Facturas", section: "principal", href: "/", module: "invoicing" },
+  { icon: ClipboardList, label: "Cotizaciones", section: "gestion", href: "/cotizaciones", module: "invoicing" },
+  { icon: FileCheck2, label: "Prefacturas", section: "gestion", href: "/prefacturas", module: "invoicing" },
+  { icon: Truck, label: "Remisiones", section: "gestion", href: "/remisiones", module: "invoicing" },
   { icon: ShoppingCart, label: "Compras", section: "gestion", href: "/compras", module: "purchases" },
   { icon: BookOpen, label: "Contabilidad", section: "principal", href: "/contabilidad", permission: "accounting.entry.read", module: "accounting" },
   { icon: Boxes, label: "Inventario", section: "principal", href: "/inventario", module: "inventory" },

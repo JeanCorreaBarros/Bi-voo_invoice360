@@ -10,6 +10,10 @@ import { useAuth } from "@/lib/auth-context"
 import { useCan } from "@/lib/access"
 import type { NavUser } from "@/lib/nav-access"
 import { PosSettings } from "@/components/pos-settings"
+import { ResolutionsSettings } from "@/components/resolutions-settings"
+import { PaymentAccountsSettings } from "@/components/payment-accounts-settings"
+import { ElectronicSettings } from "@/components/electronic-settings"
+import { FIELD, LABEL, PERSON_TYPES, PlaceFields, RESPONSIBILITIES, SelectField } from "@/components/party-fields"
 import {
   SaveIcon,
   PlusIcon,
@@ -18,7 +22,8 @@ import {
   Phone,
   MapPin,
   FileText,
-  ChevronRight,
+  Landmark,
+  ShieldCheck,
   CheckCircle2,
   XCircle,
   RefreshCw,
@@ -59,25 +64,16 @@ function useIsMobile(breakpoint = 640) {
   return isMobile
 }
 
-interface Resolution {
-  id: number
-  prefix: string
-  currentNumber: number
-  fromNumber: number
-  toNumber: number
-  active: boolean
-  createdAt: string
-  companyId: number | null
-}
-
-type TabId = "info-general" | "legal" | "contacto" | "ubicacion" | "resoluciones" | "pos" | "integracion-ia"
+type TabId = "info-general" | "legal" | "contacto" | "ubicacion" | "resoluciones" | "cuentas" | "dian" | "pos" | "integracion-ia"
 
 const MOBILE_TABS: { id: TabId; label: string; icon: React.ReactNode; short: string }[] = [
   { id: "info-general", icon: <Building2 size={18} />, label: "Información General", short: "Info" },
   { id: "legal",        icon: <UserCheck size={18} />, label: "Representante Legal",  short: "Legal" },
   { id: "contacto",     icon: <Phone size={18} />,     label: "Contacto",             short: "Contacto" },
   { id: "ubicacion",    icon: <MapPin size={18} />,    label: "Ubicación",            short: "Ubicación" },
-  { id: "resoluciones", icon: <FileText size={18} />,  label: "Resoluciones",         short: "Resoluc." },
+  { id: "resoluciones", icon: <FileText size={18} />,  label: "Numeración",           short: "Numerac." },
+  { id: "cuentas",      icon: <Landmark size={18} />,  label: "Cuentas de cobro",     short: "Cuentas" },
+  { id: "dian",         icon: <ShieldCheck size={18} />, label: "Factura electrónica", short: "DIAN" },
   { id: "pos",          icon: <Store size={18} />,     label: "Punto de venta",       short: "POS" },
   { id: "integracion-ia", icon: <Bot size={18} />,     label: "Integración IA",       short: "IA" },
 ]
@@ -243,7 +239,8 @@ export default function ConfiguracionPage() {
   // qué ver los datos de la empresa.
   const tabs = MOBILE_TABS.filter(({ id }) => {
     if (id === "pos") return isTenantUser && can("pos.manage") && (!modules || modules.includes("pos"))
-    if (id === "resoluciones") return can("resolution.manage")
+    if (id === "resoluciones") return isTenantUser && can("resolution.manage")
+    if (id === "cuentas" || id === "dian") return isTenantUser && can("company.manage") && (!modules || modules.includes("invoicing"))
     if (id === "integracion-ia") return can("accounting.settings.manage")
     return can("company.manage")
   })
@@ -255,14 +252,15 @@ export default function ConfiguracionPage() {
     const id = window.location.hash.slice(1)
     if (MOBILE_TABS.some((t) => t.id === id)) setActiveTab(id as TabId)
   }, [])
-  const [showNewResForm, setShowNewResForm] = useState(false)
 
   const [empresaData, setEmpresaData] = useState({
     businessName: "", tradeName: "", nit: "", dv: "",
     legalRepresentative: "", legalRepId: "", taxRegime: "",
     taxResponsibility: "", email: "", phone: "", address: "",
     city: "", department: "", primaryColor: "#1D4ED8",
+    personType: "", ciiu: "", municipalityCode: "", postalCode: "",
   })
+  const [invoiceFooter, setInvoiceFooter] = useState("")
   const [empresaId, setEmpresaId] = useState<string | null>(null)
   // Solo para la cuenta de plataforma: lista de empresas y cuál está editando.
   const [companies, setCompanies] = useState<any[]>([])
@@ -273,11 +271,6 @@ export default function ConfiguracionPage() {
   const [isSavingCompany, setIsSavingCompany] = useState(false)
   const [isLoadingCompany, setIsLoadingCompany] = useState(true)
   const [isUploadingLogo, setIsUploadingLogo] = useState(false)
-
-  const [resoluciones, setResoluciones] = useState<Resolution[]>([])
-  const [isLoadingResoluciones, setIsLoadingResoluciones] = useState(false)
-  const [isCreatingResolucion, setIsCreatingResolucion] = useState(false)
-  const [nuevaResolucion, setNuevaResolucion] = useState({ prefix: "", fromNumber: 1, toNumber: 5000 })
 
   const [aiSettings, setAiSettings] = useState({
     provider: "", model: "", temperature: 0.7, active: false, hasApiKey: false,
@@ -310,20 +303,6 @@ export default function ConfiguracionPage() {
     return `${base}${p}`
   }
 
-  const cargarResoluciones = async () => {
-    try {
-      setIsLoadingResoluciones(true)
-      const token = sessionStorage.getItem("token")
-      const apiBase = process.env.NEXT_PUBLIC_API_URL || "https://plasticoslc.com/api/"
-      const res = await fetch(`${apiBase}resolutions`, {
-        headers: { Authorization: token ? `Bearer ${token}` : "", "Content-Type": "application/json" },
-      })
-      if (res.ok) setResoluciones(await res.json())
-      else toast.error("Error al cargar resoluciones")
-    } catch { toast.error("Error al cargar resoluciones") }
-    finally { setIsLoadingResoluciones(false) }
-  }
-
   // Vuelca los datos de una empresa en el formulario.
   const aplicarEmpresa = (c: any) => {
     setEmpresaId(c.id || null)
@@ -340,7 +319,10 @@ export default function ConfiguracionPage() {
       email: c.email || "", phone: c.phone || "",
       address: c.address || "", city: c.city || "",
       department: c.department || "", primaryColor: c.primaryColor || "#1D4ED8",
+      personType: c.personType || "", ciiu: c.ciiu || "",
+      municipalityCode: c.municipalityCode || "", postalCode: c.postalCode || "",
     })
+    setInvoiceFooter(c.invoiceFooter || "")
   }
 
   // La master elige a qué empresa le está tocando la configuración. Antes se
@@ -393,7 +375,6 @@ export default function ConfiguracionPage() {
     // plataforma no tiene ninguna y la API le responde 403. Pedirlos igual
     // solo producía dos toasts de error en cada carga.
     if (isTenantUser) {
-      if (can("resolution.manage")) cargarResoluciones()
       if (can("accounting.settings.manage")) cargarAISettings()
     }
   }, [isTenantUser])
@@ -572,28 +553,6 @@ export default function ConfiguracionPage() {
     }
   }
 
-  const crearResolucion = async () => {
-    if (!nuevaResolucion.prefix.trim()) { toast.error("El prefijo es obligatorio"); return }
-    if (nuevaResolucion.fromNumber >= nuevaResolucion.toNumber) { toast.error("El número final debe ser mayor al inicial"); return }
-    try {
-      setIsCreatingResolucion(true)
-      const token = sessionStorage.getItem("token")
-      const apiBase = process.env.NEXT_PUBLIC_API_URL || "https://plasticoslc.com/api/"
-      const res = await fetch(`${apiBase}resolutions`, {
-        method: "POST",
-        headers: { Authorization: token ? `Bearer ${token}` : "", "Content-Type": "application/json" },
-        body: JSON.stringify(nuevaResolucion),
-      })
-      if (res.ok) {
-        toast.success("Resolución creada correctamente")
-        setNuevaResolucion({ prefix: "", fromNumber: 1, toNumber: 5000 })
-        setShowNewResForm(false)
-        await cargarResoluciones()
-      } else toast.error("Error al crear resolución")
-    } catch { toast.error("Error al crear resolución") }
-    finally { setIsCreatingResolucion(false) }
-  }
-
   const handleLogoSelect = (file: File) => {
     setLogoFile(file)
     const reader = new FileReader()
@@ -648,6 +607,38 @@ export default function ConfiguracionPage() {
     } catch (e) { toast.error(e instanceof Error ? e.message : "Error desconocido") }
     finally { setIsSavingCompany(false) }
   }
+
+  // Lo que comparten la vista de escritorio y la de celular.
+  const patch = (fields: Partial<typeof empresaData>) => setEmpresaData((d) => ({ ...d, ...fields }))
+  const fiscalFields = (
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <SelectField label="Tipo de persona" value={empresaData.personType} options={PERSON_TYPES} onChange={(personType) => patch({ personType })} />
+      <SelectField label="Responsabilidad tributaria" value={empresaData.taxResponsibility} options={RESPONSIBILITIES} onChange={(taxResponsibility) => patch({ taxResponsibility })} />
+      <div>
+        <label htmlFor="ciiu" className={LABEL}>Actividad económica (código CIIU)</label>
+        <input id="ciiu" inputMode="numeric" maxLength={20} placeholder="4752" value={empresaData.ciiu} onChange={(e) => patch({ ciiu: e.target.value })} className={FIELD} />
+      </div>
+    </div>
+  )
+  const placeFields = (
+    <>
+      <PlaceFields value={empresaData} onChange={patch} />
+      <div>
+        <label htmlFor="postal-code" className={LABEL}>Código postal</label>
+        <input id="postal-code" inputMode="numeric" maxLength={10} value={empresaData.postalCode} onChange={(e) => patch({ postalCode: e.target.value })} className={FIELD} />
+      </div>
+    </>
+  )
+  const billingPanel = (id: TabId) =>
+    id === "resoluciones" ? <ResolutionsSettings />
+    : id === "dian" ? <ElectronicSettings onGoTo={(tab) => setActiveTab(tab as TabId)} />
+    : id === "cuentas" ? (
+      <PaymentAccountsSettings
+        companyId={empresaId} companyName={empresaData.businessName}
+        companyDocument={empresaData.nit ? `NIT ${empresaData.nit}${empresaData.dv ? `-${empresaData.dv}` : ""}` : ""}
+        footer={invoiceFooter} onFooterSaved={setInvoiceFooter}
+      />
+    ) : null
 
   // Animaciones desktop
   const containerVariants = {
@@ -751,7 +742,7 @@ export default function ConfiguracionPage() {
                   </div>
                 ) : (
                 <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as TabId)} className="w-full">
-                  <TabsList className="mb-6">
+                  <TabsList className="mb-6 h-auto max-w-full flex-wrap justify-start">
                     {tabs.map((t) => <TabsTrigger key={t.id} value={t.id}>{t.label}</TabsTrigger>)}
                   </TabsList>
 
@@ -911,15 +902,7 @@ export default function ConfiguracionPage() {
                               onChange={(e) => setEmpresaData({ ...empresaData, taxRegime: e.target.value })}
                             />
                           </div>
-                          <div className="space-y-2">
-                            <Label htmlFor="tax-resp">Responsabilidad Tributaria</Label>
-                            <Input
-                              className="bg-white"
-                              id="tax-resp"
-                              value={empresaData.taxResponsibility}
-                              onChange={(e) => setEmpresaData({ ...empresaData, taxResponsibility: e.target.value })}
-                            />
-                          </div>
+                          {fiscalFields}
                         </CardContent>
                       </Card>
                     </motion.div>
@@ -972,24 +955,7 @@ export default function ConfiguracionPage() {
                           <CardTitle>Ubicación</CardTitle>
                         </CardHeader>
                         <CardContent className="space-y-4">
-                          <div className="space-y-2">
-                            <Label htmlFor="city">Ciudad</Label>
-                            <Input
-                              className="bg-white"
-                              id="city"
-                              value={empresaData.city}
-                              onChange={(e) => setEmpresaData({ ...empresaData, city: e.target.value })}
-                            />
-                          </div>
-                          <div className="space-y-2">
-                            <Label htmlFor="department">Departamento</Label>
-                            <Input
-                              className="bg-white"
-                              id="department"
-                              value={empresaData.department}
-                              onChange={(e) => setEmpresaData({ ...empresaData, department: e.target.value })}
-                            />
-                          </div>
+                          {placeFields}
                           <div className="space-y-2">
                             <Label htmlFor="primary-color">Color Primario</Label>
                             <div className="flex gap-2">
@@ -1019,112 +985,14 @@ export default function ConfiguracionPage() {
                     </Card>
                   </TabsContent>
 
-                  <TabsContent value="resoluciones">
-                    <motion.div>
+                  {([["resoluciones", "Numeración de facturas"], ["cuentas", "Cuentas de cobro"], ["dian", "Factura electrónica"]] as [TabId, string][]).map(([id, title]) => (
+                    <TabsContent key={id} value={id}>
                       <Card className="shadow-xl">
-                        <CardHeader>
-                          <div className="flex items-center justify-between">
-                            <CardTitle>Resoluciones de Facturación</CardTitle>
-                            <Button
-                              onClick={cargarResoluciones}
-                              disabled={isLoadingResoluciones}
-                              variant="outline"
-                            >
-                              {isLoadingResoluciones ? "Cargando..." : "Actualizar"}
-                            </Button>
-                          </div>
-                        </CardHeader>
-                        <CardContent className="space-y-6">
-                          <div className="border border-gray-200 rounded-lg p-4 bg-gray-50">
-                            <h3 className="font-semibold mb-4">Nueva Resolución</h3>
-                            <div className="grid grid-cols-3 gap-4">
-                              <div className="space-y-2">
-                                <Label htmlFor="nuevo-prefijo">Prefijo</Label>
-                                <Input
-                                  id="nuevo-prefijo"
-                                  className="bg-white"
-                                  placeholder="Ej: FV"
-                                  value={nuevaResolucion.prefix}
-                                  onChange={(e) => setNuevaResolucion({ ...nuevaResolucion, prefix: e.target.value })}
-                                />
-                              </div>
-                              <div className="space-y-2">
-                                <Label htmlFor="nuevo-desde">Desde número</Label>
-                                <Input
-                                  id="nuevo-desde"
-                                  className="bg-white"
-                                  type="number"
-                                  value={nuevaResolucion.fromNumber}
-                                  onChange={(e) => setNuevaResolucion({ ...nuevaResolucion, fromNumber: parseInt(e.target.value) || 1 })}
-                                />
-                              </div>
-                              <div className="space-y-2">
-                                <Label htmlFor="nuevo-hasta">Hasta número</Label>
-                                <Input
-                                  id="nuevo-hasta"
-                                  className="bg-white"
-                                  type="number"
-                                  value={nuevaResolucion.toNumber}
-                                  onChange={(e) => setNuevaResolucion({ ...nuevaResolucion, toNumber: parseInt(e.target.value) || 5000 })}
-                                />
-                              </div>
-                            </div>
-                            <Button
-                              onClick={crearResolucion}
-                              disabled={isCreatingResolucion}
-                              className="w-full mt-4 bg-purple-600 hover:bg-purple-700 text-white"
-                            >
-                              <PlusIcon className="mr-2 h-4 w-4" />
-                              {isCreatingResolucion ? "Creando..." : "Crear Resolución"}
-                            </Button>
-                          </div>
-
-                          <div className="space-y-3">
-                            <h3 className="font-semibold">Resoluciones Existentes</h3>
-                            {isLoadingResoluciones ? (
-                              <div className="text-center py-8 text-gray-500">Cargando resoluciones...</div>
-                            ) : resoluciones.length === 0 ? (
-                              <div className="text-center py-8 text-gray-500">
-                                No hay resoluciones creadas. Crea tu primera resolución arriba.
-                              </div>
-                            ) : (
-                              <div className="space-y-2">
-                                {resoluciones.map((resolucion) => (
-                                  <div
-                                    key={resolucion.id}
-                                    className="border border-gray-200 rounded-lg p-4 bg-white hover:shadow-md transition-shadow"
-                                  >
-                                    <div className="flex items-center justify-between">
-                                      <div className="flex-1 grid grid-cols-4 gap-4">
-                                        <div>
-                                          <p className="text-xs text-gray-500">Prefijo</p>
-                                          <p className="font-semibold">{resolucion.prefix}</p>
-                                        </div>
-                                        <div>
-                                          <p className="text-xs text-gray-500">Rango</p>
-                                          <p className="font-medium">{resolucion.fromNumber} - {resolucion.toNumber}</p>
-                                        </div>
-                                        <div>
-                                          <p className="text-xs text-gray-500">Consecutivo Actual</p>
-                                          <p className="font-medium">{resolucion.currentNumber}</p>
-                                        </div>
-                                        <div>
-                                          <p className="text-xs text-gray-500">Estado</p>
-                                          <span className={`inline-block px-2 py-1 rounded-full text-xs font-medium ${resolucion.active ? "bg-green-100 text-green-700" : "bg-gray-100 text-gray-700"}`}>
-                                            {resolucion.active ? "Activa" : "Inactiva"}
-                                          </span>
-                                        </div>
-                                      </div>
-                                    </div>
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                        </CardContent>
+                        <CardHeader><CardTitle>{title}</CardTitle></CardHeader>
+                        <CardContent>{billingPanel(id)}</CardContent>
                       </Card>
-                    </motion.div>
-                  </TabsContent>
+                    </TabsContent>
+                  ))}
 
                   <TabsContent value="integracion-ia">
                     <motion.div>
@@ -1551,14 +1419,7 @@ export default function ConfiguracionPage() {
                       placeholder="Régimen tributario"
                     />
                   </MobileField>
-                  <MobileField label="Responsabilidad Tributaria">
-                    <Input
-                      className="h-11 rounded-xl border-gray-200 bg-gray-50 focus:bg-white text-sm"
-                      value={empresaData.taxResponsibility}
-                      onChange={(e) => setEmpresaData({ ...empresaData, taxResponsibility: e.target.value })}
-                      placeholder="Responsabilidad"
-                    />
-                  </MobileField>
+                  {fiscalFields}
                 </CardContent>
               </Card>
             )}
@@ -1602,22 +1463,7 @@ export default function ConfiguracionPage() {
               <Card className="rounded-2xl border-0 shadow-sm">
                 <CardContent className="p-4 space-y-4">
                   <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Ubicación</p>
-                  <MobileField label="Ciudad">
-                    <Input
-                      className="h-11 rounded-xl border-gray-200 bg-gray-50 focus:bg-white text-sm"
-                      value={empresaData.city}
-                      onChange={(e) => setEmpresaData({ ...empresaData, city: e.target.value })}
-                      placeholder="Ciudad"
-                    />
-                  </MobileField>
-                  <MobileField label="Departamento">
-                    <Input
-                      className="h-11 rounded-xl border-gray-200 bg-gray-50 focus:bg-white text-sm"
-                      value={empresaData.department}
-                      onChange={(e) => setEmpresaData({ ...empresaData, department: e.target.value })}
-                      placeholder="Departamento"
-                    />
-                  </MobileField>
+                  {placeFields}
                   <MobileField label="Color Primario">
                     <div className="flex items-center gap-3">
                       <div className="relative flex-shrink-0">
@@ -1648,139 +1494,7 @@ export default function ConfiguracionPage() {
             {/* ── RESOLUCIONES ── */}
             {activeTab === "pos" && <PosSettings />}
 
-            {activeTab === "resoluciones" && (
-              <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
-                    {resoluciones.length} resolución{resoluciones.length !== 1 ? "es" : ""}
-                  </p>
-                  <div className="flex gap-3">
-                    <button
-                      onClick={cargarResoluciones}
-                      disabled={isLoadingResoluciones}
-                      className="flex items-center gap-1.5 text-xs text-gray-500 hover:text-violet-600 transition-colors"
-                    >
-                      <RefreshCw size={13} className={isLoadingResoluciones ? "animate-spin" : ""} />
-                      Actualizar
-                    </button>
-                    <button
-                      onClick={() => setShowNewResForm(!showNewResForm)}
-                      className="flex items-center gap-1.5 text-xs font-semibold text-violet-600 hover:text-violet-800 transition-colors"
-                    >
-                      <PlusIcon size={14} />
-                      Nueva
-                    </button>
-                  </div>
-                </div>
-
-                <AnimatePresence>
-                  {showNewResForm && (
-                    <motion.div
-                      initial={{ opacity: 0, height: 0 }}
-                      animate={{ opacity: 1, height: "auto" }}
-                      exit={{ opacity: 0, height: 0 }}
-                      transition={{ duration: 0.22 }}
-                      className="overflow-hidden"
-                    >
-                      <Card className="rounded-2xl border border-violet-200 bg-violet-50/50 shadow-sm">
-                        <CardContent className="p-4 space-y-3">
-                          <p className="text-xs font-bold text-violet-700 uppercase tracking-wider">Nueva Resolución</p>
-                          <MobileField label="Prefijo">
-                            <Input
-                              className="h-11 rounded-xl border-violet-200 bg-white text-sm"
-                              placeholder="Ej: FV"
-                              value={nuevaResolucion.prefix}
-                              onChange={(e) => setNuevaResolucion({ ...nuevaResolucion, prefix: e.target.value })}
-                            />
-                          </MobileField>
-                          <div className="grid grid-cols-2 gap-3">
-                            <MobileField label="Desde">
-                              <Input
-                                type="number"
-                                className="h-11 rounded-xl border-violet-200 bg-white text-sm"
-                                value={nuevaResolucion.fromNumber}
-                                onChange={(e) => setNuevaResolucion({ ...nuevaResolucion, fromNumber: parseInt(e.target.value) || 1 })}
-                              />
-                            </MobileField>
-                            <MobileField label="Hasta">
-                              <Input
-                                type="number"
-                                className="h-11 rounded-xl border-violet-200 bg-white text-sm"
-                                value={nuevaResolucion.toNumber}
-                                onChange={(e) => setNuevaResolucion({ ...nuevaResolucion, toNumber: parseInt(e.target.value) || 5000 })}
-                              />
-                            </MobileField>
-                          </div>
-                          <div className="flex gap-2 pt-1">
-                            <Button
-                              onClick={crearResolucion}
-                              disabled={isCreatingResolucion}
-                              className="flex-1 bg-violet-600 hover:bg-violet-700 text-white rounded-xl h-11 text-sm shadow-md shadow-violet-200"
-                            >
-                              <PlusIcon size={15} className="mr-1.5" />
-                              {isCreatingResolucion ? "Creando…" : "Crear"}
-                            </Button>
-                            <Button
-                              onClick={() => setShowNewResForm(false)}
-                              variant="outline"
-                              className="rounded-xl h-11 text-sm border-violet-200"
-                            >
-                              Cancelar
-                            </Button>
-                          </div>
-                        </CardContent>
-                      </Card>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-
-                {isLoadingResoluciones ? (
-                  <div className="py-12 text-center">
-                    <RefreshCw size={28} className="animate-spin text-violet-400 mx-auto mb-2" />
-                    <p className="text-sm text-gray-400">Cargando resoluciones…</p>
-                  </div>
-                ) : resoluciones.length === 0 ? (
-                  <div className="py-12 text-center">
-                    <FileText size={36} className="text-gray-300 mx-auto mb-3" />
-                    <p className="text-sm font-medium text-gray-500">Sin resoluciones</p>
-                    <p className="text-xs text-gray-400 mt-1">Crea tu primera resolución arriba</p>
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    {resoluciones.map((r, i) => (
-                      <motion.div
-                        key={r.id}
-                        initial={{ opacity: 0, y: 10 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ delay: i * 0.05 }}
-                      >
-                        <Card className="rounded-2xl border-0 shadow-sm overflow-hidden">
-                          <CardContent className="p-0">
-                            <div className={`h-1 ${r.active ? "bg-gradient-to-r from-emerald-400 to-emerald-500" : "bg-gray-200"}`} />
-                            <div className="p-4">
-                              <div className="flex items-center justify-between mb-3">
-                                <div className="flex items-center gap-2">
-                                  <span className="text-base font-bold text-gray-900">{r.prefix}</span>
-                                  <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold ${r.active ? "bg-emerald-100 text-emerald-700" : "bg-gray-100 text-gray-600"}`}>
-                                    {r.active ? <><CheckCircle2 size={11} /> Activa</> : <><XCircle size={11} /> Inactiva</>}
-                                  </span>
-                                </div>
-                                <ChevronRight size={16} className="text-gray-300" />
-                              </div>
-                              <div className="grid grid-cols-3 gap-3">
-                                <StatBox label="Rango" value={`${r.fromNumber}–${r.toNumber}`} />
-                                <StatBox label="Consecutivo" value={String(r.currentNumber)} highlight />
-                                <StatBox label="Disponibles" value={String(r.toNumber - r.currentNumber + 1)} />
-                              </div>
-                            </div>
-                          </CardContent>
-                        </Card>
-                      </motion.div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
+            {billingPanel(activeTab)}
 
             {/* ── INTEGRACIÓN IA ── */}
             {activeTab === "integracion-ia" && (
@@ -2008,15 +1722,6 @@ function MobileField({ label, children }: { label: string; children: React.React
     <div className="space-y-1.5">
       <Label className="text-xs font-semibold text-gray-600">{label}</Label>
       {children}
-    </div>
-  )
-}
-
-function StatBox({ label, value, highlight }: { label: string; value: string; highlight?: boolean }) {
-  return (
-    <div className={`rounded-xl p-2.5 text-center ${highlight ? "bg-violet-50" : "bg-gray-50"}`}>
-      <p className="text-xs text-gray-400 mb-0.5">{label}</p>
-      <p className={`text-sm font-bold ${highlight ? "text-violet-700" : "text-gray-800"}`}>{value}</p>
     </div>
   )
 }

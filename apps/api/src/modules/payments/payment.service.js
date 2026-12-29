@@ -40,6 +40,13 @@ export async function createPaymentCore(tx, data, userId) {
       )
     }
 
+    // Cuenta bancaria donde entró el dinero (opcional; el efectivo va a caja)
+    const bankAccount = data.bankAccountId && data.method !== 'CASH'
+      ? await tx.bankAccount.findFirst({ where: { id: String(data.bankAccountId), active: true } })
+      : null
+    if (data.bankAccountId && data.method !== 'CASH' && !bankAccount)
+      throw new Error("La cuenta bancaria elegida no existe o está inactiva")
+
     // 2️⃣ crear pago
     const payment = await tx.payment.create({
       data: {
@@ -48,6 +55,7 @@ export async function createPaymentCore(tx, data, userId) {
         method: data.method,
         reference: data.reference || null,
         note: data.note || null,
+        bankAccountId: bankAccount?.id ?? null,
         createdBy: userId || null,
         posSessionId: data.posSessionId || null
       }
@@ -59,7 +67,8 @@ export async function createPaymentCore(tx, data, userId) {
       date: new Date(),
       userId,
       amount: data.amount,
-      method: data.method
+      method: data.method,
+      bankLedgerAccountId: bankAccount?.accountId
     })
 
     // 3️⃣ calcular total pagado

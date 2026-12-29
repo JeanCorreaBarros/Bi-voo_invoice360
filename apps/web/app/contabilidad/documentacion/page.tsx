@@ -22,9 +22,10 @@ const TOPICS: Topic[] = [
     title: "Conexión con la DIAN: estado actual",
     status: "pendiente",
     content: [
-      "Bi360 todavía NO transmite facturas electrónicas, notas o documentos soporte directamente a la DIAN. Cada factura se genera y se guarda en el sistema, pero el CUFE y el estado \"aprobado por la DIAN\" no reflejan una validación real todavía.",
-      "Para habilitar la transmisión real hay dos caminos: (1) contratar un proveedor tecnológico autorizado (Factus, Siigo, Alegra, ThePower, entre otros) que reciba las facturas desde Bi360 vía API y las envíe firmadas a la DIAN, o (2) certificarse directamente como facturador electrónico ante la DIAN (requiere certificado digital, Software ID y Software PIN propios).",
-      "Mientras tanto, todos los demás módulos (contabilidad, notas crédito/débito, documento soporte, inventario, tesorería) funcionan de forma completa e independiente para la operación interna del negocio.",
+      "Bi360 todavía no transmite facturas electrónicas, notas ni documentos soporte a la DIAN. En Configuración → Factura electrónica eliges cómo factura tu empresa y ves qué datos te faltan.",
+      "Con la facturación gratuita de la DIAN haces la factura en la página de la DIAN y registras en Bi360 su número y su CUFE. Esa herramienta no se conecta con otros programas, y su certificado gratuito solo sirve allí.",
+      "Para que Bi360 envíe directamente, cada empresa registra el software en la DIAN con su propio NIT, pasa el set de pruebas y compra un certificado digital de una entidad acreditada por el ONAC. Esa parte está en construcción; los datos ya se pueden guardar.",
+      "Mientras tanto, la contabilidad, las notas, el inventario y la tesorería funcionan completos para la operación interna.",
     ],
   },
   {
@@ -32,7 +33,7 @@ const TOPICS: Topic[] = [
     title: "¿Qué es el CUFE?",
     content: [
       "El CUFE (Código Único de Facturación Electrónica) es un hash SHA-384 que identifica de forma única cada factura electrónica ante la DIAN. Se calcula a partir de los datos de la factura, la fecha, el software y la clave técnica asignada por la DIAN al facturador.",
-      "Solo puede generarse un CUFE válido cuando la factura se transmite y es validada por la DIAN o por un proveedor tecnológico autorizado — no es un número que se pueda inventar localmente.",
+      "Bi360 solo imprime un CUFE cuando lo registras de una factura que ya existe en la DIAN. Sin CUFE, la factura sale como documento interno de cobro.",
     ],
   },
   {

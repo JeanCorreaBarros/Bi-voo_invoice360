@@ -1,5 +1,6 @@
 "use client"
 
+import { today } from "@/lib/dates"
 import { useEffect, useState } from "react"
 import toast, { Toaster } from "react-hot-toast"
 import { Button } from "@/components/ui/button"
@@ -38,7 +39,7 @@ function money(n: number | string) {
 export default function CierreContablePage() {
   const [closes, setCloses] = useState<PeriodClose[]>([])
   const [loading, setLoading] = useState(true)
-  const [periodEnd, setPeriodEnd] = useState(new Date().toISOString().slice(0, 10))
+  const [periodEnd, setPeriodEnd] = useState(today())
   const [closing, setClosing] = useState(false)
   const [selected, setSelected] = useState<PeriodClose | null>(null)
 

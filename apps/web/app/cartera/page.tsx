@@ -1,5 +1,6 @@
 "use client"
 
+import { formatDay } from "@/lib/dates"
 import { useState, useEffect, useCallback } from "react"
 import { toast } from "react-hot-toast"
 import { DashboardHeader } from "@/components/dashboard-header"
@@ -408,7 +409,7 @@ export default function CarteraPage() {
                                                             <div className="flex items-center justify-between border-t border-border pt-4">
                                                                 <div className="flex flex-col">
                                                                     <span className="text-[10px] font-black text-muted-foreground uppercase tracking-widest">Vencimiento</span>
-                                                                    <p className="text-xs font-bold text-gray-500">{o.dueDate ? new Date(o.dueDate).toLocaleDateString() : "Sin vencimiento"}</p>
+                                                                    <p className="text-xs font-bold text-gray-500">{o.dueDate ? formatDay(o.dueDate) : "Sin vencimiento"}</p>
                                                                 </div>
                                                                 <button
                                                                     onClick={(e) => {
@@ -494,7 +495,7 @@ export default function CarteraPage() {
                                                 {selectedInvoice.status === "PAID" ? "Pagada" : "Vencida"}
                                             </span>
                                         </div>
-                                        <p className="text-white/60 text-sm font-medium">{selectedInvoice.orderPrefix}-{selectedInvoice.orderId} • Creada el {new Date(selectedInvoice.orderDate).toLocaleDateString()}</p>
+                                        <p className="text-white/60 text-sm font-medium">{selectedInvoice.orderPrefix}-{selectedInvoice.orderId} • Creada el {formatDay(selectedInvoice.orderDate)}</p>
                                     </div>
                                 </div>
                                 <button
@@ -551,7 +552,7 @@ export default function CarteraPage() {
                                                 <div className="space-y-3">
                                                     <div>
                                                         <p className="text-[9px] font-black text-gray-400 uppercase">CUFE</p>
-                                                        <p className="text-[11px] font-medium text-gray-500 break-all leading-tight">{selectedInvoice.cufe || "N/A"}</p>
+                                                        <p className="text-[11px] font-medium text-gray-500 break-all leading-tight">{/^[0-9a-f]{96}$/i.test(selectedInvoice.cufe ?? "") ? selectedInvoice.cufe : "Sin factura electrónica"}</p>
                                                     </div>
                                                     <div>
                                                         <p className="text-[9px] font-black text-gray-400 uppercase">Resolución</p>
@@ -567,11 +568,11 @@ export default function CarteraPage() {
                                                 <div className="grid grid-cols-2 gap-4">
                                                     <div>
                                                         <p className="text-[9px] font-black text-gray-400 uppercase">Emisión</p>
-                                                        <p className="text-sm font-bold text-gray-700">{new Date(selectedInvoice.orderDate).toLocaleDateString()}</p>
+                                                        <p className="text-sm font-bold text-gray-700">{formatDay(selectedInvoice.orderDate)}</p>
                                                     </div>
                                                     <div>
                                                         <p className="text-[9px] font-black text-gray-400 uppercase">Vencimiento</p>
-                                                        <p className="text-sm font-bold text-red-500">{selectedInvoice.dueDate ? new Date(selectedInvoice.dueDate).toLocaleDateString() : "Sin vencimiento"}</p>
+                                                        <p className="text-sm font-bold text-red-500">{selectedInvoice.dueDate ? formatDay(selectedInvoice.dueDate) : "Sin vencimiento"}</p>
                                                     </div>
                                                 </div>
                                             </div>

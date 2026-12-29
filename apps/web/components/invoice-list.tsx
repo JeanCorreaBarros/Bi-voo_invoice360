@@ -1,5 +1,6 @@
 "use client"
 
+import { formatDay } from "@/lib/dates"
 import { useCan } from "@/lib/access"
 import { useState, useEffect, useCallback } from "react"
 import { type Invoice } from "@/lib/invoice-data"
@@ -73,7 +74,7 @@ export function InvoiceList() {
           status: (inv.status === "DRAFT" ? "Draft" : inv.status === "SENT" ? "Sent" : inv.status === "PENDING" ? "Unsent" : inv.status === "PARTIAL" ? "Partial" : inv.status === "PAID" ? "Paid" : inv.status === "CANCELLED" ? "Cancelled" : inv.status === "OVERDUE" ? "Overdue" : "Unsent") as Invoice['status'],
           amount: Number(inv.orderTotalAfterTax || 0),
           daysAgo: inv.orderDate ? `hace ${Math.floor((Date.now() - new Date(inv.orderDate).getTime()) / (1000 * 60 * 60 * 24))} dias` : "N/A",
-          createdAt: inv.createdAt || inv.orderDate || null,
+          createdAt: inv.orderDate || inv.createdAt || null,
           dueDate: inv.dueDate || null,
           lineItems: (inv.details || []).map((detail: any) => ({
             description: detail.itemName || detail.product?.name || "Sin nombre",
@@ -337,15 +338,15 @@ export function InvoiceList() {
                       </span>
                       <div className="flex items-center gap-2 mt-0.5">
                         <span className={`text-[11px] font-sans transition-colors ${selectedInvoice?.id === inv.id ? "text-white/60" : "text-muted-foreground group-hover:text-white/60"}`}>
-                          <span className="font-semibold text-[9px] uppercase tracking-wider mr-1 opacity-70">CREA:</span>
-                          {inv.createdAt ? new Date(inv.createdAt).toLocaleDateString("en-GB") : inv.daysAgo}
+                          <span className="font-semibold text-[9px] uppercase tracking-wider mr-1 opacity-70">FECHA:</span>
+                          {inv.createdAt ? formatDay(inv.createdAt) : inv.daysAgo}
                         </span>
                         {inv.dueDate && (
                           <>
                             <span className={`text-[10px] ${selectedInvoice?.id === inv.id ? "text-white/30" : "text-border group-hover:text-white/30"}`}>|</span>
                             <span className={`text-[11px] font-sans transition-colors ${selectedInvoice?.id === inv.id ? "text-orange-200" : "text-orange-600/80 group-hover:text-orange-200"}`}>
                               <span className="font-semibold text-[9px] uppercase tracking-wider mr-1 opacity-70">VENCE:</span>
-                              {new Date(inv.dueDate).toLocaleDateString("en-GB")}
+                              {formatDay(inv.dueDate)}
                             </span>
                           </>
                         )}
@@ -414,7 +415,7 @@ export function InvoiceList() {
 
             {/* Mobile detail overlay */}
             {showDetail && (
-              <div className="fixed inset-0 z-[60] bg-white lg:hidden overflow-y-auto">
+              <div className="fixed inset-0 z-[45] bg-white lg:hidden overflow-y-auto">
                 <div className="sticky top-0 z-10 flex items-center justify-between p-4 bg-[hsl(230,74%,17%)] border-b border-border">
                   <h3 className="text-lg font-semibold text-[hsl(0,0%,95%)] font-sans">
                     Factura #{selectedInvoice.number}

@@ -53,6 +53,7 @@ function useProductsSearch() {
     return { products, loading, error };
 }
 import toast from "react-hot-toast"
+import { toDay, today as todayISO } from "@/lib/dates"
 import { BivooLoader } from "@/components/bivoo-loader"
 import { AuthGuard } from "@/components/auth-guard"
 import { ModuleLayout } from "@/components/module-layout"
@@ -182,7 +183,7 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
     useEffect(() => {
         // Establecer la fecha actual por defecto
         const today = new Date()
-        setFecha(today.toISOString().split("T")[0])
+        setFecha(todayISO())
     }, [])
 
     // Función helper para leer token de sessionStorage
@@ -392,7 +393,7 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
             setTelefono(invoice.orderReceiverPhone || "")
             setEmail(invoice.orderReceiverEmail || "")
             setDireccion(invoice.orderReceiverAddress || "")
-            setFecha(invoice.orderDate ? invoice.orderDate.split("T")[0] : "")
+            setFecha(invoice.orderDate ? toDay(invoice.orderDate) : "")
             setNotes(invoice.note || "")
             setTipoDocumento(invoice.orderPrefix === "NV" ? "Nota de venta" : "Factura de venta")
             setOrderPrefix(invoice.orderPrefix || "FV")
@@ -710,7 +711,7 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
                 orderPrefix: getOrderPrefix(),
                 orderResolution: "RES-2026-001",
                 userId: getUserId(),
-                orderDate: fecha ? new Date(fecha).toISOString() : new Date().toISOString(),
+                orderDate: new Date(fecha || todayISO()).toISOString(),
                 orderReceiverNit: identificacion || "",
                 orderReceiverName: cliente || "",
                 orderReceiverAddress: direccion || "",
@@ -726,7 +727,6 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
                 orderTotalAmountDue: total || 0,
                 sellerId: vendedor || "",
                 note: notes,
-                cufe: typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `cufe-${Date.now()}`,
                 paymentForms: getPaymentForm(),
                 paymentMethods: getPaymentMethod(),
                 retencion: retencion || "0",
@@ -1834,7 +1834,7 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
                                             if (!res.ok) {
                                                 const txt = await res.text().catch(() => "")
                                                 console.error("Error creating client:", res.status, txt)
-                                                toast.error("Error creando cliente. Revisa la consola.")
+                                                toast.error((() => { try { return JSON.parse(txt).message } catch { return "" } })() || "No se pudo crear el cliente")
                                                 return
                                             }
 
@@ -1844,14 +1844,13 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
                                                 setCliente(created.name || "")
                                                 setTelefono(created.phone || "")
                                                 setIdentificacion(created.nit || created.id || "")
-                                                setVendedor(created.id)
                                                 setIsNewClientOpen(false)
                                                 setNewClient(emptyNewClient)
                                                 toast.success("Cliente creado exitosamente")
                                             }
                                         } catch (err) {
                                             console.error("Error creating client:", err)
-                                            toast.error("Error creando cliente. Revisa la consola.")
+                                            toast.error("No se pudo crear el cliente. Revisa tu conexión")
                                         }
                                     }} className="w-full sm:w-auto h-11 px-8 rounded-xl font-semibold bg-[hsl(209,79%,27%)] hover:bg-[hsl(209,79%,20%)] text-white shadow-md">Guardar</Button>
                                 </DialogFooter>
@@ -1886,7 +1885,7 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
                                         <input
                                             type="date"
                                             className="w-full bg-white border rounded px-3 py-2"
-                                            defaultValue={new Date().toISOString().split("T")[0]}
+                                            defaultValue={todayISO()}
                                         />
                                     </div>
                                     <div>

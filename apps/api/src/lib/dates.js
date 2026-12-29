@@ -36,3 +36,8 @@ export function endOfRange(value) {
     ? new Date(`${value}T23:59:59.999Z`)
     : new Date(value)
 }
+
+// "31/12/2026" para PDF y Excel: el mismo día calendario que ve el usuario.
+export function formatDay(value) {
+  return value ? toBusinessDay(value instanceof Date ? value.toISOString() : value).split('-').reverse().join('/') : ''
+}

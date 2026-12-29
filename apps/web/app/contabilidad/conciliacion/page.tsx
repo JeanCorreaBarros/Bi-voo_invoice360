@@ -1,5 +1,6 @@
 "use client"
 
+import { formatDay, today } from "@/lib/dates"
 import { useEffect, useState } from "react"
 import toast, { Toaster } from "react-hot-toast"
 import { Button } from "@/components/ui/button"
@@ -68,7 +69,7 @@ export default function ConciliacionPage() {
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
 
-  const [statementDate, setStatementDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [statementDate, setStatementDate] = useState(() => today())
   const [statementBalance, setStatementBalance] = useState("")
   const [note, setNote] = useState("")
 
@@ -274,7 +275,7 @@ export default function ConciliacionPage() {
                   <div className="space-y-1">
                     {matchResult.unmatchedBook.map((u, i) => (
                       <div key={i} className="flex justify-between text-xs bg-red-50/60 rounded-lg px-3 py-1.5">
-                        <span className="text-gray-600 truncate">Comprobante #{u.entryNumber} · {new Date(u.entryDate).toLocaleDateString("es-CO")} · {u.entryDescription}</span>
+                        <span className="text-gray-600 truncate">Comprobante #{u.entryNumber} · {formatDay(u.entryDate)} · {u.entryDescription}</span>
                         <span className="font-bold text-gray-800">{money(u.amount)}</span>
                       </div>
                     ))}
@@ -318,7 +319,7 @@ export default function ConciliacionPage() {
               <tbody className="divide-y divide-gray-50">
                 {reconciliations.map((r) => (
                   <tr key={r.id} className="hover:bg-gray-50">
-                    <td className="px-5 py-3 text-sm text-gray-500 whitespace-nowrap">{new Date(r.statementDate).toLocaleDateString("es-CO")}</td>
+                    <td className="px-5 py-3 text-sm text-gray-500 whitespace-nowrap">{formatDay(r.statementDate)}</td>
                     <td className="px-5 py-3 text-sm text-right text-gray-900 whitespace-nowrap">{money(r.statementBalance)}</td>
                     <td className="px-5 py-3 text-sm text-right text-gray-900 whitespace-nowrap">{money(r.bookBalance)}</td>
                     <td className="px-5 py-3 text-sm text-right text-gray-900 whitespace-nowrap">{money(r.difference)}</td>

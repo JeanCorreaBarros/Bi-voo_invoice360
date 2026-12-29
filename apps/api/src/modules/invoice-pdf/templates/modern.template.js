@@ -1,12 +1,6 @@
+import { dianFooter, formatDate, formatMoney, paymentBlock, percent } from "./shared.js"
+
 export function modernTemplate(doc, invoice, logo, qrImage) {
-
-  const formatMoney = value =>
-    Number(value || 0).toLocaleString('es-CO', {
-      minimumFractionDigits: 2
-    })
-
-  const formatDate = date =>
-    date ? new Date(date).toLocaleDateString('es-CO') : ''
 
   const pageWidth = doc.page.width
 
@@ -20,7 +14,7 @@ export function modernTemplate(doc, invoice, logo, qrImage) {
 
   doc.fillColor('white')
   doc.fontSize(18)
-  doc.text('FACTURA DE VENTA', 40, 25)
+  doc.text(invoice.dian ? 'FACTURA ELECTRÓNICA DE VENTA' : 'FACTURA DE VENTA', 40, 25)
   doc.fillColor('black')
 
   /* =====================================================
@@ -103,14 +97,6 @@ export function modernTemplate(doc, invoice, logo, qrImage) {
     companyY += 12
   }
 
-  if (invoice.orderResolution) {
-    doc.font('Helvetica-Bold')
-    doc.fontSize(9)
-    doc.text(`Resolución: ${invoice.orderResolution}`, companyBoxX, companyY, {
-      width: companyBoxWidth,
-      align: "center"
-    })
-  }
 
   /* =====================================================
      INFO FACTURA
@@ -127,7 +113,7 @@ export function modernTemplate(doc, invoice, logo, qrImage) {
       ? formatDate(invoice.dueDate)
       : invoice.vencimiento || ''
 
-  doc.text(`Vencimiento: ${vencimientoMostrar}`, 480, 135)
+  doc.text(`Vence: ${vencimientoMostrar}`, 480, 135)
 
   /* =====================================================
      CLIENTE
@@ -140,10 +126,10 @@ export function modernTemplate(doc, invoice, logo, qrImage) {
 
   doc.fontSize(10)
 
-  doc.text(`Nombre: ${invoice.orderReceiverName}`, 50, 200)
-  doc.text(`NIT: ${invoice.orderReceiverNit}`, 50, 215)
-  doc.text(`Dirección: ${invoice.orderReceiverAddress}`, 50, 230)
-  doc.text(`Teléfono: ${invoice.orderReceiverPhone}`, 50, 245)
+  doc.text(`Nombre: ${invoice.orderReceiverName || ''}`, 50, 200)
+  doc.text(`NIT: ${invoice.orderReceiverNit || ''}`, 50, 215)
+  doc.text(`Dirección: ${invoice.orderReceiverAddress || ''}`, 50, 230)
+  doc.text(`Teléfono: ${invoice.orderReceiverPhone || ''}`, 50, 245)
 
   /* =====================================================
      TABLA
@@ -154,7 +140,7 @@ export function modernTemplate(doc, invoice, logo, qrImage) {
   const drawTableHeader = () => {
 
     doc.save()
-    doc.rect(40, y, 510, 25).fill('#f3f4f6')
+    doc.rect(40, y, 535, 25).fill('#f3f4f6')
     doc.restore()
 
     doc.fontSize(10)
@@ -213,17 +199,17 @@ export function modernTemplate(doc, invoice, logo, qrImage) {
     doc.text(formatMoney(ivaItem), 450, y, { width: 60, align: 'right' })
     doc.text(formatMoney(totalLinea), 510, y, { width: 60, align: 'right' })
 
-    y += 22
+    y += Math.max(22, doc.heightOfString(description, { width: 200 }) + 8)
 
   })
 
-  doc.moveTo(40, y).lineTo(550, y).stroke('#e5e7eb')
+  doc.moveTo(40, y).lineTo(575, y).stroke('#e5e7eb')
 
   /* =====================================================
      TOTALES
   ===================================================== */
 
-  if (y > 520) {
+  if (y > 420) {
 
     doc.addPage()
     y = 80
@@ -233,14 +219,14 @@ export function modernTemplate(doc, invoice, logo, qrImage) {
   y += 20
 
   const subtotal = subtotalCalculado
-  const descuentos = totalDescuentosCalculado
+  const descuentos = totalDescuentosCalculado + Number(invoice.orderTotalDesc || 0)
   const iva = totalIvaCalculado
   const totalConIva = subtotal - descuentos + iva
 
-  const retefuente = subtotal * (Number(invoice.retencion || 0) / 100)
-  const reteica = subtotal * (Number(invoice.reteica || 0) / 100)
-  const reteiva = iva * (Number(invoice.reteiva || 0) / 100)
-  const autoret = subtotal * (Number(invoice.autoretencion || 0) / 100)
+  const retefuente = subtotal * (percent(invoice.retencion) / 100)
+  const reteica = subtotal * (percent(invoice.reteica) / 100)
+  const reteiva = iva * (percent(invoice.reteiva) / 100)
+  const autoret = subtotal * (percent(invoice.autoretencion) / 100)
 
   const totalRetenciones =
     retefuente + reteica + reteiva + autoret
@@ -248,8 +234,9 @@ export function modernTemplate(doc, invoice, logo, qrImage) {
   const totalPagar =
     totalConIva - totalRetenciones
 
-  doc.roundedRect(330, y, 250, 220, 6).stroke('#d1d5db')
   
+
+  paymentBlock(doc, invoice, 40, y + 5, 275)
 
   let ty = y + 15
 
@@ -257,7 +244,7 @@ export function modernTemplate(doc, invoice, logo, qrImage) {
 
   const row = (label, value) => {
     doc.text(label, 340, ty)
-    doc.text(value, 455, ty, { width: 90, align: 'right' })
+    doc.text(value, 455, ty, { width: 110, align: 'right' })
     ty += 15
   }
 
@@ -270,14 +257,11 @@ export function modernTemplate(doc, invoice, logo, qrImage) {
 
   row('Total con IVA:', `$${formatMoney(totalConIva)}`)
 
-  ty += 10
-  doc.moveTo(340, ty).lineTo(565, ty).stroke('#e5e7eb')
-  ty += 10
 
-  row(`Retefuente (${invoice.retencion || 0}%):`, `-$${formatMoney(retefuente)}`)
-  row(`ReteICA (${invoice.reteica || 0}%):`, `-$${formatMoney(reteica)}`)
-  row(`ReteIVA (${invoice.reteiva || 0}%):`, `-$${formatMoney(reteiva)}`)
-  row(`Autoretención (${invoice.autoretencion || 0}%):`, `-$${formatMoney(autoret)}`)
+  if (retefuente > 0) row(`Retefuente (${percent(invoice.retencion)}%):`, `-$${formatMoney(retefuente)}`)
+  if (reteica > 0) row(`ReteICA (${percent(invoice.reteica)}%):`, `-$${formatMoney(reteica)}`)
+  if (reteiva > 0) row(`ReteIVA (${percent(invoice.reteiva)}%):`, `-$${formatMoney(reteiva)}`)
+  if (autoret > 0) row(`Autoretención (${percent(invoice.autoretencion)}%):`, `-$${formatMoney(autoret)}`)
 
   ty += 10
 
@@ -293,30 +277,13 @@ export function modernTemplate(doc, invoice, logo, qrImage) {
     `$${formatMoney(totalPagar)}`,
     450,
     ty,
-    { width: 90, align: 'right' }
+    { width: 115, align: 'right' }
   )
+  doc.roundedRect(330, y, 245, ty + 28 - y, 6).stroke('#d1d5db')
 
   /* =====================================================
      QR + FOOTER
   ===================================================== */
 
-  if (qrImage) {
-    doc.image(qrImage, 40, 650, { width: 90 })
-  }
-
-  doc.fontSize(8)
-
-  doc.text(
-    'Representación gráfica de la factura electrónica.',
-    40,
-    740
-  )
-
-  doc.text(
-    'Firmado digitalmente por el sistema ERP',
-    350,
-    740,
-    { align: 'right' }
-  )
-
+  dianFooter(doc, invoice, qrImage, pageWidth)
 }

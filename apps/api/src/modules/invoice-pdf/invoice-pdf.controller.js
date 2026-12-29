@@ -1,48 +1,32 @@
-import { generateInvoicePDF } from './invoice-pdf.service.js'
-
-import { generateInvoicePDFBuffer } from './invoice-pdf.service.js'
-import { sendInvoiceEmail } from './email.service.js'
+import { loadInvoiceForDocument, renderInvoicePDF } from './invoice-pdf.service.js'
+import { parseEmail, sendInvoiceEmail } from './email.service.js'
 
 export async function downloadInvoicePDF(req, res) {
   try {
-    const { id } = req.params
-    const { style } = req.query
-
-    const pdfStream = await generateInvoicePDF(req.db, id, style)
+    const invoice = await loadInvoiceForDocument(req.db, req.params.id)
+    const pdf = await renderInvoicePDF(invoice, req.query.style)
 
     res.setHeader('Content-Type', 'application/pdf')
-    res.setHeader(
-      'Content-Disposition',
-      `attachment; filename=invoice-${id}.pdf`
-    )
-
-    pdfStream.pipe(res)
+    res.setHeader('Content-Disposition', `attachment; filename=factura-${invoice.id}.pdf`)
+    res.send(pdf)
   } catch (error) {
-    res.status(400).json({
-      ok: false,
-      message: error.message
-    })
+    res.status(400).json({ ok: false, message: error.message })
   }
 }
 
-
 export async function sendInvoiceByEmail(req, res) {
   try {
-    const { id } = req.params
-    const { email, style } = req.body
+    const email = parseEmail(req.body?.email)
 
-    const pdfBuffer = await generateInvoicePDFBuffer(req.db, id, style)
+    const invoice = await loadInvoiceForDocument(req.db, req.params.id)
+    if (invoice.status === 'CANCELLED') throw new Error('La factura está anulada')
+    if (invoice.status === 'DRAFT') throw new Error('La factura es un borrador: cámbiale el estado antes de enviarla')
+    const pdf = await renderInvoicePDF(invoice, req.body.style)
+    await sendInvoiceEmail({ to: email, invoice, pdf })
 
-    await sendInvoiceEmail(email, pdfBuffer, id)
-
-    res.json({
-      ok: true,
-      message: 'Factura enviada correctamente'
-    })
+    await req.db.invoice.update({ where: { id: invoice.id }, data: { emailedAt: new Date(), emailedTo: email } })
+    res.json({ ok: true, message: `Factura enviada a ${email}` })
   } catch (error) {
-    res.status(400).json({
-      ok: false,
-      message: error.message
-    })
+    res.status(400).json({ ok: false, message: error.message })
   }
 }

@@ -1,11 +1,12 @@
 import * as customerService from "./customer.service.js";
+import { partyData, partyError } from "../../lib/parties.js";
 
 export const create = async (req, res) => {
   try {
-    const customer = await customerService.create(req.db, req.body);
+    const customer = await customerService.create(req.db, partyData(req.body));
     res.status(201).json(customer);
   } catch (error) {
-    res.status(500).json({ message: "Error creating customer", error });
+    res.status(400).json({ message: partyError(error, "cliente") });
   }
 };
 
@@ -36,21 +37,11 @@ export const update = async (req, res) => {
   try {
     const { id } = req.params;
 
-    const customer = await customerService.update(req.db, id, {
-      name: req.body.name,
-      nit: req.body.nit,
-      email: req.body.email,
-      phone: req.body.phone,
-      address: req.body.address,
-      active: req.body.active
-    });
+    const customer = await customerService.update(req.db, id, partyData(req.body));
 
     res.json(customer);
   } catch (error) {
-    console.error(error);
-    res.status(400).json({
-      message: error.message
-    });
+    res.status(400).json({ message: partyError(error, "cliente") });
   }
 };
 

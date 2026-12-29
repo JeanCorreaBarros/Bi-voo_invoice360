@@ -1,5 +1,6 @@
 "use client"
 
+import { formatDay, today } from "@/lib/dates"
 import { useCan } from "@/lib/access"
 import { useState } from "react"
 import { motion } from "framer-motion"
@@ -130,14 +131,11 @@ export default function ReportesPage() {
   const [downloadingKey, setDownloadingKey] = useState<string | null>(null)
 
   const [fechaDesde, setFechaDesde] = useState<string>(() => {
-    const hoy = new Date()
-    const primerDiaMes = new Date(hoy.getFullYear(), hoy.getMonth(), 1)
-    return primerDiaMes.toISOString().split("T")[0]
+    return `${today().slice(0, 8)}01`
   })
 
   const [fechaHasta, setFechaHasta] = useState<string>(() => {
-    const hoy = new Date()
-    return hoy.toISOString().split("T")[0]
+    return today()
   })
 
   const handleDescargar = async (reporte: ReporteConfig, descarga: Descarga) => {
@@ -253,8 +251,8 @@ export default function ReportesPage() {
                 <div className="hidden md:flex items-center gap-2 opacity-60 group-hover:opacity-100 transition-opacity">
                   <div className="flex items-center gap-1.5 px-2 py-0.5 bg-slate-100 rounded text-[10px] font-bold text-slate-600">
                     <Calendar className="w-2.5 h-2.5" />
-                    {new Date(fechaDesde).toLocaleDateString("es-ES", { day: "2-digit", month: "short" })} -{" "}
-                    {new Date(fechaHasta).toLocaleDateString("es-ES", { day: "2-digit", month: "short" })}
+                    {formatDay(fechaDesde, { day: "2-digit", month: "short" })} -{" "}
+                    {formatDay(fechaHasta, { day: "2-digit", month: "short" })}
                   </div>
                 </div>
               )}
@@ -356,8 +354,8 @@ export default function ReportesPage() {
                           <Calendar className="w-3 h-3 text-slate-400" />
                           <span className="text-[10px] font-bold text-slate-600 uppercase tracking-tighter">
                             {reporte.usarFechaCorte
-                              ? `Al ${new Date(fechaHasta).toLocaleDateString("es-ES", { day: "2-digit", month: "short", year: "numeric" })}`
-                              : `${new Date(fechaDesde).toLocaleDateString("es-ES", { day: "2-digit", month: "short" })} a ${new Date(fechaHasta).toLocaleDateString("es-ES", { day: "2-digit", month: "short" })}`}
+                              ? `Al ${formatDay(fechaHasta, { day: "2-digit", month: "short", year: "numeric" })}`
+                              : `${formatDay(fechaDesde, { day: "2-digit", month: "short" })} a ${formatDay(fechaHasta, { day: "2-digit", month: "short" })}`}
                           </span>
                         </div>
                       </div>

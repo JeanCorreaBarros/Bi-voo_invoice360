@@ -1,5 +1,6 @@
 "use client"
 
+import { formatDay } from "@/lib/dates"
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { Scale, BookText, ListTree, ArrowRight, TrendingUp, TrendingDown, Wallet, Landmark, Sparkles, Send } from "lucide-react"
@@ -111,7 +112,7 @@ export default function ContabilidadPage() {
     `Comprobantes registrados: ${entriesCount}`,
     income ? `Ingresos: ${money(income.totalIncome)}, Costo de ventas: ${money(income.totalCost)}, Gastos: ${money(income.totalExpense)}, Utilidad neta: ${money(income.netIncome)}` : "",
     balance ? `Activo total: ${money(balance.totalAssets)}, Pasivo total: ${money(balance.totalLiabilities)}, Patrimonio: ${money(balance.totalEquity)}` : "",
-    `Comprobantes recientes: ${recentEntries.map((e: any) => `#${e.number} ${e.description || ""} (${new Date(e.date).toLocaleDateString("es-CO")})`).join("; ")}`,
+    `Comprobantes recientes: ${recentEntries.map((e: any) => `#${e.number} ${e.description || ""} (${formatDay(e.date)})`).join("; ")}`,
   ].filter(Boolean).join("\n")
 
   const askQuestion = async () => {

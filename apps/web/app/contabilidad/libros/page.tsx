@@ -1,5 +1,6 @@
 "use client"
 
+import { formatDay } from "@/lib/dates"
 import { useEffect, useState } from "react"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
@@ -108,7 +109,7 @@ export default function LibrosPage() {
                     <div className="flex items-center gap-3 min-w-0">
                       <ChevronDown className={`h-4 w-4 text-gray-400 shrink-0 transition-transform ${expanded ? "rotate-180" : ""}`} />
                       <span className="text-sm font-mono font-bold text-gray-700 whitespace-nowrap">{entry.type}-{entry.number}</span>
-                      <span className="text-xs text-gray-500 whitespace-nowrap">{new Date(entry.date).toLocaleDateString("es-CO")}</span>
+                      <span className="text-xs text-gray-500 whitespace-nowrap">{formatDay(entry.date)}</span>
                       <span className="text-xs text-gray-500 truncate hidden sm:inline">{entry.description || ""}</span>
                     </div>
                   </button>

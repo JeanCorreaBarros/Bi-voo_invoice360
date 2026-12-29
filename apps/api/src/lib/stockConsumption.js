@@ -213,6 +213,22 @@ export async function reverseInvoiceStock(tx, { invoice, userId }) {
   }
 }
 
+// Devuelve lo que salió con un documento que se anula completo (una remisión),
+// a la misma bodega y al mismo lote de donde salió.
+export async function returnDocumentStock(tx, { reference, referenceId, userId }) {
+  const movements = await tx.inventoryMovement.findMany({ where: { reference, referenceId, type: 'SALE' } })
+  for (const m of movements) {
+    await tx.product.update({ where: { id: m.productId }, data: { stock: { increment: m.quantity } } })
+    if (m.batchId) await tx.productBatch.update({ where: { id: m.batchId }, data: { quantity: { increment: m.quantity } } })
+    await tx.inventoryMovement.create({
+      data: {
+        productId: m.productId, quantity: m.quantity, warehouseId: m.warehouseId, batchId: m.batchId,
+        type: 'RETURN', reference: `${reference}_REVERT`, referenceId, userId: userId || undefined
+      }
+    })
+  }
+}
+
 // Existencias con las que nace un producto o variante: dejan su movimiento
 // en la bodega, si no el kardex arranca en cero y no cuadra con el stock.
 export async function recordInitialStock(tx, product, userId) {

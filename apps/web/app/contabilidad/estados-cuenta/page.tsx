@@ -1,5 +1,6 @@
 "use client"
 
+import { formatDay } from "@/lib/dates"
 import { invoiceStatusLabel, purchaseStatusLabel } from "@/lib/status"
 import { useEffect, useState } from "react"
 import { useAiEvent } from "@/hooks/use-ai-event"
@@ -161,7 +162,7 @@ export default function EstadosCuentaPage() {
                   ? customerRows.map((r) => (
                       <tr key={r.invoiceId} className="hover:bg-gray-50">
                         <td className="px-5 py-3 text-sm font-mono text-gray-700 whitespace-nowrap">{r.orderPrefix}-{r.orderId}</td>
-                        <td className="px-5 py-3 text-sm text-gray-500 whitespace-nowrap">{new Date(r.date).toLocaleDateString("es-CO")}</td>
+                        <td className="px-5 py-3 text-sm text-gray-500 whitespace-nowrap">{formatDay(r.date)}</td>
                         <td className="px-5 py-3 text-sm text-right whitespace-nowrap">{money(r.total)}</td>
                         <td className="px-5 py-3 text-sm text-right whitespace-nowrap">{money(r.paid)}</td>
                         <td className="px-5 py-3 text-sm text-right font-semibold whitespace-nowrap">{money(r.balance)}</td>
@@ -171,7 +172,7 @@ export default function EstadosCuentaPage() {
                   : supplierRows.map((r) => (
                       <tr key={r.purchaseId} className="hover:bg-gray-50">
                         <td className="px-5 py-3 text-sm font-mono text-gray-700 whitespace-nowrap">{r.invoiceNumber || `#${r.purchaseId}`}</td>
-                        <td className="px-5 py-3 text-sm text-gray-500 whitespace-nowrap">{new Date(r.date).toLocaleDateString("es-CO")}</td>
+                        <td className="px-5 py-3 text-sm text-gray-500 whitespace-nowrap">{formatDay(r.date)}</td>
                         <td className="px-5 py-3 text-sm text-right whitespace-nowrap">{money(r.total)}</td>
                         <td className="px-5 py-3 text-sm text-right whitespace-nowrap">{money(r.paid)}</td>
                         <td className="px-5 py-3 text-sm text-right font-semibold whitespace-nowrap">{money(r.balance)}</td>

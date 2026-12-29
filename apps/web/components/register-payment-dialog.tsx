@@ -4,6 +4,7 @@ import { useEffect, useState } from "react"
 import toast from "react-hot-toast"
 import { apiJson } from "@/lib/api-client"
 import { type Invoice } from "@/lib/invoice-data"
+import { type PaymentAccount } from "@/components/payment-accounts-settings"
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription,
 } from "@/components/ui/dialog"
@@ -32,6 +33,8 @@ export function RegisterPaymentDialog({ invoice, onClose, onPaid }: {
   const [amount, setAmount] = useState("")
   const [method, setMethod] = useState("CASH")
   const [reference, setReference] = useState("")
+  const [accounts, setAccounts] = useState<PaymentAccount[]>([])
+  const [accountId, setAccountId] = useState("")
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
@@ -39,6 +42,8 @@ export function RegisterPaymentDialog({ invoice, onClose, onPaid }: {
     setAmount(String(invoice.balanceDue))
     setMethod("CASH")
     setReference("")
+    setAccountId("")
+    apiJson("payment-accounts").then((r) => setAccounts(r.data.filter((a: PaymentAccount) => a.active))).catch(() => setAccounts([]))
   }, [invoice?.id])
 
   const value = Number(amount)
@@ -50,7 +55,7 @@ export function RegisterPaymentDialog({ invoice, onClose, onPaid }: {
     try {
       await apiJson("payments", {
         method: "POST",
-        body: JSON.stringify({ invoiceId: Number(invoice.id), amount: value, method, reference: reference.trim() || undefined }),
+        body: JSON.stringify({ invoiceId: Number(invoice.id), amount: value, method, reference: reference.trim() || undefined, bankAccountId: method !== "CASH" && accountId ? accountId : undefined }),
       })
       toast.success(`Pago de ${pesos(value)} registrado`)
       onClose()
@@ -86,6 +91,18 @@ export function RegisterPaymentDialog({ invoice, onClose, onPaid }: {
               </SelectContent>
             </Select>
           </div>
+          {method !== "CASH" && accounts.length > 0 && (
+            <div className="grid gap-2">
+              <Label htmlFor="payment-account">¿A qué cuenta entró? (opcional)</Label>
+              <Select value={accountId || "none"} onValueChange={(v) => setAccountId(v === "none" ? "" : v)} disabled={saving}>
+                <SelectTrigger id="payment-account" className="w-full"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Sin especificar</SelectItem>
+                  {accounts.map((a) => <SelectItem key={a.id} value={a.id}>{a.bankName} · {a.accountNumber}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
           {method !== "CASH" && (
             <div className="grid gap-2">
               <Label htmlFor="payment-reference">Número de comprobante (opcional)</Label>

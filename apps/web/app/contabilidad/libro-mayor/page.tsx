@@ -1,5 +1,6 @@
 "use client"
 
+import { formatDay } from "@/lib/dates"
 import { useEffect, useState } from "react"
 import { useAiEvent } from "@/hooks/use-ai-event"
 import { AiSuggestButton } from "@/components/ai-suggest-button"
@@ -153,7 +154,7 @@ export default function LibroMayorPage() {
                 {movements.map((m, i) => (
                   <tr key={i} className="hover:bg-gray-50 transition-colors">
                     <td className="px-5 py-3 text-sm text-gray-500 whitespace-nowrap">
-                      {new Date(m.date).toLocaleDateString("es-CO")}
+                      {formatDay(m.date)}
                     </td>
                     <td className="px-5 py-3 text-sm font-mono text-gray-700 whitespace-nowrap">
                       {m.type}-{m.number}

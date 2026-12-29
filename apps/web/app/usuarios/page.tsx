@@ -25,6 +25,9 @@ const PERMISSION_LABELS: Record<string, { label: string; group: string }> = {
   "invoice.create": { label: "Crear facturas", group: "Facturación" },
   "invoice.update": { label: "Editar facturas y cambiar su estado", group: "Facturación" },
   "invoice.cancel": { label: "Anular facturas", group: "Facturación" },
+  "salesDocument.read": { label: "Ver cotizaciones, prefacturas y remisiones", group: "Cotizaciones y remisiones" },
+  "salesDocument.manage": { label: "Crear y editar cotizaciones y prefacturas", group: "Cotizaciones y remisiones" },
+  "deliveryNote.manage": { label: "Crear y anular remisiones (mueven inventario)", group: "Cotizaciones y remisiones" },
   "document.read": { label: "Ver notas y documentos soporte", group: "Facturación" },
   "document.manage": { label: "Crear notas y documentos soporte", group: "Facturación" },
   "customer.read": { label: "Ver clientes", group: "Clientes y cartera" },
@@ -70,6 +73,7 @@ const ALL_PERMISSION_CODES = Object.keys(PERMISSION_LABELS)
 
 const GROUP_COLORS: Record<string, string> = {
   "Facturación": "bg-sky-50 text-sky-700 border-sky-200",
+  "Cotizaciones y remisiones": "bg-cyan-50 text-cyan-700 border-cyan-200",
   "Clientes y cartera": "bg-teal-50 text-teal-700 border-teal-200",
   "POS": "bg-rose-50 text-rose-700 border-rose-200",
   "Compras": "bg-amber-50 text-amber-700 border-amber-200",

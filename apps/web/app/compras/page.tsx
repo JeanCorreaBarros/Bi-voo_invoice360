@@ -1,5 +1,6 @@
 "use client"
 
+import { formatDay } from "@/lib/dates"
 import { useCan } from "@/lib/access"
 import { apiJson } from "@/lib/api-client"
 import { DEFAULT_TAX, sumLines, taxRatesWith } from "@/lib/tax"
@@ -143,7 +144,7 @@ function PurchaseCard({ purchase, onEdit, onCancel }: { purchase: Purchase; onEd
           <div>
             <p className="text-xs text-gray-500">Fecha</p>
             <p className="text-sm text-gray-900">
-              {new Date(purchase.createdAt || purchase.date).toLocaleDateString()}
+              {formatDay(purchase.date || purchase.createdAt)}
             </p>
           </div>
         </div>
@@ -955,7 +956,7 @@ export default function ComprasPage() {
       .join("; ")
     const recent = purchases
       .slice(0, 15)
-      .map((p) => `${p.supplierName} - ${new Date(p.date || p.createdAt).toLocaleDateString("es-CO")} - $${Number(p.total).toLocaleString("es-CO")}`)
+      .map((p) => `${p.supplierName} - ${formatDay(p.date || p.createdAt)} - $${Number(p.total).toLocaleString("es-CO")}`)
       .join("; ")
     return `Proveedores (${bySupplier.size}): ${suppliersSummary}\nCompras recientes: ${recent}`
   }
@@ -1068,7 +1069,7 @@ export default function ComprasPage() {
                           </td>
                           <td className="px-6 py-4 font-medium text-gray-900">${Number(purchase.total).toFixed(2)}</td>
                           <td className="px-6 py-4 text-sm text-gray-500">
-                            {new Date(purchase.createdAt || purchase.date).toLocaleDateString()}
+                            {formatDay(purchase.date || purchase.createdAt)}
                           </td>
                           <td className="px-6 py-4">
                             {purchase.status === "CANCELLED" && <CancelledBadge />}

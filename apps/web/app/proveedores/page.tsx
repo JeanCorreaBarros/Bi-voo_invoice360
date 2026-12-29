@@ -8,8 +8,9 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
 import toast from "react-hot-toast"
 import { MobileBottomNav } from "@/components/mobile-bottom-nav"
+import { PartyFields, emptyParty, partyFrom, type PartyExtra } from "@/components/party-fields"
 
-interface Supplier {
+interface Supplier extends Partial<PartyExtra> {
   id: string
   name: string
   nit: string
@@ -21,7 +22,7 @@ interface Supplier {
   updatedAt: string
 }
 
-interface CreateModalState {
+interface CreateModalState extends PartyExtra {
   name: string
   nit: string
   email: string
@@ -40,6 +41,7 @@ function CreateSupplierModal({ isOpen, onClose, onSupplierCreated }: { isOpen: b
     email: "",
     phone: "",
     address: "",
+    ...emptyParty,
   })
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -61,11 +63,11 @@ function CreateSupplierModal({ isOpen, onClose, onSupplierCreated }: { isOpen: b
         body: JSON.stringify(form),
       })
 
-      if (!res.ok) throw new Error("Error al crear proveedor")
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.message || "Error al crear proveedor")
       toast.success("Proveedor creado exitosamente")
       onSupplierCreated()
       onClose()
-      setForm({ name: "", nit: "", email: "", phone: "", address: "" })
+      setForm({ name: "", nit: "", email: "", phone: "", address: "", ...emptyParty })
     } catch (err: any) {
       toast.error(err.message || "Error al crear proveedor")
     } finally {
@@ -165,6 +167,9 @@ function CreateSupplierModal({ isOpen, onClose, onSupplierCreated }: { isOpen: b
                   />
                 </div>
               </div>
+              <div className="md:col-span-2">
+                <PartyFields nit={form.nit} value={form} onChange={(v) => setForm({ ...form, ...v })} />
+              </div>
             </div>
           </div>
 
@@ -190,16 +195,18 @@ function EditSupplierModal({ isOpen, supplier, onClose, onSupplierUpdated }: { i
     email: "",
     phone: "",
     address: "",
+    ...emptyParty,
   })
 
   useEffect(() => {
     if (supplier) {
       setForm({
-        name: supplier.name,
-        nit: supplier.nit,
-        email: supplier.email,
-        phone: supplier.phone,
-        address: supplier.address,
+        name: supplier.name ?? "",
+        nit: supplier.nit ?? "",
+        email: supplier.email ?? "",
+        phone: supplier.phone ?? "",
+        address: supplier.address ?? "",
+        ...partyFrom(supplier),
       })
     }
   }, [supplier])
@@ -224,7 +231,7 @@ function EditSupplierModal({ isOpen, supplier, onClose, onSupplierUpdated }: { i
         body: JSON.stringify(form),
       })
 
-      if (!res.ok) throw new Error("Error al actualizar proveedor")
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.message || "Error al actualizar proveedor")
       toast.success("Proveedor actualizado exitosamente")
       onSupplierUpdated()
       onClose()
@@ -326,6 +333,9 @@ function EditSupplierModal({ isOpen, supplier, onClose, onSupplierUpdated }: { i
                     required
                   />
                 </div>
+              </div>
+              <div className="md:col-span-2">
+                <PartyFields nit={form.nit} value={form} onChange={(v) => setForm({ ...form, ...v })} />
               </div>
             </div>
           </div>
@@ -437,11 +447,11 @@ export default function ProveedoresPage() {
   const filteredSuppliers = suppliers.filter((supplier) => {
     const search = normalize(searchTerm)
     return (
-      normalize(supplier.name).includes(search) ||
-      normalize(supplier.nit).includes(search) ||
-      normalize(supplier.email).includes(search) ||
-      normalize(supplier.phone).includes(search) ||
-      normalize(supplier.address).includes(search)
+      normalize(supplier.name ?? "").includes(search) ||
+      normalize(supplier.nit ?? "").includes(search) ||
+      normalize(supplier.email ?? "").includes(search) ||
+      normalize(supplier.phone ?? "").includes(search) ||
+      normalize(supplier.address ?? "").includes(search)
     )
   })
 

@@ -2,24 +2,10 @@ import * as resolutionService from "./resolution.service.js";
 
 export const create = async (req, res) => {
   try {
-    const { prefix, fromNumber, toNumber } = req.body;
-
-    if (!prefix || !fromNumber || !toNumber) {
-      return res.status(400).json({
-        message: "prefix, fromNumber and toNumber are required",
-      });
-    }
-
-    const resolution = await resolutionService.create(req.db, {
-      prefix,
-      fromNumber: Number(fromNumber),
-      toNumber: Number(toNumber),
-      currentNumber: 0,
-    });
+    const resolution = await resolutionService.create(req.db, req.body);
 
     res.status(201).json(resolution);
   } catch (error) {
-    console.error(error);
     res.status(400).json({
       message: error.message,
     });
@@ -32,7 +18,7 @@ export const findAll = async (req, res) => {
     res.json(resolutions);
   } catch (error) {
     console.error(error);
-    res.status(500).json({ message: "Error fetching resolutions" });
+    res.status(500).json({ message: "No se pudieron cargar las numeraciones" });
   }
 };
 
@@ -43,13 +29,13 @@ export const findById = async (req, res) => {
     const resolution = await resolutionService.findById(req.db, id);
 
     if (!resolution) {
-      return res.status(404).json({ message: "Resolution not found" });
+      return res.status(404).json({ message: "Esa numeración no existe" });
     }
 
     res.json(resolution);
   } catch (error) {
     console.error(error);
-    res.status(500).json({ message: "Error fetching resolution" });
+    res.status(500).json({ message: "No se pudo cargar la numeración" });
   }
 };
 
@@ -61,7 +47,6 @@ export const update = async (req, res) => {
 
     res.json(updated);
   } catch (error) {
-    console.error(error);
     res.status(400).json({
       message: error.message,
     });
@@ -74,9 +59,8 @@ export const remove = async (req, res) => {
 
     await resolutionService.remove(req.db, id);
 
-    res.json({ message: "Resolution inactivated successfully" });
+    res.json({ message: "Numeración desactivada" });
   } catch (error) {
-    console.error(error);
     res.status(400).json({
       message: error.message,
     });

@@ -1,11 +1,12 @@
 import * as supplierService from "./supplier.service.js";
+import { partyData, partyError } from "../../lib/parties.js";
 
 export const create = async (req, res) => {
   try {
-    const supplier = await supplierService.create(req.db, req.body);
+    const supplier = await supplierService.create(req.db, partyData(req.body));
     res.status(201).json(supplier);
   } catch (error) {
-    res.status(500).json({ message: "Error creating supplier", error });
+    res.status(400).json({ message: partyError(error, "proveedor") });
   }
 };
 
@@ -37,11 +38,11 @@ export const update = async (req, res) => {
     const supplier = await supplierService.update(
       req.db,
       req.params.id,
-      req.body
+      partyData(req.body)
     );
     res.json(supplier);
   } catch (error) {
-    res.status(500).json({ message: "Error updating supplier", error });
+    res.status(400).json({ message: partyError(error, "proveedor") });
   }
 };
 

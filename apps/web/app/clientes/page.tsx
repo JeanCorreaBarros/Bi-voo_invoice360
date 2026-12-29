@@ -29,8 +29,11 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { DashboardHeader } from "@/components/dashboard-header";
+import { PartyFields, emptyParty, partyFrom, partySummary, type PartyExtra } from "@/components/party-fields";
+import { formatDay } from "@/lib/dates";
 
-type Client = {
+type Client = Partial<PartyExtra> & {
+  dv?: string | null;
   id: string;
   name: string;
   nit: string;
@@ -160,7 +163,7 @@ export default function ClientesPage() {
   const [isLoadingEditData, setIsLoadingEditData] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
 
-  const emptyClient = { name: "", nit: "", email: "", phone: "", address: "" };
+  const emptyClient = { name: "", nit: "", email: "", phone: "", address: "", ...emptyParty };
   const [newClient, setNewClient] = useState(emptyClient);
   const [editClient, setEditClient] = useState(emptyClient);
 
@@ -185,7 +188,7 @@ export default function ClientesPage() {
       if (!res.ok) return;
       const data = await res.json();
       const arr: any[] = Array.isArray(data) ? data : data?.data ?? [];
-      setClients(arr.map(c => ({ id: c.id, name: c.name ?? "", nit: c.nit ?? "", email: c.email ?? "", phone: c.phone ?? "", address: c.address ?? "", active: c.active ?? true, createdAt: c.createdAt, updatedAt: c.updatedAt })));
+      setClients(arr.map(c => ({ id: c.id, name: c.name ?? "", nit: c.nit ?? "", email: c.email ?? "", phone: c.phone ?? "", address: c.address ?? "", dv: c.dv, ...partyFrom(c), active: c.active ?? true, createdAt: c.createdAt, updatedAt: c.updatedAt })));
     } catch (err) { console.error(err) }
     finally { setLoading(false) }
   };
@@ -200,7 +203,7 @@ export default function ClientesPage() {
         headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify(newClient),
       });
-      if (!res.ok) { toast.error("Error al crear cliente"); return; }
+      if (!res.ok) { toast.error((await res.json().catch(() => null))?.message || "Error al crear cliente"); return; }
       await fetchClients();
       setIsNewClientOpen(false);
       setNewClient(emptyClient);
@@ -219,7 +222,7 @@ export default function ClientesPage() {
       });
       if (!res.ok) { toast.error("Error al cargar datos"); return; }
       const data = await res.json();
-      setEditClient({ name: data.name ?? "", nit: data.nit ?? "", email: data.email ?? "", phone: data.phone ?? "", address: data.address ?? "" });
+      setEditClient({ name: data.name ?? "", nit: data.nit ?? "", email: data.email ?? "", phone: data.phone ?? "", address: data.address ?? "", ...partyFrom(data) });
     } catch { toast.error("Error al cargar datos") }
     finally { setIsLoadingEditData(false); setIsEditClientOpen(true) }
   };
@@ -233,7 +236,7 @@ export default function ClientesPage() {
         headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify(editClient),
       });
-      if (!res.ok) { toast.error("Error al actualizar"); return; }
+      if (!res.ok) { toast.error((await res.json().catch(() => null))?.message || "Error al actualizar"); return; }
       await fetchClients();
       setIsEditClientOpen(false);
       toast.success("Cliente actualizado");
@@ -270,7 +273,7 @@ export default function ClientesPage() {
     } catch { toast.error("Error al cambiar estado") }
   };
 
-  const formatDate = (iso?: string) => iso ? new Date(iso).toLocaleDateString("es-CO", { day: "2-digit", month: "short", year: "numeric" }) : "—";
+  const formatDate = (iso?: string) => formatDay(iso, { day: "2-digit", month: "short", year: "numeric" });
 
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col">
@@ -400,7 +403,7 @@ export default function ClientesPage() {
           <div className="px-6 py-5 bg-[hsl(209,79%,27%,0.02)] border-b border-gray-100 flex items-center justify-between">
             <div>
               <DialogTitle className="text-xl font-black text-[hsl(209,79%,27%)]">Nuevo Cliente</DialogTitle>
-              <p className="text-[11px] text-gray-400 font-bold uppercase tracking-widest mt-0.5">Registro de suscripción</p>
+              <p className="text-[11px] text-gray-400 font-bold uppercase tracking-widest mt-0.5">Datos del cliente</p>
             </div>
           </div>
 
@@ -416,6 +419,9 @@ export default function ClientesPage() {
               </div>
               <div className="md:col-span-2">
                 <Field label="Dirección de correspondencia" id="address" icon={MapPin} value={newClient.address ?? ""} onChange={v => setNewClient({ ...newClient, address: v })} />
+              </div>
+              <div className="md:col-span-2">
+                <PartyFields nit={newClient.nit} value={newClient} onChange={v => setNewClient({ ...newClient, ...v })} />
               </div>
             </div>
           </div>
@@ -467,6 +473,9 @@ export default function ClientesPage() {
                   </div>
                   <div className="md:col-span-2">
                     <Field label="Dirección de correspondencia" id="edit_address" icon={MapPin} value={editClient.address ?? ""} onChange={v => setEditClient({ ...editClient, address: v })} />
+                  </div>
+                  <div className="md:col-span-2">
+                    <PartyFields nit={editClient.nit} value={editClient} onChange={v => setEditClient({ ...editClient, ...v })} />
                   </div>
                 </div>
               </div>
@@ -570,9 +579,13 @@ export default function ClientesPage() {
                   <div className="md:col-span-2">
                     <Field label="Dirección Registrada" value={selectedCliente.address || "No especificada"} icon={MapPin} readOnly />
                   </div>
+                  <div className="md:col-span-2 text-sm">
+                    <p className="font-bold text-gray-900">Datos para factura electrónica</p>
+                    <p className="text-gray-600 mt-0.5">{partySummary(selectedCliente) || "Todavía sin llenar"}</p>
+                  </div>
                   {selectedCliente.createdAt && (
                     <div className="md:col-span-2">
-                      <Field label="Miembro desde" value={formatDate(selectedCliente.createdAt)} icon={Hash} readOnly />
+                      <Field label="Cliente desde" value={formatDate(selectedCliente.createdAt)} icon={Hash} readOnly />
                     </div>
                   )}
                 </div>

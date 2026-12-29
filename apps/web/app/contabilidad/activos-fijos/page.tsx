@@ -1,5 +1,6 @@
 "use client"
 
+import { today } from "@/lib/dates"
 import { useEffect, useState } from "react"
 import toast, { Toaster } from "react-hot-toast"
 import { Button } from "@/components/ui/button"
@@ -46,7 +47,7 @@ export default function ActivosFijosPage() {
   const [saving, setSaving] = useState(false)
   const [depreciatingId, setDepreciatingId] = useState<string | null>(null)
 
-  const emptyForm = { code: "", name: "", accountId: "", purchaseDate: new Date().toISOString().slice(0, 10), purchaseCost: "", usefulLifeMonths: "60" }
+  const emptyForm = { code: "", name: "", accountId: "", purchaseDate: today(), purchaseCost: "", usefulLifeMonths: "60" }
   const [form, setForm] = useState(emptyForm)
 
   const authHeaders = () => {

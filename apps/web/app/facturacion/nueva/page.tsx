@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useEffect, useRef } from "react"
+import { formatDay, today as todayISO } from "@/lib/dates"
 import { useAiEvent } from "@/hooks/use-ai-event"
 import { AiSuggestButton } from "@/components/ai-suggest-button"
 import { AiResultPanel } from "@/components/ai-result-panel"
@@ -198,7 +199,7 @@ export default function NuevaFacturaPage() {
     useEffect(() => {
         // Establecer la fecha actual por defecto
         const today = new Date()
-        setFecha(today.toISOString().split("T")[0])
+        setFecha(todayISO())
     }, [])
 
     // Función helper para leer token de sessionStorage
@@ -702,7 +703,7 @@ export default function NuevaFacturaPage() {
                 orderPrefix: getOrderPrefix(),
                 orderResolution: orderResolution,
                 userId: getUserId(),
-                orderDate: fecha ? new Date(fecha).toISOString() : new Date().toISOString(),
+                orderDate: new Date(fecha || todayISO()).toISOString(),
                 orderReceiverNit: identificacion || "",
                 orderReceiverName: cliente || "",
                 orderReceiverAddress: direccion || "",
@@ -718,7 +719,6 @@ export default function NuevaFacturaPage() {
                 orderTotalAmountDue: total || 0,
                 sellerId: vendedor || "",
                 note: notes,
-                cufe: typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `cufe-${Date.now()}`,
                 paymentForms: getPaymentForm(),
                 paymentMethods: getPaymentMethod(),
                 retencion: retencion || "0",
@@ -789,7 +789,7 @@ export default function NuevaFacturaPage() {
                 setTelefono("");
                 setEmail("");
                 setDireccion("");
-                setFecha(new Date().toISOString().split("T")[0]);
+                setFecha(todayISO());
                 setFormaPago("Contado");
                 setMedioPago("Efectivo");
                 setShowPaymentMethodDialog(false);
@@ -877,7 +877,7 @@ export default function NuevaFacturaPage() {
                 orderPrefix: getOrderPrefix(),
                 orderResolution: orderResolution,
                 userId: getUserId(),
-                orderDate: fecha ? new Date(fecha).toISOString() : new Date().toISOString(),
+                orderDate: new Date(fecha || todayISO()).toISOString(),
                 orderReceiverNit: identificacion || "",
                 orderReceiverName: cliente || "",
                 orderReceiverAddress: direccion || "",
@@ -893,7 +893,6 @@ export default function NuevaFacturaPage() {
                 orderTotalAmountDue: total || 0,
                 sellerId: vendedor || "",
                 note: notes,
-                cufe: typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `cufe-${Date.now()}`,
                 paymentForms: getPaymentForm(),
                 paymentMethods: getPaymentMethod(),
                 retencion: retencion || "0",
@@ -2006,7 +2005,7 @@ export default function NuevaFacturaPage() {
                                             if (!res.ok) {
                                                 const txt = await res.text().catch(() => "")
                                                 console.error("Error creating client:", res.status, txt)
-                                                toast.error("Error creando cliente. Revisa la consola.")
+                                                toast.error((() => { try { return JSON.parse(txt).message } catch { return "" } })() || "No se pudo crear el cliente")
                                                 return
                                             }
 
@@ -2016,14 +2015,13 @@ export default function NuevaFacturaPage() {
                                                 setCliente(created.name || "")
                                                 setTelefono(created.phone || "")
                                                 setIdentificacion(created.nit || created.id || "")
-                                                setVendedor(created.id)
                                                 setIsNewClientOpen(false)
                                                 setNewClient(emptyNewClient)
                                                 toast.success("Cliente creado exitosamente")
                                             }
                                         } catch (err) {
                                             console.error("Error creating client:", err)
-                                            toast.error("Error creando cliente. Revisa la consola.")
+                                            toast.error("No se pudo crear el cliente. Revisa tu conexión")
                                         }
                                     }} className="w-full sm:w-auto h-11 px-8 rounded-xl font-semibold bg-[hsl(209,79%,27%)] hover:bg-[hsl(209,79%,20%)] text-white shadow-md">Guardar</Button>
                                 </DialogFooter>
@@ -2058,7 +2056,7 @@ export default function NuevaFacturaPage() {
                                         <input
                                             type="date"
                                             className="w-full bg-white border rounded px-3 py-2"
-                                            defaultValue={new Date().toISOString().split("T")[0]}
+                                            defaultValue={todayISO()}
                                         />
                                     </div>
                                     <div>
@@ -2353,7 +2351,7 @@ export default function NuevaFacturaPage() {
                                                 </div>
                                                 <div className="flex justify-between items-center gap-3 border-t border-gray-100 pt-1.5 mt-1.5">
                                                     <span className="text-[10px] font-black uppercase text-gray-400">Fecha:</span>
-                                                    <span className="text-[11px] font-bold text-gray-900">{fecha || new Date().toLocaleDateString("es-CO")}</span>
+                                                    <span className="text-[11px] font-bold text-gray-900">{formatDay(fecha || todayISO())}</span>
                                                 </div>
                                                 <div className="flex justify-between items-center gap-3">
                                                     <span className="text-[10px] font-black uppercase text-gray-400">Vencimiento:</span>

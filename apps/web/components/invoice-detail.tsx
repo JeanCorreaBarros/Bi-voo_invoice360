@@ -33,6 +33,10 @@ import {
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { RegisterPaymentDialog } from "@/components/register-payment-dialog"
+import { InvoiceOrigin } from "@/components/sales-documents"
+import { InvoiceDian } from "@/components/invoice-dian"
+import { SendInvoiceDialog } from "@/components/send-invoice-dialog"
+import { formatDay } from "@/lib/dates"
 
 interface InvoiceDetailProps {
   invoice: Invoice
@@ -42,7 +46,8 @@ interface InvoiceDetailProps {
 export function InvoiceDetail({ invoice, onRefresh }: InvoiceDetailProps) {
   const can = useCan()
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false)
-  const [isSending, setIsSending] = useState(false)
+  const [showSend, setShowSend] = useState(false)
+  const [version, setVersion] = useState(0)
   const [selectedStatus, setSelectedStatus] = useState(invoice.status)
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false)
   const [isDownloading, setIsDownloading] = useState(false)
@@ -150,38 +155,6 @@ export function InvoiceDetail({ invoice, onRefresh }: InvoiceDetailProps) {
     }
   }
 
-  const handleSendEmail = async () => {
-    if (!invoice.email) {
-      toast.error('El cliente no tiene un correo electrónico asociado')
-      return
-    }
-
-    setIsSending(true)
-    try {
-      const apiBase = process.env.NEXT_PUBLIC_API_URL || "https://plasticoslc.com/api/"
-      const response = await fetch(`${apiBase}invoice-documents/${invoice.id}/email`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          email: invoice.email,
-          style: "modern"
-        })
-      })
-      const data = await response.json()
-      if (data.ok) {
-        toast.success(data.message || 'Factura enviada exitosamente')
-      } else {
-        toast.error(data.message || 'Error al enviar la factura')
-      }
-    } catch {
-      toast.error('Error de red')
-    } finally {
-      setIsSending(false)
-    }
-  }
-
   const downloadInvoice = async (style: 'classic' | 'dian') => {
     if (!invoice.id) {
       toast.error('No hay una factura para descargar')
@@ -208,13 +181,13 @@ export function InvoiceDetail({ invoice, onRefresh }: InvoiceDetailProps) {
       const url = window.URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      a.download = `invoice-${style}-${invoice.id}.pdf`
+      a.download = `factura-${invoice.number}.pdf`
       document.body.appendChild(a)
       a.click()
       window.URL.revokeObjectURL(url)
       document.body.removeChild(a)
 
-      toast.success(`Factura descargada en estilo ${style}`)
+      toast.success('Factura descargada')
     } catch (error) {
       console.error('Error downloading invoice:', error)
       toast.error('Error al descargar la factura')
@@ -252,10 +225,7 @@ export function InvoiceDetail({ invoice, onRefresh }: InvoiceDetailProps) {
   }
 
 
-  const formatDate = (dateStr?: string | null) => {
-    if (!dateStr) return null
-    return new Date(dateStr).toLocaleDateString("en-GB")
-  }
+  const formatDate = (day?: string | null) => formatDay(day)
 
   const currentStatus = statusConfig[selectedStatus] || statusConfig["Overdue"]
 
@@ -287,12 +257,9 @@ export function InvoiceDetail({ invoice, onRefresh }: InvoiceDetailProps) {
                     <Edit3 className="h-4 w-4 mr-2" />
                     Editar factura
                   </DropdownMenuItem>}
-                  <DropdownMenuItem onClick={handleSendEmail} disabled={isSending}>
-                    {isSending
-                      ? <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                      : <Send className="h-4 w-4 mr-2" />
-                    }
-                    {isSending ? "Enviando..." : "Enviar por email"}
+                  <DropdownMenuItem onClick={() => setShowSend(true)}>
+                    <Send className="h-4 w-4 mr-2" />
+                    Enviar por correo
                   </DropdownMenuItem>
                   <DropdownMenuItem onClick={() => setShowDownloadDialog(true)}>
                     <Download className="h-4 w-4 mr-2" />
@@ -343,7 +310,7 @@ export function InvoiceDetail({ invoice, onRefresh }: InvoiceDetailProps) {
                 <div className="flex items-center gap-1.5">
                   <Calendar className="h-3.5 w-3.5 text-blue-600 shrink-0" />
                   <div className="flex flex-col">
-                    <span className="text-[10px] text-gray-500 font-sans leading-none">Creación</span>
+                    <span className="text-[10px] text-gray-500 font-sans leading-none">Fecha</span>
                     <span className="text-xs font-semibold text-gray-700 font-sans">{formatDate(invoice.createdAt)}</span>
                   </div>
                 </div>
@@ -422,6 +389,10 @@ export function InvoiceDetail({ invoice, onRefresh }: InvoiceDetailProps) {
           </div>
         </div>
 
+        <InvoiceOrigin invoiceId={invoice.id} />
+        <InvoiceDian invoice={invoice} version={version} onChanged={() => onRefresh?.()} />
+        <SendInvoiceDialog invoice={invoice} open={showSend} onClose={() => setShowSend(false)} onSent={() => setVersion((v) => v + 1)} />
+
         {/* Actions — desktop */}
         <div className="mt-5 md:mt-6 flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -454,20 +425,12 @@ export function InvoiceDetail({ invoice, onRefresh }: InvoiceDetailProps) {
             </button>
             <button
               type="button"
-              onClick={handleSendEmail}
-              disabled={isSending}
-              className={`p-2 rounded-lg text-gray-600 hover:text-blue-600 hover:bg-blue-50 transition-colors disabled:opacity-50 ${isSending ? 'px-3' : ''}`}
+              onClick={() => setShowSend(true)}
+              className="p-2 rounded-lg text-gray-600 hover:text-blue-600 hover:bg-blue-50 transition-colors"
               aria-label="Enviar factura"
-              title="Enviar por email"
+              title="Enviar por correo"
             >
-              {isSending ? (
-                <span className="flex items-center gap-1 text-xs">
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Enviando
-                </span>
-              ) : (
-                <Send className="h-4 w-4" />
-              )}
+              <Send className="h-4 w-4" />
             </button>
             {canPay && (
               <button

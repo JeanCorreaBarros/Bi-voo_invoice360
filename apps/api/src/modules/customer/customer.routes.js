@@ -8,9 +8,9 @@ const router = express.Router();
 
 router.use(auth, requireTenant);
 
-router.post("/", hasAnyPermission('customer.manage', 'invoice.create', 'invoice.update', 'pos.sell'), customerController.create);
-router.get("/", hasAnyPermission('customer.read', 'invoice.create', 'invoice.update', 'pos.sell', 'receivable.read', 'accounting.entry.read'), customerController.findAll);
-router.get("/:id", hasAnyPermission('customer.read', 'invoice.create', 'invoice.update', 'pos.sell', 'receivable.read', 'accounting.entry.read'), customerController.findById);
+router.post("/", hasAnyPermission('customer.manage', 'invoice.create', 'invoice.update', 'salesDocument.manage', 'pos.sell'), customerController.create);
+router.get("/", hasAnyPermission('customer.read', 'invoice.create', 'invoice.update', 'salesDocument.manage', 'deliveryNote.manage', 'pos.sell', 'receivable.read', 'accounting.entry.read'), customerController.findAll);
+router.get("/:id", hasAnyPermission('customer.read', 'invoice.create', 'invoice.update', 'salesDocument.manage', 'deliveryNote.manage', 'pos.sell', 'receivable.read', 'accounting.entry.read'), customerController.findById);
 router.put("/:id", hasPermission('customer.manage'), customerController.update);
 router.delete("/:id", hasPermission('customer.manage'), customerController.deleteCustomer);
 

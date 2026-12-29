@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Plus, Pencil, Power } from "lucide-react"
+import { ACCOUNT_TYPES } from "@/components/payment-accounts-settings"
 
 const apiBase = process.env.NEXT_PUBLIC_API_URL || "https://plasticoslc.com/api/"
 
@@ -125,7 +126,7 @@ export default function BancosPage() {
       <div className="flex items-center justify-between gap-3">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-gray-900">Bancos</h1>
-          <p className="text-sm text-gray-500">Cuentas bancarias de tu empresa</p>
+          <p className="text-sm text-gray-500">Cuentas bancarias de tu empresa. El titular, la llave y cuáles salen en la factura se eligen en Configuración → Cuentas de cobro.</p>
         </div>
         <Button
           onClick={() => {
@@ -160,7 +161,7 @@ export default function BancosPage() {
                 <tr key={item.id} className="hover:bg-gray-50 transition-colors">
                   <td className="px-5 py-3 text-sm text-gray-900 whitespace-nowrap">{item.bankName}</td>
                   <td className="px-5 py-3 text-sm font-mono text-gray-700 whitespace-nowrap">{item.accountNumber}</td>
-                  <td className="px-5 py-3 text-sm text-gray-500 whitespace-nowrap">{item.accountType}</td>
+                  <td className="px-5 py-3 text-sm text-gray-500 whitespace-nowrap">{ACCOUNT_TYPES[item.accountType] ?? item.accountType}</td>
                   <td className="px-5 py-3">
                     <span className={`text-xs px-2 py-1 rounded-full font-medium ${item.active ? "bg-green-100 text-green-700" : "bg-gray-100 text-gray-500"}`}>
                       {item.active ? "Activa" : "Inactiva"}
@@ -201,7 +202,7 @@ export default function BancosPage() {
       )}
 
       <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
-        <DialogContent className="bg-white w-[calc(100%-1.5rem)] sm:max-w-md rounded-3xl p-0 border-none shadow-2xl flex flex-col">
+        <DialogContent className="bg-white w-[calc(100%-1.5rem)] sm:max-w-md max-h-[calc(100vh-2rem)] overflow-y-auto rounded-3xl p-0 border-none shadow-2xl flex flex-col">
           <div className="px-6 py-5 bg-[hsl(209,79%,27%,0.02)] border-b border-gray-100">
             <DialogTitle className="text-xl font-black text-[hsl(209,79%,27%)]">
               {editingId ? "Editar Cuenta Bancaria" : "Nueva Cuenta Bancaria"}
@@ -222,6 +223,7 @@ export default function BancosPage() {
               <select className={selectClass} value={form.accountType} onChange={(e) => setForm({ ...form, accountType: e.target.value })}>
                 <option value="AHORROS">Ahorros</option>
                 <option value="CORRIENTE">Corriente</option>
+                <option value="DEPOSITO">Depósito electrónico (Nequi, Daviplata)</option>
               </select>
             </div>
             <div className="flex flex-col gap-1.5">

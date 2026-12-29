@@ -1,3 +1,4 @@
+import { formatDay } from '../../../lib/dates.js'
 import PDFDocument from "pdfkit"
 
 const ITEMS_PER_PAGE = 15
@@ -34,7 +35,7 @@ const addPDFContent = (doc, data) => {
   // Página de portada
   doc.fontSize(24).text("Reporte de Ventas", { align: "center" })
   doc.moveDown(0.5)
-  doc.fontSize(12).text(`Fecha: ${new Date().toLocaleDateString()}`, { align: "center" })
+  doc.fontSize(12).text(`Fecha: ${formatDay(new Date())}`, { align: "center" })
   doc.fontSize(12).text(`Total de registros: ${data.length}`, { align: "center" })
   doc.moveDown(2)
 
@@ -64,7 +65,7 @@ const addPDFContent = (doc, data) => {
       { width: CONTENT_HEIGHT }
     )
     doc.fontSize(9).text(
-      `   Fecha: ${new Date(inv.orderDate).toLocaleDateString()}`,
+      `   Fecha: ${formatDay(inv.orderDate)}`,
       { width: CONTENT_HEIGHT }
     )
     doc.moveDown(0.5)

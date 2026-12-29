@@ -123,7 +123,12 @@ export async function createCreditNote(db, data, userId) {
       where: { referenceId: invoice.id, type: 'SALE', reference: { in: ['INVOICE', 'INVOICE-UPDATE'] }, warehouseId: { not: null } },
       orderBy: { createdAt: 'desc' }
     })
-    const warehouseId = sale?.warehouseId ?? (await tx.warehouse.findFirst({ where: { isDefault: true } }))?.id
+    // Si salió con remisión, el movimiento es de la remisión y no de la factura.
+    const delivered = !sale && await tx.salesDocumentInvoiceLine.findFirst({
+      where: { invoiceId: invoice.id, line: { document: { type: 'DELIVERY_NOTE' } } },
+      select: { line: { select: { document: { select: { warehouseId: true } } } } }
+    })
+    const warehouseId = sale?.warehouseId ?? (delivered ? delivered.line.document.warehouseId : null) ?? (await tx.warehouse.findFirst({ where: { isDefault: true } }))?.id
     for (const l of lines) {
       await returnStock(tx, {
         productId: l.product.id,

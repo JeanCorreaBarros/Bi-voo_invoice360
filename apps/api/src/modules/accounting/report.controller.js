@@ -1,3 +1,4 @@
+import { formatDay } from '../../lib/dates.js'
 import {
   getTrialBalance,
   getJournalBook,
@@ -154,7 +155,7 @@ export async function balanceSheetPdf(req, res) {
     const data = await getBalanceSheet(req.db, { asOf })
     generateAccountingReportPDF(res, {
       title: 'Balance General',
-      subtitle: asOf ? `Al ${asOf}` : `Al ${new Date().toLocaleDateString('es-CO')}`,
+      subtitle: asOf ? `Al ${asOf}` : `Al ${formatDay(new Date())}`,
       sections: [
         { label: 'Activo', rows: data.assets, total: data.totalAssets },
         { label: 'Pasivo', rows: data.liabilities, total: data.totalLiabilities },

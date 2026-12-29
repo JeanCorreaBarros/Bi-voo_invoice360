@@ -2,11 +2,19 @@ import { causeInvoiceSale } from '../../lib/accountingHooks.js'
 import { consumeStock, reverseInvoiceStock } from '../../lib/stockConsumption.js'
 import { parseQuantity } from '../../lib/quantity.js'
 import { taxPercentOf } from '../../lib/tax.js'
+import { resolutionText } from '../resolution/resolution.service.js'
+import { releaseInvoiceDocuments } from '../salesDocuments/progress.js'
 import { round2, voidEntriesOfDocument } from '../accounting/journalEntry.service.js'
 
 // Estos los pone el programa al registrar pagos, notas o anular: escogerlos a
 // mano dejaba facturas «pagadas» sin que el dinero quedara en ninguna parte.
 const AUTOMATIC_STATUS = ['PAID', 'PARTIAL', 'CANCELLED']
+
+// Ya existe ante la DIAN: solo se corrige con notas.
+const isAtDian = (invoice) => ['ACCEPTED', 'APPROVED', 'REGISTERED'].includes(invoice.dianStatus)
+
+// Un precio o total en 0 (un obsequio) es un valor, no un campo vacío.
+const isGiven = (value) => value !== undefined && value !== null && value !== ''
 
 // `createInvoice` abre su propia transacción; `createInvoiceCore` es la
 // misma lógica pero recibe un `tx` ya abierto, para poder componerla con
@@ -17,7 +25,9 @@ export async function createInvoice(db, data) {
   return db.$transaction(async (tx) => createInvoiceCore(tx, data))
 }
 
-export async function createInvoiceCore(tx, data) {
+// `alreadyDelivered`: la mercancía salió antes con remisiones, así que esta
+// factura no toca inventario. Va aparte de `data` porque `data` llega del navegador.
+export async function createInvoiceCore(tx, data, { alreadyDelivered = false } = {}) {
     let totalBeforeTax = 0
     let totalTax = 0
     let totalAfterTax = 0
@@ -58,20 +68,20 @@ export async function createInvoiceCore(tx, data) {
       // vender, ver stockConsumption.js), así que su disponibilidad no se
       // valida aquí contra `product.stock` — consumeStock() valida cada
       // componente por separado más abajo.
-      if (product.type !== "SERVICE" && product.type !== "KIT") {
+      if (!alreadyDelivered && product.type !== "SERVICE" && product.type !== "KIT") {
         if (product.stock < quantity)
           throw new Error(`Stock insuficiente para ${product.name}`)
       }
 
       // ✅ Usar valores del payload si vienen, sino recalcular
-      const price = Number(item.orderItemPrice || product.price)
+      const price = Number(isGiven(item.orderItemPrice) ? item.orderItemPrice : product.price)
       const subtotal = price * quantity
       const itemDesc = Number(item.orderItemDesc ?? 0)
       const iva = item.orderItemIva !== undefined ? Number(item.orderItemIva) : round2((subtotal - itemDesc) * taxPercentOf(product, item.taxPercent) / 100)
-      const total = Number(item.orderItemFinalAmount || subtotal + iva - itemDesc)
+      const total = Number(isGiven(item.orderItemFinalAmount) ? item.orderItemFinalAmount : subtotal + iva - itemDesc)
 
       // ✅ VALIDAR DATOS ENVIADOS vs CALCULADOS
-      if (item.orderItemFinalAmount) {
+      if (isGiven(item.orderItemFinalAmount)) {
         const expectedTotal = subtotal + iva - itemDesc
         const diff = Math.abs(expectedTotal - total)
         if (diff > 0.01) {
@@ -123,7 +133,7 @@ export async function createInvoiceCore(tx, data) {
     // 2️⃣ GENERAR CONSECUTIVO
     // ===============================
 
-    const nextNumber = await getNextInvoiceNumber(tx, data.orderPrefix)
+    const { number: nextNumber, resolution } = await takeNextNumber(tx, data.orderPrefix)
 
     // ===============================
     // 3️⃣ CALCULAR FECHA VENCIMIENTO
@@ -145,7 +155,7 @@ export async function createInvoiceCore(tx, data) {
     const invoice = await tx.invoice.create({
       data: {
         status: data.status && !AUTOMATIC_STATUS.includes(data.status) ? data.status : "PENDING",
-        dianStatus: "PENDING",
+        dianStatus: "NOT_SENT",
 
         orderId: nextNumber,
         orderPrefix: data.orderPrefix,
@@ -161,12 +171,13 @@ export async function createInvoiceCore(tx, data) {
 
         // Marca la factura como generada por el POS (turno de caja).
         posSessionId: data.posSessionId || null,
+        fromDeliveryNotes: alreadyDelivered,
 
         // 🔹 INFORMACIÓN ADICIONAL
         orderDate: orderDateObj,
         note: data.note || null,
-        cufe: data.cufe || "",
-        orderResolution: data.orderResolution || null,
+        orderResolution: resolution.resolutionNumber,
+        resolutionInfo: resolutionText(resolution),
         paymentForms: data.paymentForms || 0,
         paymentMethods: data.paymentMethods || 0,
         plazoPago: data.plazoPago || "0",
@@ -229,7 +240,7 @@ export async function createInvoiceCore(tx, data) {
       ? { id: data.warehouseId }
       : await tx.warehouse.findFirst({ where: { isDefault: true } })
 
-    for (const item of productsCache) {
+    for (const item of alreadyDelivered ? [] : productsCache) {
       await consumeStock(tx, {
         productId: item.product.id,
         quantity: item.quantity,
@@ -291,10 +302,10 @@ export async function updateInvoice(db, id, data) {
     if (existing.openingBalanceId)
       throw new Error("Es un saldo inicial del programa anterior: se corrige deshaciendo la carga en Saldos Iniciales")
 
-    if (existing.dianStatus === "APPROVED")
-      throw new Error("No se puede modificar una factura aprobada por DIAN")
-
     const statusOnly = data.status !== undefined && !(data.items?.length > 0)
+    if (isAtDian(existing) && !(statusOnly && Object.keys(data).every((key) => ['status', 'userId'].includes(key))))
+      throw new Error("Esta factura ya está registrada ante la DIAN: se corrige con una nota crédito o débito")
+
     if (statusOnly && ["PAID", "PARTIAL"].includes(data.status))
       throw new Error("Para marcarla como pagada usa Registrar Pago: así el dinero queda en caja o bancos")
 
@@ -317,6 +328,9 @@ export async function updateInvoice(db, id, data) {
       + await tx.debitNote.count({ where: { invoiceId: id } })
     if (notes > 0 && data.items?.length > 0)
       throw new Error("No se puede modificar una factura con notas crédito o débito")
+
+    if (existing.fromDeliveryNotes && data.items?.length > 0)
+      throw new Error("Esta factura viene de remisiones y la mercancía ya se entregó: para cambiar los productos, anúlala y vuelve a facturar la remisión")
 
     // 1️⃣.5 VALIDAR USUARIO (si viene en los datos)
     if (data.userId) {
@@ -350,8 +364,6 @@ export async function updateInvoice(db, id, data) {
       if (data.orderReceiverEmail !== undefined) updateData.orderReceiverEmail = data.orderReceiverEmail
       if (data.sellerId !== undefined) updateData.sellerId = data.sellerId
       if (data.note !== undefined) updateData.note = data.note
-      if (data.cufe !== undefined) updateData.cufe = data.cufe
-      if (data.orderResolution !== undefined) updateData.orderResolution = data.orderResolution
       if (data.paymentForms !== undefined) updateData.paymentForms = data.paymentForms
       if (data.paymentMethods !== undefined) updateData.paymentMethods = data.paymentMethods
       if (data.orderDate !== undefined) updateData.orderDate = new Date(data.orderDate)
@@ -416,14 +428,14 @@ export async function updateInvoice(db, id, data) {
       }
 
       // ✅ Usar valores del payload si vienen, sino recalcular
-      const price = Number(item.orderItemPrice || product.price)
+      const price = Number(isGiven(item.orderItemPrice) ? item.orderItemPrice : product.price)
       const subtotal = price * quantity
       const itemDesc = Number(item.orderItemDesc ?? 0)
       const iva = item.orderItemIva !== undefined ? Number(item.orderItemIva) : round2((subtotal - itemDesc) * taxPercentOf(product, item.taxPercent) / 100)
-      const total = Number(item.orderItemFinalAmount || subtotal + iva - itemDesc)
+      const total = Number(isGiven(item.orderItemFinalAmount) ? item.orderItemFinalAmount : subtotal + iva - itemDesc)
 
       // ✅ VALIDAR DATOS ENVIADOS vs CALCULADOS
-      if (item.orderItemFinalAmount) {
+      if (isGiven(item.orderItemFinalAmount)) {
         const expectedTotal = subtotal + iva - itemDesc
         const diff = Math.abs(expectedTotal - total)
         if (diff > 0.01) {
@@ -513,8 +525,6 @@ export async function updateInvoice(db, id, data) {
         // 🔹 INFORMACIÓN ADICIONAL
         orderDate: data.orderDate ? new Date(data.orderDate) : undefined,
         note: data.note !== undefined ? data.note : undefined,
-        cufe: data.cufe !== undefined ? data.cufe : undefined,
-        orderResolution: data.orderResolution !== undefined ? data.orderResolution : undefined,
         paymentForms: data.paymentForms !== undefined ? data.paymentForms : undefined,
         paymentMethods: data.paymentMethods !== undefined ? data.paymentMethods : undefined,
         plazoPago: data.plazoPago !== undefined ? data.plazoPago : undefined,
@@ -704,7 +714,7 @@ export async function getInvoiceByNumber(db, prefix, orderId) {
 
 
 
-async function getNextInvoiceNumber(tx, prefix) {
+async function takeNextNumber(tx, prefix) {
 
   const resolution = await tx.resolution.findFirst({
     where: { prefix }
@@ -716,7 +726,8 @@ async function getNextInvoiceNumber(tx, prefix) {
   if (!resolution.active)
     throw new Error(`La resolución ${prefix} está inactiva`)
 
-  const nextNumber = resolution.currentNumber + 1
+  // Un rango que empieza en 5001 debe dar 5001 como primer número, no 1.
+  const nextNumber = Math.max(resolution.currentNumber + 1, resolution.fromNumber)
 
   if (nextNumber > resolution.toNumber)
     throw new Error(`Se agotó el rango autorizado para ${prefix}`)
@@ -729,7 +740,7 @@ async function getNextInvoiceNumber(tx, prefix) {
     }
   })
 
-  return nextNumber
+  return { number: nextNumber, resolution }
 }
 
 export async function cancelInvoice(db, prefix, number, userId) {
@@ -755,9 +766,9 @@ export async function cancelInvoice(db, prefix, number, userId) {
     }
 
     // 🔴 Si ya fue validada por DIAN
-    if (invoice.dianStatus === "ACCEPTED") {
+    if (isAtDian(invoice)) {
       throw new Error(
-        "Factura validada por DIAN. Debe generar Nota Crédito."
+        "Esta factura ya está registrada ante la DIAN. Debes hacer una nota crédito."
       )
     }
 
@@ -783,7 +794,9 @@ export async function cancelInvoice(db, prefix, number, userId) {
     })
     if (count === 0) throw new Error("La factura ya está anulada")
 
-    await reverseInvoiceStock(tx, { invoice, userId })
+    // Lo que salió con remisión sigue entregado: vuelve a quedar por facturar.
+    if (!invoice.fromDeliveryNotes) await reverseInvoiceStock(tx, { invoice, userId })
+    await releaseInvoiceDocuments(tx, invoice.id)
     await voidEntriesOfDocument(tx, { source: "INVOICE", sourceId: invoice.id })
     for (const note of await tx.debitNote.findMany({ where: { invoiceId: invoice.id }, select: { id: true } })) {
       await voidEntriesOfDocument(tx, { source: "DEBIT_NOTE", sourceId: note.id })

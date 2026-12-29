@@ -8,6 +8,9 @@ type ScreenUser = { permissions?: string[] | null; companyId?: string | null }
 const SCREENS: Record<string, string[]> = {
   "/": ["invoice.read"],
   "/facturacion": ["invoice.create"],
+  "/cotizaciones": ["salesDocument.read", "salesDocument.manage"],
+  "/prefacturas": ["salesDocument.read", "salesDocument.manage"],
+  "/remisiones": ["salesDocument.read", "salesDocument.manage", "deliveryNote.manage"],
   "/cartera": ["receivable.read"],
   "/clientes": ["customer.read"],
   "/compras": ["purchase.read"],

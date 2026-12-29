@@ -1,12 +1,6 @@
+import { dianFooter, formatDate, formatMoney, paymentBlock, percent } from "./shared.js"
+
 export function dianTemplate(doc, invoice, logo, qrImage) {
-
-  const formatMoney = value =>
-    Number(value || 0).toLocaleString("es-CO", {
-      minimumFractionDigits: 2
-    });
-
-  const formatDate = date =>
-    date ? new Date(date).toLocaleDateString("es-CO") : "";
 
   const pageWidth = doc.page.width;
 
@@ -88,19 +82,11 @@ export function dianTemplate(doc, invoice, logo, qrImage) {
     companyY += 12;
   }
 
-  if (invoice.orderResolution) {
-    doc.font("Helvetica-Bold").fontSize(9);
-
-    doc.text(`Resolución: ${invoice.orderResolution}`, companyBoxX, companyY, {
-      width: companyBoxWidth,
-      align: "center",
-    });
-  }
 
   doc
     .fontSize(16)
     .font("Helvetica-Bold")
-    .text("FACTURA ELECTRÓNICA DE VENTA", 0, 110, { align: "center" });
+    .text(invoice.dian ? "FACTURA ELECTRÓNICA DE VENTA" : "FACTURA DE VENTA", 0, 110, { align: "center" });
 
   /* =====================================
      INFO FACTURA
@@ -114,10 +100,10 @@ export function dianTemplate(doc, invoice, logo, qrImage) {
       : invoice.vencimiento || "";
 
   doc
-    .text(`Prefijo: ${invoice.orderPrefix || ""}`, pageWidth - 120, yStart + 10)
-    .text(`Número: ${invoice.orderId || ""}`, pageWidth - 120, yStart + 25)
-    .text(`Fecha: ${formatDate(invoice.orderDate)}`, pageWidth - 120, yStart + 40)
-    .text(`Vence: ${vencimientoMostrar}`, pageWidth - 120, yStart + 55);
+    .text(`Prefijo: ${invoice.orderPrefix || ""}`, pageWidth - 150, yStart + 10)
+    .text(`Número: ${invoice.orderId || ""}`, pageWidth - 150, yStart + 25)
+    .text(`Fecha: ${formatDate(invoice.orderDate)}`, pageWidth - 150, yStart + 40)
+    .text(`Vence: ${vencimientoMostrar}`, pageWidth - 150, yStart + 55);
 
   doc.moveTo(40, 130).lineTo(pageWidth - 40, 130).stroke();
 
@@ -218,7 +204,7 @@ export function dianTemplate(doc, invoice, logo, qrImage) {
     doc.text(formatMoney(ivaItem), 450, y, { width: 60, align: "right" });
     doc.text(formatMoney(totalLinea), 510, y, { width: 60, align: "right" });
 
-    y += 18;
+    y += Math.max(18, doc.heightOfString(description, { width: 200 }) + 6);
 
   });
 
@@ -228,25 +214,29 @@ export function dianTemplate(doc, invoice, logo, qrImage) {
      TOTALES
   ===================================== */
 
-  if (y > 600) {
+  if (y > 420) {
     doc.addPage();
     y = 80;
   }
 
   y += 20;
 
+  totalDescuentos += Number(invoice.orderTotalDesc || 0);
+
   const totalConIva = subtotal - totalDescuentos + totalIva;
 
-  const retefuente = subtotal * (Number(invoice.retencion || 0) / 100);
-  const reteica = subtotal * (Number(invoice.reteica || 0) / 100);
-  const reteiva = totalIva * (Number(invoice.reteiva || 0) / 100);
-  const autoret = subtotal * (Number(invoice.autoretencion || 0) / 100);
+  const retefuente = subtotal * (percent(invoice.retencion) / 100);
+  const reteica = subtotal * (percent(invoice.reteica) / 100);
+  const reteiva = totalIva * (percent(invoice.reteiva) / 100);
+  const autoret = subtotal * (percent(invoice.autoretencion) / 100);
 
   const totalRetenciones =
     retefuente + reteica + reteiva + autoret;
 
   const totalPagar =
     totalConIva - totalRetenciones;
+
+  paymentBlock(doc, invoice, 40, y, 330);
 
   doc.font("Helvetica").fontSize(10);
 
@@ -263,22 +253,22 @@ export function dianTemplate(doc, invoice, logo, qrImage) {
   y += 15;
 
   if (retefuente > 0) {
-    doc.text(`Retefuente (${invoice.retencion}%): -$${formatMoney(retefuente)}`, pageWidth - 220, y);
+    doc.text(`Retefuente (${percent(invoice.retencion)}%): -$${formatMoney(retefuente)}`, pageWidth - 220, y);
     y += 15;
   }
 
   if (reteica > 0) {
-    doc.text(`ReteICA (${invoice.reteica}%): -$${formatMoney(reteica)}`, pageWidth - 220, y);
+    doc.text(`ReteICA (${percent(invoice.reteica)}%): -$${formatMoney(reteica)}`, pageWidth - 220, y);
     y += 15;
   }
 
   if (reteiva > 0) {
-    doc.text(`ReteIVA (${invoice.reteiva}%): -$${formatMoney(reteiva)}`, pageWidth - 220, y);
+    doc.text(`ReteIVA (${percent(invoice.reteiva)}%): -$${formatMoney(reteiva)}`, pageWidth - 220, y);
     y += 15;
   }
 
   if (autoret > 0) {
-    doc.text(`Autoretención (${invoice.autoretencion}%): -$${formatMoney(autoret)}`, pageWidth - 220, y);
+    doc.text(`Autoretención (${percent(invoice.autoretencion)}%): -$${formatMoney(autoret)}`, pageWidth - 220, y);
     y += 15;
   }
 
@@ -298,16 +288,5 @@ export function dianTemplate(doc, invoice, logo, qrImage) {
      QR + CUFE
   ===================================== */
 
-  if (qrImage) {
-    doc.image(qrImage, 40, 630, { width: 90 });
-  }
-
-  doc.fontSize(8).font("Helvetica");
-
-  doc.text(
-    `CUFE: ${invoice.cufe || "SIN CUFE"}`,
-    40,
-    730,
-    { width: pageWidth - 80 }
-  );
+  dianFooter(doc, invoice, qrImage, pageWidth);
 }

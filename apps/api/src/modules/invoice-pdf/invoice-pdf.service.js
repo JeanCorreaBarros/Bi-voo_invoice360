@@ -1,179 +1,77 @@
 import PDFDocument from 'pdfkit'
 import fs from 'fs'
 import path from 'path'
-import { fileURLToPath } from 'url'
 import { generateQR } from './utils/qr.generator.js'
 import { modernTemplate } from './templates/modern.template.js'
 import { dianTemplate } from './templates/dian.template.js'
+import { listInvoiceAccounts } from '../treasury/bankAccount.service.js'
+import { resolutionText } from '../resolution/resolution.service.js'
+import { getInvoiceDocument } from '../electronicInvoicing/electronicInvoicing.service.js'
 
-import { PassThrough } from 'stream'
-
-const __filename = fileURLToPath(import.meta.url)
-const __dirname = path.dirname(__filename)
-
-
-// ✅ FUNCIÓN MARCA DE AGUA (NO ALTERA NADA MÁS)
-function addWatermark(doc, logoPath) {
-  if (!logoPath) return
-
-  const pageWidth = doc.page.width
-  const pageHeight = doc.page.height
-
-  const watermarkWidth = 450
-
-  const x = (pageWidth - watermarkWidth) / 2
-  const y = (pageHeight - watermarkWidth) / 2
-
+// Marca de agua suave con el logo de la empresa.
+export function addWatermark(doc, logo) {
+  const width = 450
   doc.save()
-
-  doc.opacity(0.06) // Transparencia suave
-
-  doc.image(logoPath, x, y, {
-    width: watermarkWidth
-  })
-
+  doc.opacity(0.06)
+  doc.image(logo, (doc.page.width - width) / 2, (doc.page.height - width) / 2, { width })
   doc.restore()
 }
 
-
-
-export async function generateInvoicePDF(db, invoiceId, style = 'modern') {
-  const invoice = await db.invoice.findUnique({
-    where: { id: Number(invoiceId) },
-    include: {
-      details: {
-        include: {
-          product: true
-        }
-      }
-    }
-  })
-
-  if (!invoice) {
-    throw new Error('Factura no encontrada')
-  }
-
-  // Los datos de la empresa ya no son una relación del Invoice (multi-tenant:
-  // la BD misma es la empresa) — viven en la fila única CompanyProfile.
-  invoice.company = await db.companyProfile.findFirst()
-
-  const doc = new PDFDocument({
-    size: 'LETTER',
-    margin: 40
-  })
-
-  const qrData = `https://catalogo-vpfe.dian.gov.co/document/searchqr?documentkey=${invoice.cufe || 'SIN-CUFE'}`
-  const qrImage = await generateQR(qrData)
-
-  const companyDir = path.join(
-    process.cwd(),
-    'uploads',
-    'company'
-  )
-
-  // Default fallback logo: Invoices360 brand
-  const defaultLogoPath = path.join(__dirname, '..', '..', '..', '..', '..', 'web', 'public', 'invoices360-logo.png')
-
-  let logo = null
-
-  if (fs.existsSync(companyDir)) {
-    const files = fs.readdirSync(companyDir)
-
-    const logoFile = files.find(file =>
-      /^logo\.(png|jpg|jpeg|webp)$/i.test(file)
-    )
-
-    if (logoFile) {
-      logo = path.join(companyDir, logoFile)
-    }
-  }
-
-  // Use Invoices360 logo if no company logo is configured
-  if (!logo && fs.existsSync(defaultLogoPath)) {
-    logo = defaultLogoPath
-  }
-
-  // ✅ AGREGADO: Marca de agua antes del contenido
-  addWatermark(doc, logo)
-
-  if (style === 'dian') {
-    dianTemplate(doc, invoice, logo, qrImage)
-  } else {
-    modernTemplate(doc, invoice, logo, qrImage)
-  }
-
-  doc.end()
-
-  return doc
+// El logo de ESTA empresa. PDFKit solo entiende PNG y JPG: con otro formato la
+// factura sale sin logo en vez de fallar.
+export function companyLogo(company) {
+  if (!company?.logo) return null
+  const file = path.join(process.cwd(), 'uploads', 'company', path.basename(company.logo))
+  return /\.(png|jpe?g)$/i.test(file) && fs.existsSync(file) ? file : null
 }
 
-
-
-export async function generateInvoicePDFBuffer(db, invoiceId, style = 'modern') {
-  const invoice = await db.invoice.findUnique({
-    where: { id: Number(invoiceId) },
-    include: {
-      details: {
-        include: { product: true }
-      }
-    }
+/** La factura con todo lo que se imprime o se manda por correo. */
+export async function loadInvoiceForDocument(db, invoiceId) {
+  const id = Number(invoiceId)
+  const invoice = Number.isInteger(id) && await db.invoice.findUnique({
+    where: { id },
+    include: { details: { include: { product: true }, orderBy: { id: 'asc' } } }
   })
+  if (!invoice) throw new Error('Factura no encontrada')
 
-  if (!invoice) {
-    throw new Error('Factura no encontrada')
+  const [company, accounts, resolution, document] = await Promise.all([
+    db.companyProfile.findFirst(),
+    listInvoiceAccounts(db),
+    db.resolution.findFirst({ where: { prefix: invoice.orderPrefix } }),
+    getInvoiceDocument(db, id)
+  ])
+  invoice.company = company
+  invoice.paymentAccounts = ['PAID', 'CANCELLED'].includes(invoice.status) ? [] : accounts
+  invoice.dian = document.registered ? { cufe: document.cufe, number: document.number } : null
+  // Facturas hechas antes de escribir la autorización: vale la actual si las cubre.
+  if (!invoice.resolutionInfo && resolution && !invoice.openingBalanceId
+    && invoice.orderId >= resolution.fromNumber && invoice.orderId <= resolution.toNumber) {
+    invoice.resolutionInfo = resolutionText(resolution)
   }
+  return invoice
+}
 
-  // Los datos de la empresa ya no son una relación del Invoice (multi-tenant:
-  // la BD misma es la empresa) — viven en la fila única CompanyProfile.
-  invoice.company = await db.companyProfile.findFirst()
-
-  const doc = new PDFDocument({
-    size: 'LETTER',
-    margin: 40
-  })
-
-  const qrData = `https://catalogo-vpfe.dian.gov.co/document/searchqr?documentkey=${invoice.cufe || 'SIN-CUFE'}`
-  const qrImage = await generateQR(qrData)
-
-  const logoPath = path.join(
-    process.cwd(),
-    'uploads',
-    'company',
-    'logo.png'
-  )
-
-  const defaultLogoPath = path.join(__dirname, '..', '..', '..', '..', '..', 'web', 'public', 'invoices360-logo.png')
-
-  let logo = null
-  if (fs.existsSync(logoPath)) {
-    logo = logoPath
-  } else if (fs.existsSync(defaultLogoPath)) {
-    logo = defaultLogoPath
-  }
-
-  // ✅ AGREGADO: Marca de agua antes del contenido
-  addWatermark(doc, logo)
-
-  if (style === 'dian') {
-    dianTemplate(doc, invoice, logo, qrImage)
-  } else {
-    modernTemplate(doc, invoice, logo, qrImage)
-  }
-
-  const stream = new PassThrough()
+export async function renderInvoicePDF(invoice, style = 'modern') {
+  const doc = new PDFDocument({ size: 'LETTER', margin: 40 })
+  // Se recogen los datos desde ya: con varias páginas, esperar al final bloquea.
   const chunks = []
-
-  doc.pipe(stream)
-
-  stream.on('data', chunk => chunks.push(chunk))
-
-  return new Promise((resolve, reject) => {
-    stream.on('end', () => {
-      resolve(Buffer.concat(chunks))
-    })
-
-    stream.on('error', reject)
-
-    doc.end()
+  const finished = new Promise((resolve, reject) => {
+    doc.on('data', (chunk) => chunks.push(chunk))
+    doc.on('end', () => resolve(Buffer.concat(chunks)))
+    doc.on('error', reject)
   })
+
+  const qrImage = invoice.dian
+    && await generateQR(`https://catalogo-vpfe.dian.gov.co/document/searchqr?documentkey=${invoice.dian.cufe}`)
+  let logo = companyLogo(invoice.company)
+  try {
+    if (logo) addWatermark(doc, logo)
+  } catch {
+    logo = null // archivo dañado o con extensión equivocada
+  }
+
+  const template = style === 'dian' ? dianTemplate : modernTemplate
+  template(doc, invoice, logo, qrImage)
+  doc.end()
+  return finished
 }
