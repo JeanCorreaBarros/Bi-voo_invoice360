@@ -21,7 +21,7 @@ export async function getCompanyInfo(req, res) {
 export async function getSettings(req, res) {
   try {
     const settings = await service.getPosSettings(req.db)
-    res.json({ ok: true, settings })
+    res.json({ ok: true, settings, ...(await service.getPosSettingsOptions(req.db)) })
   } catch (error) {
     res.status(400).json({ ok: false, message: error.message })
   }
@@ -39,7 +39,8 @@ export async function updateSettings(req, res) {
 export async function getCurrentSession(req, res) {
   try {
     const session = await service.getCurrentSession(req.db)
-    res.json({ ok: true, session })
+    const { resolutionId } = await service.getPosSettings(req.db)
+    res.json({ ok: true, session, configured: Boolean(resolutionId) })
   } catch (error) {
     res.status(400).json({ ok: false, message: error.message })
   }

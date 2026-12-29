@@ -1,5 +1,6 @@
 "use client"
 
+import { useCan } from "@/lib/access"
 import { DashboardHeader } from "@/components/dashboard-header"
 import { useState, useEffect, useRef } from "react"
 import { Plus, Trash2, X, Edit2, Search, ChevronLeft, ChevronRight, User, Hash, Phone, Mail, MapPin, Box, DollarSign, FileText, Sparkles } from "lucide-react"
@@ -87,6 +88,7 @@ interface CreateModalState {
 
 // Componente de tarjeta para mobile
 function PurchaseCard({ purchase, onEdit }: { purchase: Purchase; onEdit: (purchase: Purchase) => void }) {
+  const can = useCan()
   return (
     <div className="bg-white border border-gray-200 rounded-lg p-4 space-y-3">
       <div className="flex items-start justify-between">
@@ -130,7 +132,7 @@ function PurchaseCard({ purchase, onEdit }: { purchase: Purchase; onEdit: (purch
         </div>
       </div>
 
-      <div className="pt-2 border-t">
+      {can("purchase.manage") && <div className="pt-2 border-t">
         <button
           onClick={() => onEdit(purchase)}
           className="w-full flex items-center justify-center gap-2 p-2 hover:bg-gray-100 rounded-lg transition-colors text-blue-600 border border-blue-200"
@@ -138,7 +140,7 @@ function PurchaseCard({ purchase, onEdit }: { purchase: Purchase; onEdit: (purch
           <Edit2 className="h-4 w-4" />
           <span className="text-sm font-medium">Editar</span>
         </button>
-      </div>
+      </div>}
     </div>
   )
 }
@@ -826,6 +828,7 @@ function EditPurchaseModal({ isOpen, purchase, onClose, onPurchaseUpdated }: {
 
 // ─── Página principal ─────────────────────────────────────────────────────────
 export default function ComprasPage() {
+  const can = useCan()
   const [purchases, setPurchases] = useState<Purchase[]>([])
   const [loading, setLoading] = useState(true)
   const [isModalOpen, setIsModalOpen] = useState(false)
@@ -932,11 +935,11 @@ export default function ComprasPage() {
         <div className="max-w-7xl mx-auto">
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-6">
             <h1 className="text-2xl sm:text-3xl font-bold">Compras</h1>
-            <Button onClick={() => setIsModalOpen(true)} className="bg-blue-700 hover:bg-blue-800 text-white flex items-center gap-2 w-full sm:w-auto">
+            {can("purchase.manage") && <Button onClick={() => setIsModalOpen(true)} className="bg-blue-700 hover:bg-blue-800 text-white flex items-center gap-2 w-full sm:w-auto">
               <Plus className="h-5 w-5" />
               <span className="hidden sm:inline">Nueva Compra</span>
               <span className="sm:hidden">Nueva</span>
-            </Button>
+            </Button>}
           </div>
 
           {(aiPrediccion.enabled || aiPrecios.enabled || aiProveedor.enabled) && (
@@ -1015,9 +1018,9 @@ export default function ComprasPage() {
                             {new Date(purchase.createdAt || purchase.date).toLocaleDateString()}
                           </td>
                           <td className="px-6 py-4">
-                            <button onClick={() => { setSelectedPurchase(purchase); setIsEditModalOpen(true) }} className="text-blue-600 hover:text-blue-800 flex items-center gap-1 font-medium">
+                            {can("purchase.manage") && <button onClick={() => { setSelectedPurchase(purchase); setIsEditModalOpen(true) }} className="text-blue-600 hover:text-blue-800 flex items-center gap-1 font-medium">
                               <Edit2 className="h-4 w-4" />Editar
-                            </button>
+                            </button>}
                           </td>
                         </tr>
                       ))}

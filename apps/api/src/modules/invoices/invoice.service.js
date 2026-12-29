@@ -303,6 +303,11 @@ export async function updateInvoice(db, id, data) {
     if (payments > 0)
       throw new Error("No se puede modificar una factura con pagos registrados")
 
+    const notes = await tx.creditNote.count({ where: { invoiceId: id } })
+      + await tx.debitNote.count({ where: { invoiceId: id } })
+    if (notes > 0 && data.items?.length > 0)
+      throw new Error("No se puede modificar una factura con notas crédito o débito")
+
     // 1️⃣.5 VALIDAR USUARIO (si viene en los datos)
     if (data.userId) {
       const userCheck = await tx.user.findUnique({
@@ -554,6 +559,23 @@ export async function updateInvoice(db, id, data) {
       })
     }
 
+    // El comprobante automático se reemplaza por uno con los valores nuevos. Si
+    // la factura no tenía (la automatización estaba apagada), sigue sin tener.
+    if (await voidEntriesOfDocument(tx, { source: "INVOICE", sourceId: id }) > 0) {
+      const entry = await causeInvoiceSale(tx, {
+        invoiceId: id,
+        date: updateOrderDate,
+        userId: data.userId,
+        subtotal: totalBeforeTax,
+        tax: totalTax,
+        costOfGoods: productsCache
+          .filter((item) => item.product.type !== "SERVICE")
+          .reduce((sum, item) => sum + Number(item.product.cost || 0) * item.quantity, 0),
+        replacing: true
+      })
+      if (!entry) throw new Error("Completa las cuentas en Contabilidad → Configuración Contable antes de editar esta factura")
+    }
+
     // =====================================
     // 8️⃣ RETORNAR COMPLETA
     // =====================================
@@ -619,6 +641,14 @@ export async function getInvoices(db, query) {
   }
 }
 
+
+export async function listSellers(db) {
+  return db.user.findMany({
+    where: { active: true },
+    select: { id: true, name: true },
+    orderBy: { name: 'asc' }
+  })
+}
 
 export async function getInvoiceById(db, id) {
   const invoice = await db.invoice.findUnique({

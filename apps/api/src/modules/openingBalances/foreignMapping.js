@@ -36,7 +36,7 @@ const DOCUMENT = {
   balance: ['saldo pendiente', 'saldo', 'saldo factura', 'saldo total', 'valor pendiente', 'saldo por pagar', 'saldo por cobrar', 'por cobrar', 'por pagar', 'total saldo', 'total adeudado', 'total cartera', 'total'],
   ...CONTACT
 }
-const NAMES = {
+export const NAMES = {
   accounts: {
     code: ['codigo cuenta contable', 'codigo contable', 'codigo cuenta', 'cuenta contable', 'codigo puc', 'puc', 'cuenta', 'codigo', 'cod cuenta'],
     name: ['nombre cuenta contable', 'nombre de la cuenta', 'nombre cuenta', 'descripcion cuenta', 'descripcion de la cuenta', 'descripcion', 'denominacion', 'nombre'],
@@ -84,10 +84,13 @@ const TITLES = {
 // Movimientos y saldos de otro momento: nunca son el saldo a la fecha de corte.
 const NOT_FINAL = /\b(movimientos?|mov|anterior|inicial|iniciales)\b/
 
-function suggestMapping(section, labels) {
+const suggestMapping = (section, labels) => matchColumns(fieldsOf(section), NAMES[section], labels, section)
+
+/** Propone qué columna es cada campo según su título. */
+export function matchColumns(fields, namesByKey, labels, section) {
   const candidates = []
-  for (const field of fieldsOf(section)) {
-    const names = [normalizeText(field.label), ...(NAMES[section][field.key] ?? [])]
+  for (const field of fields) {
+    const names = [normalizeText(field.label), ...(namesByKey[field.key] ?? [])]
     labels.forEach((label, index) => {
       if (!label || (field.type === 'money' && NOT_FINAL.test(label))) return
       let score = 0
@@ -122,7 +125,7 @@ const isComplete = (section, mapping) =>
 
 // Títulos de una fila. Si hay dos pisos de títulos ("Saldo final" sobre
 // "Débito | Crédito") se unen para poder distinguirlos.
-function headerLabels(rows, headerRow) {
+export function headerLabels(rows, headerRow) {
   const own = rows[headerRow] ?? []
   const above = rows[headerRow - 1] ?? []
   const width = Math.max(own.length, ...rows.slice(headerRow + 1, headerRow + 30).map((r) => r.length))
@@ -206,7 +209,7 @@ export function detectDecimal(values) {
   return null
 }
 
-function toNumber(value, decimal) {
+export function toNumber(value, decimal) {
   if (typeof value === 'number') return value
   let s = String(value).replace(/\b(cop|cr|db)\b/gi, '').trim()
   // Algunos programas escriben el signo al final: 1.250.000-

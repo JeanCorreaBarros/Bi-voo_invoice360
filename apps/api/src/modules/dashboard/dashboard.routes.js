@@ -1,4 +1,5 @@
 import { Router } from 'express'
+import { hasPermission } from '../../middlewares/permission.middleware.js'
 import { auth } from '../../middlewares/auth.middleware.js'
 import { requireTenant } from '../../middlewares/tenant.middleware.js'
 import { invoiceDashboard, monthlySalesChart } from './dashboard.controller.js'
@@ -6,7 +7,7 @@ import * as controller from "./dashboard.controller.js"
 
 const router = Router()
 
-router.use(auth, requireTenant)
+router.use(auth, requireTenant, hasPermission('invoice.read'))
 
 router.get('/invoices', invoiceDashboard)
 router.get('/invoices/monthly-sales', monthlySalesChart)

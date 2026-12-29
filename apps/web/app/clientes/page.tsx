@@ -1,5 +1,6 @@
 "use client";
 
+import { useCan } from "@/lib/access"
 import React, { useEffect, useState } from "react";
 import toast, { Toaster } from "react-hot-toast";
 import { Button } from "@/components/ui/button";
@@ -91,6 +92,7 @@ function ClientCard({ cliente, onView, onEdit, onToggle }: {
   cliente: Client;
   onView: () => void; onEdit: () => void; onToggle: () => void;
 }) {
+  const can = useCan()
   const initials = cliente.name.split(" ").slice(0, 2).map(w => w[0]).join("").toUpperCase();
   return (
     <motion.div
@@ -129,10 +131,10 @@ function ClientCard({ cliente, onView, onEdit, onToggle }: {
           <EyeIcon className="h-4 w-4" />
           <span className="text-[10px] font-medium">Ver</span>
         </button>
-        <button onClick={onEdit} className="flex flex-col items-center gap-1 py-2 rounded-xl hover:bg-amber-50 transition-colors text-amber-600">
+        {can("customer.manage") && <button onClick={onEdit} className="flex flex-col items-center gap-1 py-2 rounded-xl hover:bg-amber-50 transition-colors text-amber-600">
           <EditIcon className="h-4 w-4" />
           <span className="text-[10px] font-medium">Editar</span>
-        </button>
+        </button>}
         <button onClick={onToggle} className={`flex flex-col items-center gap-1 py-2 rounded-xl transition-colors ${cliente.active ? "hover:bg-red-50 text-green-600 hover:text-red-500" : "hover:bg-green-50 text-gray-400 hover:text-green-600"}`}>
           <Power className="h-4 w-4" />
           <span className="text-[10px] font-medium">{cliente.active ? "Desact." : "Activar"}</span>
@@ -144,6 +146,7 @@ function ClientCard({ cliente, onView, onEdit, onToggle }: {
 
 // ─── Main Page ────────────────────────────────────────────────────────────────
 export default function ClientesPage() {
+  const can = useCan()
   const [clients, setClients] = useState<Client[]>([]);
   const [loading, setLoading] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
@@ -280,14 +283,14 @@ export default function ClientesPage() {
           {/* ── Page header ── */}
           <div className="flex items-center justify-between gap-3">
             <h1 className="text-xl sm:text-2xl font-bold text-gray-900">Clientes</h1>
-            <Button
+            {can("customer.manage") && <Button
               onClick={() => setIsNewClientOpen(true)}
               className="h-10 bg-blue-950 hover:bg-blue-800 text-white flex items-center gap-2 text-sm px-4 rounded-xl"
             >
               <PlusIcon className="h-4 w-4" />
               <span className="hidden sm:inline">Nuevo Cliente</span>
               <span className="sm:hidden">Nuevo</span>
-            </Button>
+            </Button>}
           </div>
 
           {/* ── Search ── */}
@@ -339,9 +342,9 @@ export default function ClientesPage() {
                             <Button variant="ghost" size="sm" className="text-blue-600 hover:bg-blue-50 rounded-lg" onClick={() => { setSelectedCliente(cliente); setIsViewClientOpen(true); }}>
                               <EyeIcon className="h-4 w-4" />
                             </Button>
-                            <Button variant="ghost" size="sm" className="text-amber-600 hover:bg-amber-50 rounded-lg" onClick={() => openEditModal(cliente)}>
+                            {can("customer.manage") && <Button variant="ghost" size="sm" className="text-amber-600 hover:bg-amber-50 rounded-lg" onClick={() => openEditModal(cliente)}>
                               <EditIcon className="h-4 w-4" />
-                            </Button>
+                            </Button>}
                             <Button variant="ghost" size="sm" className={`rounded-lg ${cliente.active ? "text-green-600 hover:bg-red-50 hover:text-red-500" : "text-gray-400 hover:bg-green-50 hover:text-green-600"}`} onClick={() => handleToggleClientStatus(cliente)}>
                               <Power className="h-4 w-4" />
                             </Button>

@@ -2,7 +2,7 @@ import { Router } from 'express'
 import { auth } from '../../middlewares/auth.middleware.js'
 import { requireTenant } from '../../middlewares/tenant.middleware.js'
 import { requireModule } from "../../lib/subscription.js"
-import { hasPermission } from '../../middlewares/permission.middleware.js'
+import { hasAnyPermission, hasPermission } from '../../middlewares/permission.middleware.js'
 import { audit } from '../../middlewares/audit.middleware.js'
 import {
   create,
@@ -30,7 +30,8 @@ router.post(
   create
 )
 
-router.get('/', hasPermission('product.read'), list)
+// Quien vende, compra o maneja inventario necesita elegir productos.
+router.get('/', hasAnyPermission('product.read', 'invoice.create', 'invoice.update', 'purchase.manage', 'inventory.read', 'batch.manage'), list)
 
 router.get('/kits', hasPermission('product.read'), getAllKits)
 

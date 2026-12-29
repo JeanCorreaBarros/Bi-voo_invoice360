@@ -1,6 +1,7 @@
 import { verifyToken } from '../utils/jwt.js'
+import { getUserAccess } from '../lib/userAccess.js'
 
-export function auth(req, res, next) {
+export async function auth(req, res, next) {
   const header = req.headers.authorization
 
   if (!header || !header.startsWith('Bearer ')) {
@@ -25,8 +26,24 @@ export function auth(req, res, next) {
     req.user = decoded
     req.tenantId = decoded.companyId ?? null
     req.tenantSlug = decoded.companySlug ?? null
-    next()
   } catch (err) {
     return res.status(401).json({ message: 'Invalid token' })
   }
+
+  if (req.tenantId) {
+    let access
+    try {
+      access = await getUserAccess(req.tenantId, req.user.id)
+    } catch (err) {
+      // Empresa inactiva o sin conexión a su BD: sin permisos, y requireTenant
+      // responde con el motivo.
+      req.user = { ...req.user, roles: [], permissions: [] }
+      return next()
+    }
+    if (!access.active) {
+      return res.status(401).json({ message: 'Tu usuario está inactivo. Habla con el administrador de tu empresa' })
+    }
+    req.user = { ...req.user, roles: access.roles, permissions: access.permissions }
+  }
+  next()
 }

@@ -11,6 +11,7 @@
 import { useEffect, useState } from "react"
 import { usePathname, useRouter } from "next/navigation"
 import { useAuth } from "@/lib/auth-context"
+import { canOpen } from "@/lib/screens"
 import {
   LayoutDashboard, ListTree, BookText, Landmark, BookOpen, Scale, Settings2,
   BarChart3, TrendingUp, Wallet, Building2, ClipboardCheck, Package, Lock,
@@ -23,7 +24,7 @@ export type ModuleKey = "contabilidad" | "inventario"
 
 type SidebarSection = {
   title: string
-  items: { icon: any; label: string; href: string; permission?: string }[]
+  items: { icon: any; label: string; href: string }[]
 }
 
 const MODULES: Record<ModuleKey, { root: string; sections: SidebarSection[] }> = {
@@ -36,7 +37,7 @@ const MODULES: Record<ModuleKey, { root: string; sections: SidebarSection[] }> =
           { icon: LayoutDashboard, label: "Resumen", href: "/contabilidad" },
           { icon: ListTree, label: "Plan de Cuentas", href: "/contabilidad/plan-cuentas" },
           { icon: BookText, label: "Comprobantes", href: "/contabilidad/comprobantes" },
-          { icon: FileInput, label: "Saldos Iniciales", href: "/contabilidad/saldos-iniciales", permission: "openingBalance.manage" },
+          { icon: FileInput, label: "Saldos Iniciales", href: "/contabilidad/saldos-iniciales" },
           { icon: Landmark, label: "Centros de Costo", href: "/contabilidad/centros-costo" },
         ],
       },
@@ -96,7 +97,7 @@ const MODULES: Record<ModuleKey, { root: string; sections: SidebarSection[] }> =
         items: [
           { icon: LayoutDashboard, label: "Resumen", href: "/inventario" },
           { icon: Package, label: "Catálogo", href: "/inventario/catalogo" },
-          { icon: FileInput, label: "Saldos Iniciales", href: "/inventario/saldos-iniciales", permission: "openingBalance.manage" },
+          { icon: FileInput, label: "Saldos Iniciales", href: "/inventario/saldos-iniciales" },
         ],
       },
       {
@@ -200,7 +201,7 @@ export function ModuleSidebar({ module }: { module: ModuleKey }) {
       </div>
 
       <div className={collapsed ? "space-y-2" : "space-y-4"}>
-        {sections.map((section) => (
+        {sections.filter((section) => section.items.some((item) => canOpen(item.href, user))).map((section) => (
           <div key={section.title} className="space-y-1">
             {collapsed ? (
               <div className="h-px bg-gray-100 mx-2 my-2" aria-hidden="true" />
@@ -210,7 +211,7 @@ export function ModuleSidebar({ module }: { module: ModuleKey }) {
               </p>
             )}
 
-            {section.items.filter((item) => !item.permission || user?.permissions?.includes(item.permission)).map((item) => {
+            {section.items.filter((item) => canOpen(item.href, user)).map((item) => {
               const active = isActive(item.href)
               return (
                 <button
@@ -257,7 +258,7 @@ export function ModuleMobileTabs({ module }: { module: ModuleKey }) {
   const router = useRouter()
   const isActive = useIsActive(root)
   const { user } = useAuth()
-  const allItems = sections.flatMap((s) => s.items).filter((item) => !item.permission || user?.permissions?.includes(item.permission))
+  const allItems = sections.flatMap((s) => s.items).filter((item) => canOpen(item.href, user))
 
   return (
     <div className="lg:hidden flex gap-2 overflow-x-auto px-4 py-3 border-b border-gray-100 bg-white scrollbar-hide">

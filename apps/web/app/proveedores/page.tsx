@@ -1,5 +1,6 @@
 "use client"
 
+import { useCan } from "@/lib/access"
 import { DashboardHeader } from "@/components/dashboard-header"
 import { useState, useEffect } from "react"
 import { Plus, Edit, ChevronLeft, ChevronRight, Search, User, ShieldCheck, Mail, Phone, MapPin, X } from "lucide-react"
@@ -345,6 +346,7 @@ function EditSupplierModal({ isOpen, supplier, onClose, onSupplierUpdated }: { i
 
 // Componente de tarjeta para mobile
 function SupplierCard({ supplier, onEdit }: { supplier: Supplier; onEdit: (supplier: Supplier) => void }) {
+  const can = useCan()
   return (
     <div className="bg-white border border-gray-200 rounded-lg p-4 space-y-3">
       <div className="flex items-start justify-between">
@@ -375,7 +377,7 @@ function SupplierCard({ supplier, onEdit }: { supplier: Supplier; onEdit: (suppl
         </div>
       </div>
 
-      <div className="pt-2 border-t">
+      {can("supplier.manage") && <div className="pt-2 border-t">
         <button
           onClick={() => onEdit(supplier)}
           className="w-full flex items-center justify-center gap-2 p-2 hover:bg-gray-100 rounded-lg transition-colors text-blue-600 border border-blue-200"
@@ -383,12 +385,13 @@ function SupplierCard({ supplier, onEdit }: { supplier: Supplier; onEdit: (suppl
           <Edit className="h-4 w-4" />
           <span className="text-sm font-medium">Editar</span>
         </button>
-      </div>
+      </div>}
     </div>
   )
 }
 
 export default function ProveedoresPage() {
+  const can = useCan()
   const [suppliers, setSuppliers] = useState<Supplier[]>([])
   const [loading, setLoading] = useState(true)
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
@@ -489,11 +492,11 @@ export default function ProveedoresPage() {
         <div className="max-w-7xl mx-auto">
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-6">
             <h1 className="text-2xl sm:text-3xl font-bold">Proveedores</h1>
-            <Button onClick={() => setIsCreateModalOpen(true)} className="bg-blue-700 hover:bg-blue-800 text-white flex items-center gap-2 w-full sm:w-auto">
+            {can("supplier.manage") && <Button onClick={() => setIsCreateModalOpen(true)} className="bg-blue-700 hover:bg-blue-800 text-white flex items-center gap-2 w-full sm:w-auto">
               <Plus className="h-5 w-5" />
               <span className="hidden sm:inline">Nuevo Proveedor</span>
               <span className="sm:hidden">Nuevo</span>
-            </Button>
+            </Button>}
           </div>
 
           {loading ? (
@@ -558,13 +561,13 @@ export default function ProveedoresPage() {
                                 </span>
                               </td>
                               <td className="px-6 py-4 text-sm">
-                                <button
+                                {can("supplier.manage") && <button
                                   onClick={() => handleEditClick(supplier)}
                                   className="text-blue-600 hover:text-blue-800 flex items-center gap-1 font-medium"
                                 >
                                   <Edit className="h-4 w-4" />
                                   Editar
-                                </button>
+                                </button>}
                               </td>
                             </tr>
                           ))}

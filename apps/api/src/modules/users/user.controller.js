@@ -3,7 +3,7 @@ import * as userService from './user.service.js'
 
 export async function createUser(req, res) {
   try {
-    const user = await userService.createUser(req.db, req.tenantId, req.body)
+    const user = await userService.createUser(req.db, req.tenantId, req.body, req.user)
     res.status(201).json(user)
   } catch (error) {
     res.status(400).json({ message: error.message })
@@ -12,7 +12,7 @@ export async function createUser(req, res) {
 
 export async function updateUser(req, res) {
   try {
-    const user = await userService.updateUser(req.db, req.tenantId, req.params.id, req.body)
+    const user = await userService.updateUser(req.db, req.tenantId, req.params.id, req.body, req.user)
     res.json(user)
   } catch (error) {
     res.status(400).json({ message: error.message })
@@ -21,8 +21,8 @@ export async function updateUser(req, res) {
 
 export async function changePassword(req, res) {
   try {
-    await userService.changePassword(req.db, req.params.id, req.body.newPassword)
-    res.json({ message: 'Password updated successfully' })
+    await userService.changePassword(req.db, req.params.id, req.body.newPassword, req.user)
+    res.json({ message: 'Contraseña actualizada' })
   } catch (error) {
     res.status(400).json({ message: error.message })
   }
@@ -30,7 +30,7 @@ export async function changePassword(req, res) {
 
 export async function toggleUser(req, res) {
   try {
-    const user = await userService.toggleUser(req.db, req.params.id)
+    const user = await userService.toggleUser(req.db, req.params.id, req.user)
     res.json(user)
   } catch (error) {
     res.status(400).json({ message: error.message })

@@ -1,5 +1,6 @@
 "use client"
 
+import { useCan } from "@/lib/access"
 import { useState, useEffect, useCallback } from "react"
 import { type Invoice } from "@/lib/invoice-data"
 import { InvoiceDetail } from "./invoice-detail"
@@ -13,6 +14,7 @@ import { Button } from "@/components/ui/button"
 type TabFilter = "all" | "draft" | "pending" | "send" | "paid"
 
 export function InvoiceList() {
+  const can = useCan()
   const [activeTab, setActiveTab] = useState<TabFilter>("pending")
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null)
   const [showDetail, setShowDetail] = useState(false)
@@ -427,7 +429,7 @@ export function InvoiceList() {
                     <span className={`text-sm font-semibold font-sans transition-colors ${selectedInvoice?.id === inv.id ? "text-white" : "text-[hsl(222,15%,10%)] group-hover:text-white"}`}>
                       ${inv.amount.toLocaleString("en-US", { minimumFractionDigits: 2 })}
                     </span>
-                    {inv.status !== "Paid" && inv.status !== "Cancelled" && (
+                    {can("payment.create") && inv.status !== "Paid" && inv.status !== "Cancelled" && (
                       <button
                         type="button"
                         onClick={(e) => { e.stopPropagation(); handlePaymentClick(inv) }}

@@ -1,5 +1,6 @@
 "use client"
 
+import { useCan } from "@/lib/access"
 import { useEffect } from "react"
 import { DashboardHeader } from "./dashboard-header"
 import { SummaryCards } from "./summary-cards"
@@ -15,6 +16,7 @@ import { Plus } from "lucide-react"
 import { useRouter } from "next/navigation"
 
 export function Dashboard() {
+  const can = useCan()
   const router = useRouter()
   const { user, isLoading } = useAuth()
 
@@ -42,7 +44,7 @@ export function Dashboard() {
         {/* Page title */}
         <div className="flex items-center justify-between">
           <h1 className="text-2xl lg:text-3xl font-bold text-[hsl(0,0%,16%)] font-sans">Facturas</h1>
-          <button
+          {can("invoice.create") && <button
             type="button"
             onClick={() => router.push("/facturacion/nueva")}
             className="flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[hsl(209,83%,23%)] text-[hsl(0,6%,94%)] text-sm font-semibold font-sans hover:bg-[hsl(209,81%,31%)] hover:scale-95 transition-colors"
@@ -50,7 +52,7 @@ export function Dashboard() {
             <Plus className="h-4 w-4" />
             <span className="hidden sm:inline">Crear factura</span>
             <span className="sm:hidden">Nueva</span>
-          </button>
+          </button>}
         </div>
 
         {/* Summary cards */}

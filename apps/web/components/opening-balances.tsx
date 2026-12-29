@@ -5,6 +5,7 @@
 // hasta que el servidor lo revisa y la persona confirma. Las columnas llegan
 // del servidor (sections.js), que también arma la plantilla.
 
+import { api as request } from "@/lib/api-client"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import toast from "react-hot-toast"
 import {
@@ -16,7 +17,6 @@ import { Input } from "@/components/ui/input"
 import { ForeignImport } from "@/components/foreign-import"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 
-const apiBase = process.env.NEXT_PUBLIC_API_URL || "https://plasticoslc.com/api/"
 const PAGE_SIZE = 50
 const PRIMARY = "bg-[hsl(209,79%,35%)] hover:bg-[hsl(209,79%,30%)] text-white"
 
@@ -44,21 +44,7 @@ const STATUS: Record<Status, { label: string; className: string }> = {
   UNDONE: { label: "Deshecha", className: "bg-gray-200 text-gray-600" },
 }
 
-export async function api(path: string, options: RequestInit = {}) {
-  let token: string | null = null
-  try { token = sessionStorage.getItem("token") } catch { /* almacenamiento bloqueado */ }
-  const isJson = typeof options.body === "string"
-  const res = await fetch(`${apiBase}opening-balances${path}`, {
-    ...options,
-    headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(isJson ? { "Content-Type": "application/json" } : {}) },
-  })
-  if (!res.ok) {
-    const body = await res.json().catch(() => null)
-    if (res.status === 403) throw new Error("No tienes permiso para manejar saldos iniciales. Pídeselo al administrador en Usuarios → Roles y vuelve a entrar.")
-    throw new Error(body?.message || "No se pudo completar la operación")
-  }
-  return res
-}
+export const api = (path: string, options?: RequestInit) => request(`opening-balances${path}`, options)
 export const apiJson = async (path: string, options?: RequestInit) => (await api(path, options)).json()
 
 export const money = (n: number) => `$${Number(n || 0).toLocaleString("es-CO", { maximumFractionDigits: 2 })}`

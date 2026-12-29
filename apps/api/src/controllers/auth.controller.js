@@ -5,6 +5,7 @@ import bcrypt from 'bcryptjs'
 import { signToken } from '../utils/jwt.js'
 import { platformDb, getTenantClient } from '../lib/db.js'
 import { findActiveCompanyBySlug } from '../lib/tenantSlug.js'
+import { assertPassword } from '../modules/users/user.service.js'
 import { getCompanyModules } from '../lib/subscription.js'
 import { withLegacyPermissions } from '../lib/platformPermissions.js'
 
@@ -173,9 +174,23 @@ async function resolveUserModel(req) {
   return platformDb.platformUser
 }
 
+// Datos vigentes de la sesión. El front los pide al abrir, para que un cambio
+// de rol o de plan se vea sin tener que cerrar sesión.
+export async function session(req, res) {
+  if (!req.tenantId) return res.json({ roles: req.user.roles, permissions: req.user.permissions })
+  res.json({
+    roles: req.user.roles,
+    permissions: req.user.permissions,
+    modules: await getCompanyModules(req.tenantId)
+  })
+}
+
 export async function updateProfile(req, res) {
   try {
     const { name, email } = req.body
+    if (!name?.trim() || !email?.trim()) {
+      return res.status(400).json({ message: 'El nombre y el correo son obligatorios' })
+    }
     const userId = req.user.id
     const userModel = await resolveUserModel(req)
 
@@ -246,6 +261,8 @@ export async function updateAvatar(req, res) {
 export async function updatePassword(req, res) {
   try {
     const { currentPassword, newPassword } = req.body
+    if (!currentPassword) return res.status(400).json({ message: 'Escribe tu contraseña actual' })
+    assertPassword(newPassword)
     const userId = req.user.id
     const userModel = await resolveUserModel(req)
 
@@ -253,7 +270,7 @@ export async function updatePassword(req, res) {
 
     const valid = await bcrypt.compare(currentPassword, user.password)
     if (!valid) {
-      return res.status(401).json({ message: 'La contraseña actual es incorrecta' })
+      return res.status(400).json({ message: 'La contraseña actual es incorrecta' })
     }
 
     const hashed = await bcrypt.hash(newPassword, 10)

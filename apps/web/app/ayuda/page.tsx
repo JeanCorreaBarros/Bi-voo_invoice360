@@ -84,7 +84,7 @@ const FAQS = [
   },
   {
     q: "¿Cómo puedo restablecer mi contraseña?",
-    a: "Todavía no se puede hacer desde el programa. Pide ayuda al administrador de tu empresa o crea un ticket aquí mismo.",
+    a: "Si la recuerdas, cámbiala en el menú con tu nombre > Mi Perfil > Seguridad y Contraseña. Si la olvidaste, el administrador de tu empresa te pone una nueva en Usuarios > Editar.",
   },
   {
     q: "¿Cómo puedo agregar un nuevo usuario al sistema?",

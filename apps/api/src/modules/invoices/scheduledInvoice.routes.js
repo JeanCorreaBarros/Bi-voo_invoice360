@@ -1,4 +1,5 @@
 import { Router } from 'express'
+import { hasPermission } from '../../middlewares/permission.middleware.js'
 import * as controller from './scheduledInvoice.controller.js'
 import { auth } from '../../middlewares/auth.middleware.js'
 import { requireTenant } from '../../middlewares/tenant.middleware.js'
@@ -7,7 +8,7 @@ import { audit } from '../../middlewares/audit.middleware.js'
 
 const router = Router()
 
-router.use(auth, requireTenant, requireModule("invoicing"))
+router.use(auth, requireTenant, requireModule("invoicing"), hasPermission("invoice.create"))
 
 router.post('/', audit({ action: 'CREATE', module: 'SCHEDULED_INVOICE' }), controller.create)
 router.get('/', controller.list)

@@ -1,0 +1,41 @@
+type ScreenUser = { permissions?: string[] | null; companyId?: string | null }
+
+/**
+ * Con qué permiso se abre cada pantalla de la empresa (basta con uno). La API
+ * es la que protege los datos; esto decide qué se muestra. Gana la ruta más
+ * larga: /contabilidad/auditoria antes que /contabilidad.
+ */
+const SCREENS: Record<string, string[]> = {
+  "/": ["invoice.read"],
+  "/facturacion": ["invoice.create"],
+  "/cartera": ["receivable.read"],
+  "/clientes": ["customer.read"],
+  "/compras": ["purchase.read"],
+  "/proveedores": ["supplier.read"],
+  "/notas-credito": ["document.read"],
+  "/notas-debito": ["document.read"],
+  "/documento-soporte": ["document.read"],
+  "/reportes": ["report.read", "accounting.entry.read"],
+  "/usuarios": ["user.read"],
+  "/configuracion": ["company.manage", "resolution.manage", "pos.manage", "accounting.settings.manage"],
+  "/pos": ["pos.sell"],
+  "/contabilidad": ["accounting.entry.read"],
+  "/contabilidad/auditoria": ["accounting.audit.read"],
+  "/contabilidad/saldos-iniciales": ["openingBalance.manage"],
+  "/inventario": ["inventory.read", "product.read"],
+  "/inventario/catalogo": ["product.read"],
+  "/inventario/kits": ["product.read"],
+  "/inventario/existencias": ["inventory.read"],
+  "/inventario/movimientos": ["inventory.read"],
+  "/inventario/bodegas": ["inventory.read"],
+  "/inventario/transferencias": ["inventory.read"],
+  "/inventario/lotes": ["inventory.read"],
+  "/inventario/saldos-iniciales": ["openingBalance.manage"],
+}
+const PATHS = Object.keys(SCREENS).sort((a, b) => b.length - a.length)
+
+export function canOpen(pathname: string, user: ScreenUser | null | undefined): boolean {
+  if (!user || !user.companyId) return true
+  const path = PATHS.find((p) => pathname === p || (p !== "/" && pathname.startsWith(`${p}/`)))
+  return !path || SCREENS[path].some((code) => user.permissions?.includes(code))
+}

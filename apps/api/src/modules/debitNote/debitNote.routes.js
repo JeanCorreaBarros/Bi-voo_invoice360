@@ -1,4 +1,5 @@
 import { Router } from 'express'
+import { hasPermission } from '../../middlewares/permission.middleware.js'
 import * as controller from './debitNote.controller.js'
 import { auth } from '../../middlewares/auth.middleware.js'
 import { requireTenant } from '../../middlewares/tenant.middleware.js'
@@ -9,8 +10,8 @@ const router = Router()
 
 router.use(auth, requireTenant, requireModule("documents"))
 
-router.post('/', audit({ action: 'CREATE', module: 'DEBIT_NOTE' }), controller.create)
-router.get('/', controller.list)
-router.get('/:id', controller.getById)
+router.post('/', hasPermission('document.manage'), audit({ action: 'CREATE', module: 'DEBIT_NOTE' }), controller.create)
+router.get('/', hasPermission('document.read'), controller.list)
+router.get('/:id', hasPermission('document.read'), controller.getById)
 
 export default router

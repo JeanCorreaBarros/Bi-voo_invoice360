@@ -1,4 +1,5 @@
 import express from "express";
+import { hasAnyPermission, hasPermission } from '../../middlewares/permission.middleware.js'
 import * as customerController from "./customer.controller.js";
 import { auth } from "../../middlewares/auth.middleware.js";
 import { requireTenant } from "../../middlewares/tenant.middleware.js";
@@ -7,13 +8,13 @@ const router = express.Router();
 
 router.use(auth, requireTenant);
 
-router.post("/", customerController.create);
-router.get("/", customerController.findAll);
-router.get("/:id", customerController.findById);
-router.put("/:id", customerController.update);
-router.delete("/:id", customerController.deleteCustomer);
+router.post("/", hasAnyPermission('customer.manage', 'invoice.create', 'invoice.update', 'pos.sell'), customerController.create);
+router.get("/", hasAnyPermission('customer.read', 'invoice.create', 'invoice.update', 'pos.sell', 'receivable.read', 'accounting.entry.read'), customerController.findAll);
+router.get("/:id", hasAnyPermission('customer.read', 'invoice.create', 'invoice.update', 'pos.sell', 'receivable.read', 'accounting.entry.read'), customerController.findById);
+router.put("/:id", hasPermission('customer.manage'), customerController.update);
+router.delete("/:id", hasPermission('customer.manage'), customerController.deleteCustomer);
 
-router.patch("/:id/deactivate", customerController.deactivate);
-router.patch("/:id/activate", customerController.activate);
+router.patch("/:id/deactivate", hasPermission('customer.manage'), customerController.deactivate);
+router.patch("/:id/activate", hasPermission('customer.manage'), customerController.activate);
 
 export default router;

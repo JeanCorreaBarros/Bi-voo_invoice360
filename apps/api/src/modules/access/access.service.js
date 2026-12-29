@@ -1,3 +1,5 @@
+import { clearUserAccess } from '../../lib/userAccess.js';
+
 // Role/Permission viven en la BD del tenant (se duplican por empresa).
 export const getRoles = async (db) => {
   return await db.role.findMany({
@@ -49,7 +51,15 @@ async function resolvePermissionIds(db, permissionCodes) {
   return permissions.map((p) => p.id);
 }
 
-export const createRole = async (db, { name, description, permissionCodes }) => {
+// Un rol no puede llevar permisos que no tiene quien lo crea o lo edita.
+function assertOwnPermissions(codes, actor) {
+  if (codes.some((code) => !actor.permissions.includes(code))) {
+    throw new Error('Solo puedes dar o quitar permisos que tú también tienes');
+  }
+}
+
+export const createRole = async (db, { name, description, permissionCodes }, actor) => {
+  assertOwnPermissions(permissionCodes ?? [], actor);
   const trimmedName = name?.trim();
   if (!trimmedName) throw new Error('El nombre del rol es obligatorio');
 
@@ -70,8 +80,15 @@ export const createRole = async (db, { name, description, permissionCodes }) => 
   });
 };
 
-export const updateRole = async (db, roleId, { name, description, permissionCodes }) => {
+export const updateRole = async (db, roleId, { name, description, permissionCodes }, actor) => {
   await assertRoleEditable(db, roleId);
+  const current = (await db.rolePermission.findMany({ where: { roleId }, include: { permission: true } })).map((p) => p.permission.code);
+  if (Array.isArray(permissionCodes)) {
+    assertOwnPermissions([
+      ...permissionCodes.filter((c) => !current.includes(c)),
+      ...current.filter((c) => !permissionCodes.includes(c))
+    ], actor);
+  }
 
   const trimmedName = name?.trim();
   if (trimmedName) {
@@ -84,7 +101,7 @@ export const updateRole = async (db, roleId, { name, description, permissionCode
   // Los permisos llegan como el set completo deseado, así que se reemplazan
   // enteros en vez de hacer diff: se borran los actuales y se crean los
   // nuevos dentro de la misma transacción.
-  return db.$transaction(async (tx) => {
+  const updated = await db.$transaction(async (tx) => {
     if (Array.isArray(permissionCodes)) {
       const permissionIds = await resolvePermissionIds(tx, permissionCodes);
       await tx.rolePermission.deleteMany({ where: { roleId } });
@@ -104,6 +121,8 @@ export const updateRole = async (db, roleId, { name, description, permissionCode
       include: { permissions: { include: { permission: true } } }
     });
   });
+  clearUserAccess();
+  return updated;
 };
 
 export const deleteRole = async (db, roleId) => {

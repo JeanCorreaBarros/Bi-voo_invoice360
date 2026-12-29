@@ -91,8 +91,8 @@ export default function RootLayout({
       <body className="font-sans antialiased min-h-screen">
         <ClientProviders>
           <ProtectedLayout>{children}</ProtectedLayout>
+          <AiChatBubble />
         </ClientProviders>
-        <AiChatBubble />
         <HotToaster />
       </body>
     </html>

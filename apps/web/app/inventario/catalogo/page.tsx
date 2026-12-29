@@ -1,5 +1,7 @@
 "use client"
 
+import { ProductImport } from "@/components/product-import"
+import { useCan } from "@/lib/access"
 import { PlcLoader } from "@/components/plc-loader"
 import { Plus, Search, Edit, Power, ChevronLeft, ChevronRight, Package, AlertTriangle, CheckCircle, XCircle, Tag, Layers, Copy } from "lucide-react"
 import { useState, useEffect } from "react"
@@ -676,6 +678,7 @@ function ProductCard({ product, onEdit, onToggleStatus, index }: {
   onToggleStatus: (p: Product) => void
   index: number
 }) {
+  const can = useCan()
   return (
     <motion.div
       initial={{ opacity: 0, y: 12 }}
@@ -709,7 +712,7 @@ function ProductCard({ product, onEdit, onToggleStatus, index }: {
         </div>
 
         {/* Actions */}
-        <div className="flex gap-2 pt-1">
+        {can("product.update") && <div className="flex gap-2 pt-1">
           <button
             onClick={() => onEdit(product)}
             className="flex-1 flex items-center justify-center gap-1.5 h-10 rounded-xl border border-gray-200 text-gray-700 hover:bg-gray-50 active:scale-95 text-xs font-semibold transition-all"
@@ -726,7 +729,7 @@ function ProductCard({ product, onEdit, onToggleStatus, index }: {
             <Power size={14} />
             {product.active ? "Desactivar" : "Activar"}
           </button>
-        </div>
+        </div>}
       </div>
     </motion.div>
   )
@@ -787,6 +790,7 @@ function Pagination({ page, totalPages, onChange }: { page: number; totalPages: 
    MAIN PAGE
 ───────────────────────────────────────────── */
 export default function CatalogoProductosPage() {
+  const can = useCan()
   const [searchTerm, setSearchTerm] = useState("")
   const [products, setProducts] = useState<Product[]>([])
   const [isLoading, setIsLoading] = useState(true)
@@ -851,7 +855,10 @@ export default function CatalogoProductosPage() {
             {isLoading ? "Cargando…" : `${filteredProducts.length} producto${filteredProducts.length !== 1 ? "s" : ""}`}
           </p>
         </div>
-        <ProductCreateModal onProductCreated={fetchProducts} />
+        {can("product.create") && <div className="flex items-center gap-2">
+          <ProductImport onDone={fetchProducts} />
+          <ProductCreateModal onProductCreated={fetchProducts} />
+        </div>}
       </div>
 
       {/* ── Search ── */}
@@ -918,7 +925,7 @@ export default function CatalogoProductosPage() {
                         <StatusBadge active={product.active} />
                       </td>
                       <td className="px-5 py-4">
-                        <div className="flex items-center gap-1.5 opacity-60 group-hover:opacity-100 transition-opacity">
+                        {can("product.update") && <div className="flex items-center gap-1.5 opacity-60 group-hover:opacity-100 transition-opacity">
                           <button
                             onClick={() => setEditingProduct(product)}
                             className="p-2 rounded-lg hover:bg-gray-100 text-gray-600 transition-colors"
@@ -945,7 +952,7 @@ export default function CatalogoProductosPage() {
                               <Copy className="h-4 w-4" />
                             </button>
                           )}
-                        </div>
+                        </div>}
                       </td>
                     </tr>
                   ))}

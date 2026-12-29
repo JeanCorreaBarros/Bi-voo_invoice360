@@ -1,5 +1,6 @@
 "use client"
 
+import { useCan } from "@/lib/access"
 import { useState, useEffect } from "react"
 import type { Invoice } from "@/lib/invoice-data"
 import {
@@ -41,6 +42,7 @@ interface InvoiceDetailProps {
 }
 
 export function InvoiceDetail({ invoice, onRefresh }: InvoiceDetailProps) {
+  const can = useCan()
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false)
   const [isSending, setIsSending] = useState(false)
   const [selectedStatus, setSelectedStatus] = useState(invoice.status)
@@ -327,10 +329,10 @@ export function InvoiceDetail({ invoice, onRefresh }: InvoiceDetailProps) {
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-48">
-                  <DropdownMenuItem onClick={() => setIsEditDialogOpen(true)}>
+                  {can("invoice.update") && invoice.status !== "Cancelled" && <DropdownMenuItem onClick={() => setIsEditDialogOpen(true)}>
                     <Edit3 className="h-4 w-4 mr-2" />
                     Editar factura
-                  </DropdownMenuItem>
+                  </DropdownMenuItem>}
                   <DropdownMenuItem onClick={handleSendEmail} disabled={isSending}>
                     {isSending
                       ? <Loader2 className="h-4 w-4 mr-2 animate-spin" />
@@ -469,7 +471,7 @@ export function InvoiceDetail({ invoice, onRefresh }: InvoiceDetailProps) {
         {/* Actions — desktop */}
         <div className="mt-5 md:mt-6 flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <button
+            {can("invoice.update") && invoice.status !== "Cancelled" && <button
               type="button"
               onClick={() => setIsEditDialogOpen(true)}
               className="p-2 rounded-lg text-gray-600 flex hover:text-gray-900 hover:bg-gray-100 transition-colors"
@@ -477,7 +479,7 @@ export function InvoiceDetail({ invoice, onRefresh }: InvoiceDetailProps) {
               title="Editar factura"
             >
               <Edit3 className="h-4 w-4" />
-            </button>
+            </button>}
             <button
               type="button"
               onClick={() => setShowDownloadDialog(true)}
@@ -513,7 +515,7 @@ export function InvoiceDetail({ invoice, onRefresh }: InvoiceDetailProps) {
                 <Send className="h-4 w-4" />
               )}
             </button>
-            {invoice.status !== "Paid" && invoice.status !== "Cancelled" && (
+            {can("payment.create") && invoice.status !== "Paid" && invoice.status !== "Cancelled" && (
               <button
                 type="button"
                 onClick={handlePaymentClick}
@@ -531,7 +533,7 @@ export function InvoiceDetail({ invoice, onRefresh }: InvoiceDetailProps) {
               </button>
             )}
           </div>
-          <Select value={selectedStatus} onValueChange={handleStatusChange} disabled={isUpdatingStatus}>
+          <Select value={selectedStatus} onValueChange={handleStatusChange} disabled={isUpdatingStatus || !can("invoice.update", "invoice.cancel")}>
             <SelectTrigger className="w-[180px] hidden md:flex bg-[hsl(209,83%,23%)] text-white border-none">
               <SelectValue placeholder="Seleccionar estado" />
             </SelectTrigger>
@@ -549,7 +551,7 @@ export function InvoiceDetail({ invoice, onRefresh }: InvoiceDetailProps) {
 
         {/* Selector de estado — solo mobile */}
         <div className="mt-4 flex md:hidden">
-          <Select value={selectedStatus} onValueChange={handleStatusChange} disabled={isUpdatingStatus}>
+          <Select value={selectedStatus} onValueChange={handleStatusChange} disabled={isUpdatingStatus || !can("invoice.update", "invoice.cancel")}>
             <SelectTrigger className="w-full h-11 bg-[hsl(209,83%,23%)] text-white border-none">
               <SelectValue placeholder="Seleccionar estado" />
             </SelectTrigger>

@@ -35,7 +35,9 @@ function useProductsSearch() {
             setError(null);
             try {
                 const apiBase = process.env.NEXT_PUBLIC_API_URL || "https://plasticoslc.com/api/";
-                const res = await fetch(`${apiBase}products`);
+                const res = await fetch(`${apiBase}products`, {
+                    headers: { Authorization: `Bearer ${sessionStorage.getItem("token")}` },
+                });
                 if (!res.ok) throw new Error("Error al cargar productos");
                 const data = await res.json();
                 setProducts(Array.isArray(data) ? data.filter((p: Product) => p.active) : []);
@@ -160,7 +162,6 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
     const [signaturePreview, setSignaturePreview] = useState<string | null>(null)
     const [isPrinting, setIsPrinting] = useState(false)
     const [isDownloading, setIsDownloading] = useState(false)
-    const [isEmitting, setIsEmitting] = useState(false)
     const [isSavingDraft, setIsSavingDraft] = useState(false)
     const [showDownloadDialog, setShowDownloadDialog] = useState(false)
     const [currentInvoiceId, setCurrentInvoiceId] = useState<number | null>(null)
@@ -309,7 +310,7 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
             try {
                 const token = getToken();
                 const apiBase = process.env.NEXT_PUBLIC_API_URL || "https://plasticoslc.com/api/";
-                const res = await fetch(`${apiBase}users?page=1&limit=10`, {
+                const res = await fetch(`${apiBase}invoices/sellers`, {
                     method: "GET",
                     headers: {
                         "Authorization": `Bearer ${token}`,
@@ -464,64 +465,6 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
         setTotal(newSubtotal + newImpuestos)
     }, [items])
 
-    // useEffect para visualizar el payload en consola en tiempo real
-    useEffect(() => {
-        const payload = {
-            orderId: invoiceId,
-            orderPrefix: getOrderPrefix(),
-            orderResolution: "RES-2026-001",
-            userId: getUserId(),
-            orderDate: fecha ? new Date(fecha).toISOString() : new Date().toISOString(),
-            orderReceiverNit: identificacion || "",
-            orderReceiverName: cliente || "",
-            orderReceiverAddress: direccion || "",
-            orderReceiverPhone: telefono || "",
-            orderTotalDesc: descuento || 0,
-            orderSubtotalBeforeTax: subtotal || 0,
-            orderTotalBeforeTax: subtotal || 0,
-            orderTotalTax: impuestos || 0,
-            orderTaxPer: items && items[0] ? String(items[0].impuesto).replace("%", "") : "0",
-            orderTotalAfterTax: total || 0,
-            orderAmountPaid: total || 0,
-            orderTotalAmountDue: total || 0,
-            note: notes,
-            cufe: typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `cufe-${Date.now()}`,
-            paymentForms: getPaymentForm(),
-            paymentMethods: getPaymentMethod(),
-            retencion: retencion || "0",
-            reteica: Number(reteica) || 0,
-            reteiva: Number(reteiva) || 0,
-            autoretencion: Number(autoretencion) || 0,
-            ciiu: 0,
-            plazoPago: getPlazoPago(),
-            vencimiento: getPlazoPago(),
-            status: invoiceStatus,
-            items: items.map((it) => {
-                const baseTotal = (Number(it.precio) || 0) * (Number(it.cantidad) || 0)
-                const itemDescAmount = Math.min(Number(it.descuento) || 0, baseTotal)
-                const totalAfterDiscount = baseTotal - itemDescAmount
-                const taxPercent = Number(String(it.impuesto || "0").replace("%", "")) || 0
-                const taxAmount = totalAfterDiscount * (taxPercent / 100)
-                const finalAmount = totalAfterDiscount + taxAmount
-                return {
-                    productId: it.productId || it.referencia || `ITEM-${Date.now()}`,
-                    itemCode: it.referencia || `ITEM-${Date.now()}`,
-                    quantity: 0,
-                    orderPrefix: getOrderPrefix(),
-                    orderResolution: "RES-2026-001",
-                    reference: it.referencia || "",
-                    itemName: it.descripcion || it.referencia || "",
-                    descripcion: it.descripcion || "",
-                    orderItemQuantity: Number(it.cantidad) || 0,
-                    orderItemPrice: Number(it.precio) || 0,
-                    orderItemIva: Number(taxAmount.toFixed(2)),
-                    orderItemDesc: Number(itemDescAmount.toFixed(2)),
-                    orderItemFinalAmount: Number(finalAmount.toFixed(2)),
-                }
-            })
-        }
-        console.log("📋 Payload en tiempo real:", payload)
-    }, [cliente, identificacion, telefono, email, direccion, fecha, formaPago, medioPago, subtotal, impuestos, descuento, total, items, tipoDocumento, notes, invoiceId, retencion, reteica, reteiva, autoretencion])
 
     const addItem = () => {
         setItems([
@@ -816,22 +759,21 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
                     }
                 })
             }
-            const res = await fetch(`https://plasticoslc.com/api/invoices/${invoiceId}`, {
+            const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || "https://plasticoslc.com/api/"}invoices/${invoiceId}`, {
                 method: "PUT",
                 headers: myHeaders,
                 body: JSON.stringify(payload),
             })
 
             if (!res.ok) {
-                const txt = await res.text().catch(() => "")
-                console.error("Error saving draft:", res.status, txt)
-                toast.error("Error guardando borrador. Revisa la consola.")
+                const data = await res.json().catch(() => null)
+                toast.error(data?.message || "No se pudieron guardar los cambios")
                 return
             }
 
             const created = await res.json().catch(() => null)
             if (created) {
-                toast.success("Borrador actualizado exitosamente!")
+                toast.success("Factura actualizada")
 
                 // Limpiar campos y cerrar
                 setCliente("");
@@ -863,100 +805,9 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
             }
         } catch (err) {
             console.error("Error saving draft:", err)
-            toast.error("Error guardando borrador. Revisa la consola.")
+            toast.error("No hay conexión. No se guardaron los cambios")
         } finally {
             setIsSavingDraft(false)
-        }
-    }
-
-    const handleEmitInvoice = async () => {
-        setIsEmitting(true)
-        const token = getToken();
-        const myHeaders = new Headers();
-        myHeaders.append("Content-Type", "application/json");
-        if (token) myHeaders.append("Authorization", `Bearer ${token}`);
-
-        try {
-            const payload = {
-                orderId: invoiceId,
-                orderPrefix: getOrderPrefix(),
-                orderResolution: "RES-2026-001",
-                userId: getUserId(),
-                orderDate: fecha ? new Date(fecha).toISOString() : new Date().toISOString(),
-                orderReceiverNit: identificacion || "",
-                orderReceiverName: cliente || "",
-                orderReceiverAddress: direccion || "",
-                orderReceiverPhone: telefono || "",
-                orderReceiverEmail: email || "",
-                orderTotalDesc: descuento || 0,
-                orderSubtotalBeforeTax: subtotal || 0,
-                orderTotalBeforeTax: subtotal || 0,
-                orderTotalTax: impuestos || 0,
-                orderTaxPer: items && items[0] ? String(items[0].impuesto).replace("%", "") : "0",
-                orderTotalAfterTax: total || 0,
-                orderAmountPaid: total || 0,
-                orderTotalAmountDue: total || 0,
-                sellerId: vendedor || "",
-                note: notes,
-                cufe: typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `cufe-${Date.now()}`,
-                paymentForms: getPaymentForm(),
-                paymentMethods: getPaymentMethod(),
-                retencion: retencion || "0",
-                reteica: Number(reteica) || 0,
-                reteiva: Number(reteiva) || 0,
-                autoretencion: Number(autoretencion) || 0,
-                ciiu: 2,
-                plazoPago: getPlazoPago(),
-                vencimiento: getPlazoPago(),
-                status: "PENDING",
-                items: items.map((it) => {
-                    const baseTotal = (Number(it.precio) || 0) * (Number(it.cantidad) || 0)
-                    const itemDescAmount = Math.min(Number(it.descuento) || 0, baseTotal)
-                    const totalAfterDiscount = baseTotal - itemDescAmount
-                    const taxPercent = Number(String(it.impuesto || "0").replace("%", "")) || 0
-                    const taxAmount = totalAfterDiscount * (taxPercent / 100)
-                    const finalAmount = totalAfterDiscount + taxAmount
-                    return {
-                        productId: it.productId || it.referencia || `ITEM-${Date.now()}`,
-                        itemCode: it.referencia || `ITEM-${Date.now()}`,
-                        quantity: 0,
-                        orderPrefix: getOrderPrefix(),
-                        orderResolution: "RES-2026-001",
-                        reference: it.referencia || "",
-                        itemName: it.descripcion || it.referencia || "",
-                        descripcion: it.descripcion || "",
-                        orderItemQuantity: Number(it.cantidad) || 0,
-                        orderItemPrice: Number(it.precio) || 0,
-                        orderItemIva: Number(taxAmount.toFixed(2)),
-                        orderItemDesc: Number(itemDescAmount.toFixed(2)),
-                        orderItemFinalAmount: Number(finalAmount.toFixed(2)),
-                    }
-                })
-            }
-            const res = await fetch(`https://plasticoslc.com/api/invoices/${invoiceId}`, {
-                method: "PUT",
-                headers: myHeaders,
-                body: JSON.stringify(payload),
-            })
-
-            if (!res.ok) {
-                const txt = await res.text().catch(() => "")
-                console.error("Error emitting invoice:", res.status, txt)
-                toast.error("Error emitiendo factura. Revisa la consola.")
-                return
-            }
-
-            const result = await res.json().catch(() => null)
-            if (result) {
-                toast.success("Factura emitida exitosamente!")
-                onSave?.()
-                onClose()
-            }
-        } catch (err) {
-            console.error("Error emitting invoice:", err)
-            toast.error("Error emitiendo factura. Revisa la consola.")
-        } finally {
-            setIsEmitting(false)
         }
     }
 
@@ -1177,7 +1028,7 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
                             {logoPreview || company?.logo ? (
                                 <div className="relative w-full h-full">
                                     <Image
-                                        src={logoPreview || (company?.logo ? `https://plasticoslc.com${company.logo}` : "/placeholder.svg")}
+                                        src={logoPreview || (company?.logo ? `${(process.env.NEXT_PUBLIC_API_URL || "https://plasticoslc.com/api/").replace("/api/", "")}${company.logo}` : "/placeholder.svg")}
                                         alt="Logo de la empresa"
                                         fill
                                         className="object-contain bg-white"
@@ -1205,10 +1056,10 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
 
                         <div className="flex-1 px-8 my-4 md:my-0">
                             <div className="text-center">
-                                <h2 className="text-lg font-semibold">{company?.tradeName || company?.businessName || 'PlasticosLC'}</h2>
+                                <h2 className="text-lg font-semibold">{company?.tradeName || company?.businessName || ''}</h2>
                                 <p className="text-gray-600">NIT: {company?.nit || '900.123.456-7'}{company?.dv ? `-${company.dv}` : ''}</p>
-                                <p className="text-gray-600">{company?.email || 'contacto@PlasticosLC.com'}</p>
-                                <p className="text-gray-600">{company?.address || 'Calle 123 #45-67, Bogotá'}</p>
+                                <p className="text-gray-600">{company?.email || ''}</p>
+                                <p className="text-gray-600">{company?.address || ''}</p>
                             </div>
                         </div>
                         <div className="w-full md:w-48 flex flex-col items-center md:items-start">
@@ -2148,9 +1999,6 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
                             <div className="flex gap-2 ml-auto">
                                 <Button variant="outline" onClick={handleSaveDraft} disabled={isSavingDraft}>
                                     <Save className="w-4 h-4 mr-1" /> Guardar
-                                </Button>
-                                <Button onClick={handleEmitInvoice} disabled={isEmitting} className="hidden">
-                                    <Send className="w-4 h-4 mr-1" /> Emitir
                                 </Button>
                             </div>
                         )}

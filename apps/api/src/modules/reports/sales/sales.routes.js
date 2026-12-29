@@ -1,4 +1,5 @@
 import { Router } from "express"
+import { hasPermission } from '../../../middlewares/permission.middleware.js'
 import {
   getSalesSummary,
   getSalesList,
@@ -12,7 +13,7 @@ import { requireModule } from "../../../lib/subscription.js"
 
 const router = Router()
 
-router.use(auth, requireTenant, requireModule("reports"))
+router.use(auth, requireTenant, requireModule("reports"), hasPermission("report.read"))
 
 router.get("/summary", getSalesSummary)
 router.get("/list", getSalesList)

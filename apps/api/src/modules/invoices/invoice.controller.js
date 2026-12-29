@@ -3,7 +3,7 @@ import * as service from './invoice.service.js'
 export async function create(req, res) {
   try {
 
-    const invoice = await service.createInvoice(req.db, req.body)
+    const invoice = await service.createInvoice(req.db, { ...req.body, userId: req.user.id })
 
     res.status(201).json({
       ok: true,
@@ -28,7 +28,7 @@ export const update = async (req, res) => {
     const invoice = await service.updateInvoice(
       req.db,
       Number(id),
-      req.body
+      { ...req.body, userId: req.user.id }
     )
 
     res.json({
@@ -44,6 +44,14 @@ export const update = async (req, res) => {
 }
 
 
+
+export async function sellers(req, res) {
+  try {
+    res.json({ ok: true, data: await service.listSellers(req.db) })
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message })
+  }
+}
 
 export async function list(req, res) {
   try {

@@ -1,5 +1,6 @@
 "use client"
 
+import { useCan } from "@/lib/access"
 import { useEffect, useState } from "react"
 import toast, { Toaster } from "react-hot-toast"
 import { Plus, Warehouse as WarehouseIcon, Star, Power, MapPin } from "lucide-react"
@@ -35,6 +36,7 @@ function getToken() {
 }
 
 export default function BodegasPage() {
+  const can = useCan()
   const [warehouses, setWarehouses] = useState<Warehouse[]>([])
   const [stockData, setStockData] = useState<StockByWarehouse[]>([])
   const [loading, setLoading] = useState(true)
@@ -116,7 +118,7 @@ export default function BodegasPage() {
           <h1 className="text-xl sm:text-2xl font-bold text-gray-900">Bodegas</h1>
           <p className="text-sm text-gray-500">Sucursales y centros de distribución de la empresa</p>
         </div>
-        <Dialog open={open} onOpenChange={setOpen}>
+        {can("warehouse.manage") && <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger asChild>
             <Button className="bg-[hsl(209,79%,35%)] hover:bg-[hsl(209,79%,30%)] rounded-xl gap-2">
               <Plus className="h-4 w-4" /> Nueva Bodega
@@ -149,7 +151,7 @@ export default function BodegasPage() {
               </Button>
             </DialogFooter>
           </DialogContent>
-        </Dialog>
+        </Dialog>}
       </div>
 
       {loading ? (
@@ -183,7 +185,7 @@ export default function BodegasPage() {
                       )}
                     </div>
                   </div>
-                  {!w.isDefault && (
+                  {can("warehouse.manage") && !w.isDefault && (
                     <Button
                       variant="ghost"
                       size="sm"

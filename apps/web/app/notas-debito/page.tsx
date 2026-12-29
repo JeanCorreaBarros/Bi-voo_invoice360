@@ -1,5 +1,6 @@
 "use client"
 
+import { useCan } from "@/lib/access"
 import { useEffect, useState } from "react"
 import toast, { Toaster } from "react-hot-toast"
 import { Plus, FilePlus2, X } from "lucide-react"
@@ -157,6 +158,7 @@ function CreateDialog({ onCreated }: { onCreated: () => void }) {
 }
 
 export default function NotasDebitoPage() {
+  const can = useCan()
   const [notes, setNotes] = useState<DebitNote[]>([])
   const [loading, setLoading] = useState(true)
 
@@ -187,7 +189,7 @@ export default function NotasDebitoPage() {
               <h1 className="text-xl sm:text-2xl font-bold text-gray-900">Notas Débito</h1>
               <p className="text-sm text-gray-500">Cobros adicionales y ajustes al alza sobre facturas emitidas</p>
             </div>
-            <CreateDialog onCreated={fetchNotes} />
+            {can("document.manage") && <CreateDialog onCreated={fetchNotes} />}
           </div>
 
           {loading ? (

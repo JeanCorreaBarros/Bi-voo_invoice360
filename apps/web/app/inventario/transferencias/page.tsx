@@ -1,5 +1,6 @@
 "use client"
 
+import { useCan } from "@/lib/access"
 import { useEffect, useState } from "react"
 import toast, { Toaster } from "react-hot-toast"
 import { ArrowRightLeft } from "lucide-react"
@@ -33,6 +34,7 @@ function getToken() {
 }
 
 export default function TransferenciasPage() {
+  const can = useCan()
   const [warehouses, setWarehouses] = useState<Warehouse[]>([])
   const [products, setProducts] = useState<Product[]>([])
   const [transfers, setTransfers] = useState<Transfer[]>([])
@@ -111,7 +113,7 @@ export default function TransferenciasPage() {
         <p className="text-sm text-gray-500">Mueve existencias de una bodega a otra sin afectar el stock total</p>
       </div>
 
-      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
+      {can("inventory.adjust") && <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="space-y-1.5">
             <Label className="text-[11px] font-bold text-gray-500 uppercase tracking-widest">Producto</Label>
@@ -185,7 +187,7 @@ export default function TransferenciasPage() {
         >
           <ArrowRightLeft className="h-4 w-4" /> {submitting ? "Transfiriendo..." : "Registrar Transferencia"}
         </Button>
-      </div>
+      </div>}
 
       <div>
         <h2 className="text-sm font-bold text-gray-700 mb-3">Historial de transferencias</h2>

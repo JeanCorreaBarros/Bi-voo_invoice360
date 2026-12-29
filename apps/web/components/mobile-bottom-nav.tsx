@@ -119,7 +119,7 @@ export function MobileBottomNav() {
         <div className="relative flex items-center justify-around h-16 px-1">
           {(isMasterUser(user)
             ? masterTabs.filter((tab) => !tab.permission || user?.permissions?.includes(tab.permission))
-            : mainTabs
+            : visibleNavItems(mainTabs, user)
           ).map((tab) => {
             const active = isActive(tab.href)
             return (

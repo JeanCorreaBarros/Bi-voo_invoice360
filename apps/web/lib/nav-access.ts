@@ -6,6 +6,8 @@
  * le sirven de nada. Solo ve lo que sí puede operar.
  */
 
+import { canOpen } from "./screens"
+
 export interface NavUser {
   permissions?: string[] | null
   modules?: string[] | null
@@ -14,6 +16,7 @@ export interface NavUser {
 
 export interface NavItem {
   label: string
+  href?: string
   permission?: string
   /**
    * Permiso que se exige SOLO a la cuenta master, para ítems que también
@@ -73,6 +76,7 @@ export function visibleNavItems<T extends NavItem>(items: T[], user: NavUser | n
 
   return items.filter((item) => {
     if (item.permission && !user?.permissions?.includes(item.permission)) return false
+    if (item.href && !canOpen(item.href, user)) return false
 
     // Sin lista de módulos (sesión abierta antes de que existieran los planes)
     // no se oculta nada: el backend sigue siendo quien bloquea de verdad, y es

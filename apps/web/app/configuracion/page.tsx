@@ -7,6 +7,9 @@ import { motion, AnimatePresence } from "framer-motion"
 import { MobileBottomNav } from "@/components/mobile-bottom-nav"
 import { useBranding } from "@/lib/branding-context"
 import { useAuth } from "@/lib/auth-context"
+import { useCan } from "@/lib/access"
+import type { NavUser } from "@/lib/nav-access"
+import { PosSettings } from "@/components/pos-settings"
 import {
   SaveIcon,
   PlusIcon,
@@ -27,6 +30,7 @@ import {
   Search,
   Pencil,
   MessageCircle,
+  Store,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -66,7 +70,7 @@ interface Resolution {
   companyId: number | null
 }
 
-type TabId = "info-general" | "legal" | "contacto" | "ubicacion" | "resoluciones" | "integracion-ia"
+type TabId = "info-general" | "legal" | "contacto" | "ubicacion" | "resoluciones" | "pos" | "integracion-ia"
 
 const MOBILE_TABS: { id: TabId; label: string; icon: React.ReactNode; short: string }[] = [
   { id: "info-general", icon: <Building2 size={18} />, label: "Información General", short: "Info" },
@@ -74,6 +78,7 @@ const MOBILE_TABS: { id: TabId; label: string; icon: React.ReactNode; short: str
   { id: "contacto",     icon: <Phone size={18} />,     label: "Contacto",             short: "Contacto" },
   { id: "ubicacion",    icon: <MapPin size={18} />,    label: "Ubicación",            short: "Ubicación" },
   { id: "resoluciones", icon: <FileText size={18} />,  label: "Resoluciones",         short: "Resoluc." },
+  { id: "pos",          icon: <Store size={18} />,     label: "Punto de venta",       short: "POS" },
   { id: "integracion-ia", icon: <Bot size={18} />,     label: "Integración IA",       short: "IA" },
 ]
 
@@ -232,7 +237,24 @@ export default function ConfiguracionPage() {
   // La cuenta de plataforma no pertenece a ninguna empresa: todo lo que sale
   // de la BD del tenant (resoluciones, IA) le está vedado.
   const isTenantUser = Boolean(user?.companyId)
-  const [activeTab, setActiveTab] = useState<TabId>("info-general")
+  const can = useCan()
+  const modules = (user as NavUser | null)?.modules
+  // Cada pestaña pide su propio permiso: quien configura el POS no tiene por
+  // qué ver los datos de la empresa.
+  const tabs = MOBILE_TABS.filter(({ id }) => {
+    if (id === "pos") return isTenantUser && can("pos.manage") && (!modules || modules.includes("pos"))
+    if (id === "resoluciones") return can("resolution.manage")
+    if (id === "integracion-ia") return can("accounting.settings.manage")
+    return can("company.manage")
+  })
+  const [chosenTab, setActiveTab] = useState<TabId>("info-general")
+  const activeTab = tabs.some((t) => t.id === chosenTab) ? chosenTab : tabs[0]?.id ?? "info-general"
+
+  // Enlaces directos desde otras pantallas: /configuracion#pos
+  useEffect(() => {
+    const id = window.location.hash.slice(1)
+    if (MOBILE_TABS.some((t) => t.id === id)) setActiveTab(id as TabId)
+  }, [])
   const [showNewResForm, setShowNewResForm] = useState(false)
 
   const [empresaData, setEmpresaData] = useState({
@@ -371,8 +393,8 @@ export default function ConfiguracionPage() {
     // plataforma no tiene ninguna y la API le responde 403. Pedirlos igual
     // solo producía dos toasts de error en cada carga.
     if (isTenantUser) {
-      cargarResoluciones()
-      cargarAISettings()
+      if (can("resolution.manage")) cargarResoluciones()
+      if (can("accounting.settings.manage")) cargarAISettings()
     }
   }, [isTenantUser])
 
@@ -687,14 +709,14 @@ export default function ConfiguracionPage() {
               >
                 <motion.div className="flex items-center justify-between mb-6" variants={itemVariants}>
                   <h1 className="text-2xl font-bold">Configuración</h1>
-                  <Button
+                  {can("company.manage") && <Button
                     onClick={guardarDatosEmpresa}
                     disabled={isLoadingCompany || isSavingCompany}
                     className="bg-blue-600 hover:bg-blue-700 hover:scale-95 text-white"
                   >
                     <SaveIcon className="mr-2 h-4 w-4" />
                     {empresaId ? "Actualizar empresa" : "Guardar empresa"}
-                  </Button>
+                  </Button>}
                 </motion.div>
 
                 {!isTenantUser && (
@@ -728,14 +750,9 @@ export default function ConfiguracionPage() {
                     </p>
                   </div>
                 ) : (
-                <Tabs defaultValue="info-general" className="w-full">
+                <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as TabId)} className="w-full">
                   <TabsList className="mb-6">
-                    <TabsTrigger value="info-general">Información General</TabsTrigger>
-                    <TabsTrigger value="legal">Representante Legal</TabsTrigger>
-                    <TabsTrigger value="contacto">Contacto</TabsTrigger>
-                    <TabsTrigger value="ubicacion">Ubicación</TabsTrigger>
-                    <TabsTrigger value="resoluciones">Resoluciones</TabsTrigger>
-                    <TabsTrigger value="integracion-ia">Integración IA</TabsTrigger>
+                    {tabs.map((t) => <TabsTrigger key={t.id} value={t.id}>{t.label}</TabsTrigger>)}
                   </TabsList>
 
                   <TabsContent value="info-general">
@@ -993,6 +1010,13 @@ export default function ConfiguracionPage() {
                         </CardContent>
                       </Card>
                     </motion.div>
+                  </TabsContent>
+
+                  <TabsContent value="pos">
+                    <Card className="shadow-xl">
+                      <CardHeader><CardTitle>Punto de venta</CardTitle></CardHeader>
+                      <CardContent><PosSettings /></CardContent>
+                    </Card>
                   </TabsContent>
 
                   <TabsContent value="resoluciones">
@@ -1339,7 +1363,7 @@ export default function ConfiguracionPage() {
       {/* ── Sticky top bar ── */}
       <div className="sticky top-0 z-20 bg-white border-b border-gray-100 shadow-sm px-4 py-3 flex items-center justify-between">
         <h1 className="text-base font-bold text-gray-900 tracking-tight">Configuración</h1>
-        <Button
+        {can("company.manage") && <Button
           onClick={guardarDatosEmpresa}
           disabled={isLoadingCompany || isSavingCompany}
           size="sm"
@@ -1347,13 +1371,13 @@ export default function ConfiguracionPage() {
         >
           <SaveIcon className="mr-1.5 h-3.5 w-3.5" />
           {isSavingCompany ? "Guardando…" : empresaId ? "Actualizar" : "Guardar"}
-        </Button>
+        </Button>}
       </div>
 
       {/* ── Tab bar ── */}
       <div className="sticky top-[57px] z-10 bg-white border-b border-gray-100">
         <div className="flex overflow-x-auto scrollbar-hide px-2 py-1 gap-1">
-          {MOBILE_TABS.map((tab) => {
+          {tabs.map((tab) => {
             const active = activeTab === tab.id
             return (
               <button
@@ -1622,6 +1646,8 @@ export default function ConfiguracionPage() {
             )}
 
             {/* ── RESOLUCIONES ── */}
+            {activeTab === "pos" && <PosSettings />}
+
             {activeTab === "resoluciones" && (
               <div className="space-y-4">
                 <div className="flex items-center justify-between">

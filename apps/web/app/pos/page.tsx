@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import toast from "react-hot-toast"
 import { useAuth } from "@/lib/auth-context"
+import Link from "next/link"
+import { useCan } from "@/lib/access"
 import { DashboardHeader } from "@/components/dashboard-header"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -58,6 +60,8 @@ export default function PosPage() {
   const [sessionLoading, setSessionLoading] = useState(true)
   const [openShiftDialog, setOpenShiftDialog] = useState(false)
   const [closeShiftDialog, setCloseShiftDialog] = useState(false)
+  const [configured, setConfigured] = useState(true)
+  const can = useCan()
 
   const [products, setProducts] = useState<PosProduct[]>([])
   const [productsLoading, setProductsLoading] = useState(false)
@@ -77,6 +81,7 @@ export default function PosPage() {
     try {
       const data = await authFetch("pos/shifts/current")
       setSession(data.session)
+      setConfigured(data.configured)
     } catch (err: any) {
       toast.error(err.message || "No se pudo cargar el turno de caja")
     } finally {
@@ -243,7 +248,7 @@ export default function PosPage() {
             </Badge>
           )}
         </div>
-        {!sessionLoading && (
+        {!sessionLoading && can("pos.shift.manage") && (
           session ? (
             <Button variant="outline" size="sm" onClick={() => setCloseShiftDialog(true)}>
               <Lock className="h-3.5 w-3.5 mr-1.5" />
@@ -257,6 +262,15 @@ export default function PosPage() {
           )
         )}
       </div>
+
+      {!configured && (
+        <p className="mx-4 lg:mx-6 mt-4 text-sm text-amber-900 bg-amber-50 border border-amber-100 rounded-xl px-4 py-3">
+          Para vender falta elegir la numeración del POS.{" "}
+          {can("pos.manage")
+            ? <Link href="/configuracion#pos" className="font-semibold underline">Configurar ahora</Link>
+            : "Pídelo al administrador de tu empresa."}
+        </p>
+      )}
 
       <div className="flex-1 flex flex-col lg:flex-row gap-4 p-4 lg:p-6 max-w-[1600px] mx-auto w-full">
         {/* Catálogo */}

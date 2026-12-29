@@ -1,5 +1,6 @@
 "use client"
 
+import { useCan } from "@/lib/access"
 import { useState } from "react"
 import { motion } from "framer-motion"
 
@@ -40,12 +41,14 @@ interface ReporteConfig {
   icon: any
   usarFechas?: boolean
   usarFechaCorte?: boolean
+  permiso: string
   descargas: Descarga[]
 }
 
 const REPORTES: ReporteConfig[] = [
   {
     id: "resumen_ventas",
+    permiso: "report.read",
     nombre: "Resumen de Ventas",
     descripcion: "Facturas emitidas en el periodo, con subtotales e impuestos",
     icon: TrendingUp,
@@ -58,6 +61,7 @@ const REPORTES: ReporteConfig[] = [
   },
   {
     id: "balance_general",
+    permiso: "accounting.entry.read",
     nombre: "Balance General",
     descripcion: "Activo, pasivo y patrimonio de la empresa a la fecha de corte",
     icon: PieChart,
@@ -69,6 +73,7 @@ const REPORTES: ReporteConfig[] = [
   },
   {
     id: "estado_resultados",
+    permiso: "accounting.entry.read",
     nombre: "Estado de Resultados",
     descripcion: "Ingresos, costos y gastos del periodo, con la utilidad neta",
     icon: BarChart3,
@@ -80,6 +85,7 @@ const REPORTES: ReporteConfig[] = [
   },
   {
     id: "balance_comprobacion",
+    permiso: "accounting.entry.read",
     nombre: "Balance de Comprobación",
     descripcion: "Saldos deudores y acreedores de todas las cuentas contables",
     icon: FileText,
@@ -87,6 +93,7 @@ const REPORTES: ReporteConfig[] = [
   },
   {
     id: "resumen_compras",
+    permiso: "purchase.read",
     nombre: "Resumen de Compras",
     descripcion: "Compras registradas a proveedores en el periodo seleccionado",
     icon: ShoppingCart,
@@ -115,6 +122,9 @@ function formatoExtension(tipo: FormatoDescarga) {
 }
 
 export default function ReportesPage() {
+  const can = useCan()
+  // Cada reporte pide el mismo permiso que su descarga en la API.
+  const reportes = REPORTES.filter((r) => can(r.permiso))
   const [error, setError] = useState<string | null>(null)
   const [showFilters, setShowFilters] = useState(false)
   const [downloadingKey, setDownloadingKey] = useState<string | null>(null)
@@ -315,7 +325,7 @@ export default function ReportesPage() {
 
         {/* Reportes Grid */}
         <motion.div layout className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {REPORTES.map((reporte, index) => (
+          {reportes.map((reporte, index) => (
             <motion.div
               key={reporte.id}
               initial={{ opacity: 0, y: 10 }}

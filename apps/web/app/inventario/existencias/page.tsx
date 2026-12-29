@@ -1,5 +1,6 @@
 "use client"
 
+import { useCan } from "@/lib/access"
 import { useEffect, useState } from "react"
 import toast, { Toaster } from "react-hot-toast"
 import { Search, SlidersHorizontal, CheckCircle, AlertTriangle, XCircle, TrendingUp } from "lucide-react"
@@ -148,6 +149,7 @@ function AdjustDialog({ product, onClose, onAdjusted }: {
 }
 
 export default function ExistenciasPage() {
+  const can = useCan()
   const [items, setItems] = useState<StockItem[]>([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState("")
@@ -247,9 +249,9 @@ export default function ExistenciasPage() {
                     <td className="px-4 py-3 text-sm font-bold text-gray-900">{money(p.value)}</td>
                     <td className="px-4 py-3"><StatusBadge status={p.status} /></td>
                     <td className="px-4 py-3">
-                      <Button size="sm" variant="outline" onClick={() => setAdjusting(p)} className="h-8 text-xs">
+                      {can("inventory.adjust") && <Button size="sm" variant="outline" onClick={() => setAdjusting(p)} className="h-8 text-xs">
                         Ajustar
-                      </Button>
+                      </Button>}
                     </td>
                   </tr>
                 ))}

@@ -7,15 +7,16 @@ import { DashboardHeader } from "@/components/dashboard-header"
 import { MobileBottomNav } from "@/components/mobile-bottom-nav"
 import { useAuth } from "@/lib/auth-context"
 import type { NavUser } from "@/lib/nav-access"
+import { canOpen as canOpenScreen } from "@/lib/screens"
 import { MANUAL, type Topic } from "./content"
 
-const TOPICS = MANUAL.flatMap((s) => s.topics.map((t) => ({ ...t, section: s.title })))
+const ALL_TOPICS = MANUAL.flatMap((s) => s.topics)
 
 const normalize = (t: string) => t.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "")
 // Se busca por comienzo de palabra: "iva" no debe encontrar "activa".
 const plain = (t: Topic) =>
   " " + normalize([t.title, t.where, t.intro, ...(t.steps ?? []), ...(t.notes ?? [])].join(" ")).replace(/[^a-z0-9]+/g, " ")
-const INDEX = new Map(TOPICS.map((t) => [t.id, plain(t)]))
+const INDEX = new Map(ALL_TOPICS.map((t) => [t.id, plain(t)]))
 
 function Rich({ text }: { text: string }) {
   return (
@@ -27,7 +28,13 @@ function Rich({ text }: { text: string }) {
 
 export default function ManualPage() {
   const user = useAuth().user as NavUser | null
-  const [topicId, setTopicId] = useState(TOPICS[0].id)
+  // Sin sesión se lee todo menos los temas internos.
+  const sections = useMemo(
+    () => MANUAL.map((s) => ({ ...s, topics: s.topics.filter((t) => user || !t.internal) })).filter((s) => s.topics.length > 0),
+    [user],
+  )
+  const topics = sections.flatMap((s) => s.topics.map((t) => ({ ...t, section: s.title })))
+  const [topicId, setTopicId] = useState(ALL_TOPICS[0].id)
   const [search, setSearch] = useState("")
   const indexRef = useRef<HTMLElement>(null)
 
@@ -35,7 +42,7 @@ export default function ManualPage() {
   useEffect(() => {
     const read = () => {
       const id = window.location.hash.slice(1)
-      if (TOPICS.some((t) => t.id === id)) setTopicId(id)
+      if (ALL_TOPICS.some((t) => t.id === id)) setTopicId(id)
     }
     read()
     window.addEventListener("hashchange", read)
@@ -60,19 +67,20 @@ export default function ManualPage() {
 
   const words = normalize(search).split(/[^a-z0-9]+/).filter(Boolean)
   const visible = useMemo(
-    () => MANUAL
+    () => sections
       .map((s) => ({ ...s, topics: s.topics.filter((t) => words.every((w) => INDEX.get(t.id)!.includes(` ${w}`))) }))
       .filter((s) => s.topics.length > 0),
-    [search], // eslint-disable-line react-hooks/exhaustive-deps
+    [search, sections], // eslint-disable-line react-hooks/exhaustive-deps
   )
 
-  const position = TOPICS.findIndex((t) => t.id === topicId)
-  const topic = TOPICS[position]
-  const previous = TOPICS[position - 1]
-  const next = TOPICS[position + 1]
+  const found = topics.findIndex((t) => t.id === topicId)
+  const position = Math.max(0, found)
+  const topic = topics[position]
+  const previous = topics[position - 1]
+  const next = topics[position + 1]
 
   const outOfPlan = Boolean(topic.module && user?.modules && !user.modules.includes(topic.module))
-  const canOpen = topic.href && !outOfPlan && (!topic.permission || user?.permissions?.includes(topic.permission))
+  const canOpen = user && topic.href && !outOfPlan && canOpenScreen(topic.href, user)
 
   const list = (
     <nav aria-label="Temas del manual" className="space-y-4">
@@ -87,9 +95,9 @@ export default function ManualPage() {
               key={t.id}
               type="button"
               onClick={() => open(t.id)}
-              aria-current={t.id === topicId ? "page" : undefined}
+              aria-current={t.id === topic.id ? "page" : undefined}
               className={`w-full text-left px-3 py-2 rounded-lg text-sm transition-colors ${
-                t.id === topicId ? "bg-[hsl(209,79%,35%)] text-white font-semibold" : "text-gray-700 hover:bg-gray-100"
+                t.id === topic.id ? "bg-[hsl(209,79%,35%)] text-white font-semibold" : "text-gray-700 hover:bg-gray-100"
               }`}
             >
               {t.title}
@@ -102,7 +110,14 @@ export default function ManualPage() {
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] flex flex-col">
-      <DashboardHeader />
+      {user ? <DashboardHeader /> : (
+        <header className="sticky top-0 z-30 h-14 px-4 md:px-6 flex items-center justify-between bg-white border-b border-gray-100">
+          <span className="font-bold text-[hsl(209,79%,27%)]">Bi360</span>
+          <Link href="/" className="inline-flex items-center h-9 px-4 rounded-xl bg-[hsl(209,79%,35%)] text-white text-sm font-semibold hover:bg-[hsl(209,79%,30%)]">
+            Iniciar sesión
+          </Link>
+        </header>
+      )}
 
       <main className="flex-1 w-full max-w-6xl mx-auto p-4 md:p-6 lg:p-8 pb-24 lg:pb-8 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
@@ -112,10 +127,16 @@ export default function ManualPage() {
             </h1>
             <p className="text-sm text-gray-500">Cómo hacer cada tarea, paso a paso. Las imágenes son de una empresa de ejemplo.</p>
           </div>
-          <Link href="/ayuda" className="text-sm font-semibold text-[hsl(209,79%,35%)] hover:underline">
+          {user && <Link href="/ayuda" className="text-sm font-semibold text-[hsl(209,79%,35%)] hover:underline">
             ¿No encuentras algo? Escribe a soporte
-          </Link>
+          </Link>}
         </div>
+
+        {found < 0 && (
+          <p className="text-sm text-amber-900 bg-amber-50 border border-amber-100 rounded-xl px-4 py-3">
+            Ese tema es solo para usuarios. <Link href="/" className="font-semibold underline">Inicia sesión</Link> para leerlo.
+          </p>
+        )}
 
         <div className="relative">
           <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
@@ -135,12 +156,12 @@ export default function ManualPage() {
             <div className="bg-white border border-gray-100 rounded-2xl p-3">{list}</div>
           ) : (
             <select
-              value={topicId}
+              value={topic.id}
               onChange={(e) => open(e.target.value)}
               aria-label="Elegir tema"
               className="w-full h-11 px-3 border border-gray-200 rounded-xl bg-white text-sm font-semibold text-gray-800"
             >
-              {MANUAL.map((s) => (
+              {sections.map((s) => (
                 <optgroup key={s.id} label={s.title}>
                   {s.topics.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
                 </optgroup>
@@ -235,7 +256,7 @@ export default function ManualPage() {
           </article>
         </div>
       </main>
-      <MobileBottomNav />
+      {user && <MobileBottomNav />}
     </div>
   )
 }

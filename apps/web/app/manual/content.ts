@@ -5,6 +5,8 @@
 export type Topic = {
   id: string
   title: string
+  /** Solo se muestra con la sesión iniciada; el resto del manual es abierto */
+  internal?: boolean
   /** Ruta de menú tal como la ve el usuario */
   where?: string
   /** Pantalla que abre el botón "Ir a la pantalla" */
@@ -21,7 +23,7 @@ export type Topic = {
 
 export type Section = { id: string; title: string; topics: Topic[] }
 
-const ASK_ADMIN = "Lo tiene el rol ADMIN. Si no ves la opción, habla con el administrador de tu empresa."
+const ASK_ADMIN = "Si no ves la opción, pídele al administrador que agregue el permiso a tu rol."
 
 export const MANUAL: Section[] = [
   {
@@ -37,8 +39,22 @@ export const MANUAL: Section[] = [
           "Usa el ojo del campo de contraseña si quieres ver lo que escribes y oprime **Iniciar sesión**.",
           "Para salir, abre el menú con tu nombre (arriba a la derecha) y oprime **Cerrar Sesión**.",
         ],
-        notes: ["Si olvidaste la contraseña, pide ayuda al administrador de tu empresa. Todavía no se puede recuperar por correo."],
+        notes: ["Si olvidaste la contraseña, pídele al administrador de tu empresa que te ponga una nueva. Todavía no se puede recuperar por correo."],
         images: [{ src: "ingreso", alt: "Pantalla para iniciar sesión" }],
+      },
+      {
+        id: "mi-perfil",
+        title: "Cambiar tu nombre o tu contraseña",
+        where: "Menú con tu nombre → Mi Perfil",
+        href: "/perfil",
+        intro: "Cada persona cambia lo suyo, sin pedir permiso.",
+        steps: [
+          "Para el nombre, escríbelo en **Información Personal** y oprime **Guardar Cambios**.",
+          "Para la contraseña, entra a **Seguridad y Contraseña**, escribe la actual y dos veces la nueva.",
+          "Oprime **Actualizar Contraseña**. Úsala la próxima vez que entres.",
+        ],
+        notes: ["La contraseña nueva debe tener mínimo 8 caracteres."],
+        images: [{ src: "mi-perfil", alt: "Cambio de contraseña en Mi Perfil" }],
       },
       {
         id: "moverse",
@@ -64,7 +80,8 @@ export const MANUAL: Section[] = [
           "**Numeración**: Configuración → Resoluciones. Sin el prefijo FV no se pueden crear facturas.",
           "**Contabilidad automática**: Contabilidad → Configuración Contable, y luego activa los eventos en Configuración → Integración IA.",
           "**Saldos iniciales**: si vienes de otro programa, tráelos antes de empezar a facturar.",
-          "**Productos, clientes y proveedores**: créalos si no los trajiste con los saldos.",
+          "**Productos, clientes y proveedores**: créalos si no los trajiste con los saldos. Los productos también se importan desde Excel.",
+          "**Punto de venta**: si vendes en mostrador, elige su numeración en Configuración → Punto de venta.",
           "**Usuarios**: crea uno para cada persona. No compartan la misma cuenta, porque el historial guarda quién hizo cada cosa.",
         ],
         notes: ["Cada paso tiene su propio tema en este manual."],
@@ -81,6 +98,7 @@ export const MANUAL: Section[] = [
           "Completa **Representante Legal**, **Contacto** y **Ubicación**.",
           "Oprime **Actualizar empresa**.",
         ],
+        notes: ["Solo aparecen las pestañas que permite tu rol. Los datos de la empresa y la numeración los cambia el rol ADMIN, o quien tenga esos permisos."],
         images: [{ src: "configuracion", alt: "Datos generales de la empresa" }],
       },
       {
@@ -300,6 +318,23 @@ export const MANUAL: Section[] = [
     title: "Punto de venta (POS)",
     topics: [
       {
+        id: "pos-configurar",
+        title: "Configurar el POS",
+        where: "Menú → Configuración → Punto de venta",
+        href: "/configuracion",
+        permission: "pos.manage",
+        module: "pos",
+        needs: "Configurar el POS. " + ASK_ADMIN,
+        intro: "Se hace una sola vez, antes de la primera venta de mostrador.",
+        steps: [
+          "En la pestaña **Resoluciones** crea una numeración para el POS, por ejemplo con el prefijo POS.",
+          "En **Punto de venta** elige esa numeración.",
+          "Elige la bodega de donde sale la mercancía. Si no eliges ninguna, se descuenta de la principal.",
+          "Oprime **Guardar**.",
+        ],
+        images: [{ src: "pos-configurar", alt: "Numeración y bodega del POS" }],
+      },
+      {
         id: "pos-turno",
         title: "Abrir y cerrar el turno de caja",
         where: "POS",
@@ -313,7 +348,7 @@ export const MANUAL: Section[] = [
           "Al terminar, oprime **Cerrar turno**, cuenta el dinero y escribe el **efectivo contado en caja**, incluida la base.",
           "El programa te dice si la caja quedó cuadrada, con sobrante o con faltante.",
         ],
-        notes: ["Si al vender aparece «Configura la resolución/prefijo del POS», pide a soporte que la active para tu empresa: todavía no hay pantalla para hacerlo."],
+        notes: ["Si aparece «Para vender falta elegir la numeración del POS», falta hacer el tema «Configurar el POS»."],
         images: [
           { src: "pos-abrir", alt: "Abrir turno de caja" },
           { src: "pos-cerrar", alt: "Cerrar turno de caja" },
@@ -437,6 +472,30 @@ export const MANUAL: Section[] = [
           { src: "catalogo", alt: "Catálogo de productos" },
           { src: "producto-nuevo", alt: "Formulario de producto nuevo" },
         ],
+      },
+      {
+        id: "importar-articulos",
+        title: "Importar artículos desde Excel",
+        where: "Inventario → Catálogo → Importar",
+        href: "/inventario/catalogo",
+        permission: "product.create",
+        module: "inventory",
+        needs: "Crear e importar productos. Para cambiar los que ya existen, también Editar productos",
+        intro: "Sirve en cualquier momento, por ejemplo para subir la lista de precios de un proveedor.",
+        steps: [
+          "Oprime **Importar** y luego **Elegir archivo**. Puede ser la plantilla o una lista propia, en Excel (.xlsx) o CSV.",
+          "Revisa el resultado de cada fila: **Nuevo**, **Cambia**, **Igual** o **Con error**. Si algo quedó en la columna equivocada, corrígelo en **Columnas del archivo**.",
+          "Para cambiar también los artículos que ya tienes, marca **Actualizar también los artículos que ya existen**. Ves el valor de antes y el nuevo.",
+          "Oprime **Importar**. Hasta ese momento no se guarda nada.",
+        ],
+        notes: [
+          "Los artículos se reconocen por el SKU. Los nuevos necesitan SKU, nombre y precio de venta.",
+          "La existencia solo se carga en artículos nuevos. La de los que ya existen se corrige en Existencias.",
+          "Una celda vacía no borra el dato que ya tenías.",
+          "Con **Deshacer**, en Importaciones anteriores, todo vuelve a como estaba. No se puede si ya usaste o editaste esos artículos.",
+          "La existencia inicial entra al inventario, pero no crea comprobante contable. Si vienes de otro programa, usa Saldos Iniciales.",
+        ],
+        images: [{ src: "importar-articulos", alt: "Revisión de los artículos antes de importar" }],
       },
       {
         id: "existencias",
@@ -714,6 +773,7 @@ export const MANUAL: Section[] = [
       },
       {
         id: "auditoria",
+        internal: true,
         title: "Auditoría",
         where: "Contabilidad → Auditoría",
         href: "/contabilidad/auditoria",
@@ -742,6 +802,7 @@ export const MANUAL: Section[] = [
       },
       {
         id: "usuarios",
+        internal: true,
         title: "Usuarios y roles",
         where: "Menú → Usuarios",
         href: "/usuarios",
@@ -750,13 +811,15 @@ export const MANUAL: Section[] = [
         intro: "Cada persona entra con su propio usuario. El rol define qué puede hacer.",
         steps: [
           "En **Roles y Permisos** oprime **Crear rol**, ponle nombre y marca sus permisos.",
-          "En **Usuarios** oprime **Crear usuario**, escribe nombre, correo y contraseña, y asígnale el rol.",
-          "Con **Editar** cambias el nombre, el correo o el rol.",
+          "En **Usuarios** oprime **Crear usuario**, escribe nombre, correo y contraseña (mínimo 8 caracteres), y asígnale el rol.",
+          "Con **Editar** cambias el nombre, el correo, el rol o la contraseña. Si dejas la contraseña vacía, no cambia.",
+          "Con **Desactivar** la persona deja de entrar de inmediato. Lo que registró se conserva.",
         ],
         notes: [
           "El rol ADMIN tiene acceso a todo y no se puede modificar.",
-          "En la pantalla de roles solo aparecen permisos de usuarios, roles, productos y contabilidad. Para que alguien facture, reciba pagos, ajuste inventario o venda en el POS, por ahora necesita el rol ADMIN.",
-          "El cambio de contraseña todavía no funciona, ni aquí ni en Mi Perfil. Escríbela con cuidado al crear el usuario.",
+          "Los cambios de un rol se aplican de inmediato, sin volver a entrar. El menú se actualiza al recargar la página.",
+          "Para un cajero marca Vender en el POS y Abrir y cerrar turnos. Para quien factura, los de Facturación y Registrar pagos.",
+          "Nadie puede dar permisos que no tiene, y siempre debe quedar un ADMIN activo.",
         ],
         images: [
           { src: "roles", alt: "Lista de roles" },
@@ -799,14 +862,13 @@ export const MANUAL: Section[] = [
       },
       {
         id: "no-disponible",
+        internal: true,
         title: "Lo que todavía no está disponible",
         intro: "Para que no lo busques ni cuentes con ello:",
         notes: [
           "**Envío a la DIAN**: facturas, notas y documentos soporte se guardan en Bi360, pero no se transmiten a la DIAN.",
           "**Enviar la factura por correo** desde el programa. Mientras tanto, descarga el PDF y envíalo tú.",
-          "**Cambiar o recuperar la contraseña**.",
-          "**Dar permisos de facturación, cobros, inventario o POS** a un rol distinto de ADMIN.",
-          "**Configurar el POS** (resolución y bodega) desde una pantalla: pídelo a soporte.",
+          "**Recuperar la contraseña por correo**. El administrador te puede poner una nueva.",
           "**Facturas recurrentes** y **exógena**.",
         ],
       },

@@ -30,6 +30,7 @@ interface AuthContextType {
   user: User | null
   login: (email: string, password: string) => Promise<string | null>
   logout: () => void
+  updateUser: (changes: Partial<User>) => void
   isAuthenticated: boolean
   isLoading: boolean
 }
@@ -65,6 +66,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               return
             }
 
+            // Rol y plan pueden haber cambiado desde el login. Sin conexión se
+            // sigue con lo guardado: la API valida cada petición igual.
+            const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}auth/session`, {
+              headers: { Authorization: `Bearer ${token}` },
+            }).catch(() => null)
+            if (res?.status === 401) {
+              sessionStorage.removeItem("token")
+              localStorage.removeItem("user")
+              localStorage.removeItem("roles")
+              localStorage.removeItem("permissions")
+              return
+            }
+            if (res?.ok) {
+              Object.assign(userData, await res.json())
+              localStorage.setItem("user", JSON.stringify(userData))
+              localStorage.setItem("roles", JSON.stringify(userData.roles))
+              localStorage.setItem("permissions", JSON.stringify(userData.permissions))
+            }
             setUser(userData)
           } catch (error) {
             console.error("Error parsing saved user:", error)
@@ -104,7 +123,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       })
 
       const data = await response.json()
-      console.log("[Login] Status:", response.status, "| Body:", JSON.stringify(data))
 
       if (!response.ok) {
         // Devolvemos el mensaje exacto del servidor
@@ -139,8 +157,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     localStorage.removeItem("permissions")
   }, [])
 
+  const updateUser = useCallback((changes: Partial<User>) => {
+    setUser((prev) => {
+      if (!prev) return prev
+      const next = { ...prev, ...changes }
+      localStorage.setItem("user", JSON.stringify(next))
+      return next
+    })
+  }, [])
+
   return (
-    <AuthContext.Provider value={{ user, login, logout, isAuthenticated: !!user, isLoading }}>
+    <AuthContext.Provider value={{ user, login, logout, updateUser, isAuthenticated: !!user, isLoading }}>
       {children}
     </AuthContext.Provider>
   )

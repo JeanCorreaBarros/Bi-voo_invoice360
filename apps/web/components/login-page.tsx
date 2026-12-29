@@ -3,6 +3,7 @@
 import React from "react"
 
 import { useState, useEffect } from "react"
+import Link from "next/link"
 import { useAuth } from "@/lib/auth-context"
 import { Rocket, Eye, EyeOff, AlertCircle } from "lucide-react"
 import { useBranding } from "@/lib/branding-context"
@@ -285,7 +286,7 @@ export function LoginPage() {
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="Enter email"
+                placeholder="tu@correo.com"
                 required
                 autoComplete="email"
                 className={inputClass}
@@ -302,7 +303,7 @@ export function LoginPage() {
                   type={showPassword ? "text" : "password"}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Enter Password"
+                  placeholder="Tu contraseña"
                   required
                   autoComplete="current-password"
                   className={`${inputClass} pr-11`}
@@ -330,6 +331,10 @@ export function LoginPage() {
               )}
             </button>
           </form>
+
+          <p className="text-sm text-center mt-6">
+            <Link href="/manual" className="font-semibold text-[hsl(209,79%,35%)] hover:underline">¿Cómo se usa? Abre el manual</Link>
+          </p>
 
           <p className="text-[11px] text-gray-400 text-center mt-8 leading-relaxed">
             Al iniciar sesión aceptas los Términos de Servicio

@@ -22,6 +22,7 @@ import debitNoteRoutes from './modules/debitNote/debitNote.routes.js'
 import supportDocumentRoutes from './modules/supportDocument/supportDocument.routes.js'
 
 import productRoutes from './modules/products/product.routes.js'
+import productImportRoutes from './modules/products/productImport.routes.js'
 
 import invoiceRoutes from './modules/invoices/invoice.routes.js'
 import recurringTemplateRoutes from './modules/invoices/recurringTemplate.routes.js'
@@ -114,6 +115,7 @@ app.use("/api/debit-notes", debitNoteRoutes)
 app.use("/api/support-documents", supportDocumentRoutes)
 
 app.use('/api/products', productRoutes)
+app.use('/api/product-imports', productImportRoutes)
 
 app.use('/api/invoices', invoiceRoutes)
 app.use('/api/recurring-invoice-templates', recurringTemplateRoutes)

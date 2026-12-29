@@ -1,4 +1,5 @@
 import { Router } from 'express'
+import { hasPermission } from '../../middlewares/permission.middleware.js'
 import * as controller from './supportDocument.controller.js'
 import { auth } from '../../middlewares/auth.middleware.js'
 import { requireTenant } from '../../middlewares/tenant.middleware.js'
@@ -9,9 +10,9 @@ const router = Router()
 
 router.use(auth, requireTenant, requireModule("documents"))
 
-router.post('/', audit({ action: 'CREATE', module: 'SUPPORT_DOCUMENT' }), controller.create)
-router.get('/', controller.list)
-router.get('/:id', controller.getById)
-router.patch('/:id/cancel', audit({ action: 'CANCEL', module: 'SUPPORT_DOCUMENT' }), controller.cancel)
+router.post('/', hasPermission('document.manage'), audit({ action: 'CREATE', module: 'SUPPORT_DOCUMENT' }), controller.create)
+router.get('/', hasPermission('document.read'), controller.list)
+router.get('/:id', hasPermission('document.read'), controller.getById)
+router.patch('/:id/cancel', hasPermission('document.manage'), audit({ action: 'CANCEL', module: 'SUPPORT_DOCUMENT' }), controller.cancel)
 
 export default router

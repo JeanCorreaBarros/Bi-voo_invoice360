@@ -40,6 +40,16 @@ export async function getPosSettings(db) {
   return settings || { id: 1, resolutionId: null, resolution: null, warehouseId: null, warehouse: null }
 }
 
+// Lo que se puede elegir en la configuración, sin exigir además los permisos
+// de facturación e inventario.
+export async function getPosSettingsOptions(db) {
+  const [resolutions, warehouses] = await Promise.all([
+    db.resolution.findMany({ where: { active: true }, orderBy: { prefix: 'asc' } }),
+    db.warehouse.findMany({ where: { active: true }, orderBy: [{ isDefault: 'desc' }, { name: 'asc' }] })
+  ])
+  return { resolutions, warehouses }
+}
+
 export async function updatePosSettings(db, { resolutionId, warehouseId }) {
   if (resolutionId) {
     const resolution = await db.resolution.findUnique({ where: { id: Number(resolutionId) } })
@@ -50,6 +60,7 @@ export async function updatePosSettings(db, { resolutionId, warehouseId }) {
   if (warehouseId) {
     const warehouse = await db.warehouse.findUnique({ where: { id: warehouseId } })
     if (!warehouse) throw new Error('La bodega seleccionada no existe')
+    if (!warehouse.active) throw new Error('La bodega seleccionada está inactiva')
   }
 
   return db.posSettings.upsert({
@@ -243,7 +254,7 @@ export async function createSale(db, data, userId) {
 
   const settings = await getPosSettings(db)
   if (!settings.resolutionId || !settings.resolution) {
-    throw new Error('Configura la resolución/prefijo del POS en Configuración antes de vender')
+    throw new Error('Falta elegir la numeración del POS en Configuración → Punto de venta')
   }
 
   if (!Array.isArray(data.items) || data.items.length === 0) {

@@ -3,7 +3,7 @@ import * as controller from './invoice.controller.js'
 import { auth } from '../../middlewares/auth.middleware.js'
 import { requireTenant } from '../../middlewares/tenant.middleware.js'
 import { requireModule } from "../../lib/subscription.js"
-import { hasPermission } from '../../middlewares/permission.middleware.js'
+import { hasAnyPermission, hasPermission } from '../../middlewares/permission.middleware.js'
 import { audit } from '../../middlewares/audit.middleware.js'
 import { runDueRecurringTemplates, runDueScheduledInvoices } from './invoiceScheduler.service.js'
 
@@ -44,9 +44,13 @@ router.put(
   controller.update
 )
 
-router.get('/', hasPermission('invoice.read'), controller.list)
+// Los vendedores que se pueden elegir en la factura: solo id y nombre, para no
+// exigir permiso sobre los usuarios a quien factura.
+router.get('/sellers', hasAnyPermission('invoice.create', 'invoice.update'), controller.sellers)
 
-router.get('/:id', hasPermission('invoice.read'), controller.getById)
+router.get('/', hasAnyPermission('invoice.read', 'document.manage'), controller.list)
+
+router.get('/:id', hasAnyPermission('invoice.read', 'receivable.read', 'document.manage'), controller.getById)
 
 router.patch(
   '/:prefix/:number/cancel',

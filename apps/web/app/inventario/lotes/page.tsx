@@ -1,5 +1,6 @@
 "use client"
 
+import { useCan } from "@/lib/access"
 import { useEffect, useState } from "react"
 import toast, { Toaster } from "react-hot-toast"
 import { Plus, AlertTriangle, XCircle, CheckCircle, Clock } from "lucide-react"
@@ -156,6 +157,7 @@ function CreateBatchDialog({ products, onCreated }: { products: Product[]; onCre
 }
 
 export default function LotesPage() {
+  const can = useCan()
   const [batches, setBatches] = useState<Batch[]>([])
   const [products, setProducts] = useState<Product[]>([])
   const [loading, setLoading] = useState(true)
@@ -199,7 +201,7 @@ export default function LotesPage() {
           <h1 className="text-xl sm:text-2xl font-bold text-gray-900">Lotes</h1>
           <p className="text-sm text-gray-500">Trazabilidad y vencimientos — las ventas consumen el lote que vence primero (FEFO)</p>
         </div>
-        <CreateBatchDialog products={products} onCreated={fetchAll} />
+        {can("batch.manage") && <CreateBatchDialog products={products} onCreated={fetchAll} />}
       </div>
 
       {(counts.vencido > 0 || counts.proximo > 0) && (

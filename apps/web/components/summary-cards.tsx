@@ -333,7 +333,7 @@ export function SummaryCards() {
             <span className="text-black text-[10px] font-black font-sans uppercase tracking-widest">Productos más vendidos</span>
             <span className="text-[10px] text-muted-foreground font-sans bg-gray-100 px-2 py-0.5 rounded-full">Top {data.topProducts.length}</span>
           </div>
-          <div className="flex-1 flex items-end gap-2 h-full mt-2 justify-center mb-4">
+          <div className="flex-1 flex items-end gap-2 h-full mt-2 justify-center mb-4 overflow-x-clip">
             {data.topProducts.map((p, i) => {
               const maxQuantity = Math.max(...data.topProducts.map(tp => tp.quantity));
               const heightPercentage = Math.max(10, (p.quantity / maxQuantity) * 100);

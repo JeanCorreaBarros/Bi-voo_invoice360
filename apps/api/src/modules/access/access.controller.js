@@ -36,7 +36,7 @@ export const getPermissions = async (req, res) => {
 export const createRole = async (req, res) => {
   try {
     const { name, description, permissionCodes } = req.body;
-    const role = await accessService.createRole(req.db, { name, description, permissionCodes });
+    const role = await accessService.createRole(req.db, { name, description, permissionCodes }, req.user);
     res.status(201).json(formatRole(role));
   } catch (error) {
     res.status(400).json({ message: error.message });
@@ -46,7 +46,7 @@ export const createRole = async (req, res) => {
 export const updateRole = async (req, res) => {
   try {
     const { name, description, permissionCodes } = req.body;
-    const role = await accessService.updateRole(req.db, req.params.id, { name, description, permissionCodes });
+    const role = await accessService.updateRole(req.db, req.params.id, { name, description, permissionCodes }, req.user);
     res.json(formatRole(role));
   } catch (error) {
     res.status(400).json({ message: error.message });

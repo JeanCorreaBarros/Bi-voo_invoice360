@@ -1,5 +1,6 @@
 "use client"
 
+import { useCan } from "@/lib/access"
 import { useEffect, useState } from "react"
 import toast, { Toaster } from "react-hot-toast"
 import { Plus, PackagePlus, Trash2, X } from "lucide-react"
@@ -199,6 +200,7 @@ function ComponentsDialog({ kit, products, onClose, onSaved }: {
 }
 
 export default function KitsPage() {
+  const can = useCan()
   const [kits, setKits] = useState<Kit[]>([])
   const [products, setProducts] = useState<Product[]>([])
   const [loading, setLoading] = useState(true)
@@ -236,7 +238,7 @@ export default function KitsPage() {
           <h1 className="text-xl sm:text-2xl font-bold text-gray-900">Kits y Combos</h1>
           <p className="text-sm text-gray-500">Productos armados a partir de otros — al venderse, descuentan sus componentes</p>
         </div>
-        <CreateKitDialog onCreated={fetchAll} />
+        {can("product.create") && <CreateKitDialog onCreated={fetchAll} />}
       </div>
 
       {loading ? (
@@ -262,9 +264,9 @@ export default function KitsPage() {
                       <p className="text-xs text-gray-400">Precio venta</p>
                       <p className="text-sm font-bold text-gray-900">{money(kit.price)}</p>
                     </div>
-                    <Button size="sm" variant="outline" onClick={() => setEditingKit(kit)}>
+                    {can("product.update") && <Button size="sm" variant="outline" onClick={() => setEditingKit(kit)}>
                       Editar componentes
-                    </Button>
+                    </Button>}
                   </div>
                 </div>
                 <div className="mt-4 border-t border-gray-50 pt-3">

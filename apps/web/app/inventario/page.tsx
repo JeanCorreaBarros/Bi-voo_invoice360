@@ -1,6 +1,8 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import { useRouter } from "next/navigation"
+import { useCan } from "@/lib/access"
 import toast, { Toaster } from "react-hot-toast"
 import {
   Boxes,
@@ -44,7 +46,17 @@ function money(n: number) {
 const INV_ANALISIS_DEFAULT =
   "Analiza el estado del inventario (valor total, productos agotados, próximos a agotarse, sobrestock y rotación) y explica en lenguaje sencillo qué necesita atención y por qué."
 
-export default function InventarioDashboardPage() {
+// El resumen necesita ver existencias; el catálogo, no.
+export default function InventarioPage() {
+  const router = useRouter()
+  const canSeeStock = useCan()("inventory.read")
+  useEffect(() => {
+    if (!canSeeStock) router.replace("/inventario/catalogo")
+  }, [canSeeStock, router])
+  return canSeeStock ? <InventarioDashboard /> : null
+}
+
+function InventarioDashboard() {
   const [data, setData] = useState<Dashboard | null>(null)
   const [loading, setLoading] = useState(true)
 

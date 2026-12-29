@@ -1,5 +1,6 @@
 "use client"
 
+import { useCan } from "@/lib/access"
 import { useEffect, useState } from "react"
 import toast, { Toaster } from "react-hot-toast"
 import { Plus, FileStack, X, AlertTriangle } from "lucide-react"
@@ -163,6 +164,7 @@ function CreateDialog({ onCreated }: { onCreated: () => void }) {
 }
 
 export default function DocumentoSoportePage() {
+  const can = useCan()
   const [docs, setDocs] = useState<SupportDocument[]>([])
   const [loading, setLoading] = useState(true)
 
@@ -188,12 +190,12 @@ export default function DocumentoSoportePage() {
       <DashboardHeader />
       <main className="flex-1 p-4 md:p-6 lg:p-8 pb-24 lg:pb-8">
         <div className="max-w-5xl mx-auto space-y-5">
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h1 className="text-xl sm:text-2xl font-bold text-gray-900">Documento Soporte</h1>
               <p className="text-sm text-gray-500">Compras a proveedores no obligados a facturar</p>
             </div>
-            <CreateDialog onCreated={fetchDocs} />
+            {can("document.manage") && <CreateDialog onCreated={fetchDocs} />}
           </div>
 
           <div className="flex items-start gap-2 bg-amber-50 border border-amber-100 rounded-xl px-4 py-3 text-sm text-amber-800">

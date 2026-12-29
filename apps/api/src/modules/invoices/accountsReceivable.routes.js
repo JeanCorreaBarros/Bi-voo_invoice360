@@ -1,4 +1,5 @@
 import express from "express"
+import { hasPermission } from '../../middlewares/permission.middleware.js'
 import * as controller from "./accountsReceivable.controller.js"
 import { auth } from "../../middlewares/auth.middleware.js"
 import { requireTenant } from "../../middlewares/tenant.middleware.js"
@@ -13,7 +14,8 @@ router.use(
   ["/accounts-receivable", "/reports/accounts-receivable-by-customer"],
   auth,
   requireTenant,
-  requireModule("receivables")
+  requireModule("receivables"),
+  hasPermission("receivable.read")
 )
 
 router.get("/accounts-receivable", controller.getAccountsReceivable)

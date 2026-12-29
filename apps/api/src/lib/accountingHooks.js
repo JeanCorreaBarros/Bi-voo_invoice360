@@ -26,8 +26,8 @@ async function getAccountingSettings(tx) {
 
 // Factura de venta: Débito Cartera, Crédito Ventas + IVA generado.
 // Si hay costo de mercancía vendida: además Débito Costo de Venta / Crédito Inventario.
-export async function causeInvoiceSale(tx, { invoiceId, date, userId, subtotal, tax, costOfGoods }) {
-  if (!(await isEventEnabled(tx, 'fact_causacion_automatica'))) return null
+export async function causeInvoiceSale(tx, { invoiceId, date, userId, subtotal, tax, costOfGoods, replacing = false }) {
+  if (!replacing && !(await isEventEnabled(tx, 'fact_causacion_automatica'))) return null
 
   const settings = await getAccountingSettings(tx)
   if (!settings?.accountsReceivableAccountId || !settings?.salesAccountId || !settings?.salesTaxAccountId) {

@@ -1272,6 +1272,22 @@ enum OpeningBalanceStatus {
   UNDONE
 }
 
+// Artículos importados desde el Catálogo. Guarda lo creado y los valores
+// anteriores para poder deshacer la importación completa.
+model ProductImport {
+  id Int @id @default(autoincrement())
+
+  fileName      String?
+  createdCount  Int
+  updatedCount  Int
+  changes       Json
+  createdByName String?
+  undoneAt      DateTime?
+  undoneByName  String?
+
+  createdAt DateTime @default(now())
+}
+
 model OpeningBalance {
   id Int @id @default(autoincrement())
 

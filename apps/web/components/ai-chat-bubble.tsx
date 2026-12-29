@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react"
 import { usePathname, useRouter } from "next/navigation"
+import { useCan } from "@/lib/access"
 import { X, ArrowUp, Plus, Settings } from "lucide-react"
 
 const apiBase = process.env.NEXT_PUBLIC_API_URL || "https://plasticoslc.com/api/"
@@ -171,6 +172,7 @@ function ChatOrb({ size = 56 }: { size?: number }) {
 // automatizaciones) funciona igual esté o no visible.
 export function AiChatBubble() {
   const pathname = usePathname()
+  const canUseAi = useCan()("accounting.settings.manage")
   const router = useRouter()
   const [chatEnabled, setChatEnabled] = useState(false)
   const [checked, setChecked] = useState(false)
@@ -182,7 +184,7 @@ export function AiChatBubble() {
   const scrollRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    if (pathname === "/") {
+    if (pathname === "/" || !canUseAi) {
       setChecked(true)
       return
     }
@@ -211,7 +213,7 @@ export function AiChatBubble() {
     }
     load()
     return () => { cancelled = true }
-  }, [pathname])
+  }, [pathname, canUseAi])
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" })

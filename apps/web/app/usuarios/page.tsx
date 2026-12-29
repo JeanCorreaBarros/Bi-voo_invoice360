@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react"
 import { DashboardHeader } from "@/components/dashboard-header"
-import {
+import { Power,
   Plus, Edit, Search, ChevronLeft, ChevronRight,
   User, Mail, Shield, Key, UserCog, Users, ShieldCheck,
   CheckCircle2, XCircle, ChevronDown, ChevronUp, Trash2, FileText
@@ -13,6 +13,7 @@ import toast from "react-hot-toast"
 import { MobileBottomNav } from "@/components/mobile-bottom-nav"
 import { PlatformUsers } from "@/components/platform-users"
 import { useAuth } from "@/lib/auth-context"
+import { useCan } from "@/lib/access"
 
 const _apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000/api/"
 const API_BASE = _apiUrl.endsWith("/") ? _apiUrl.slice(0, -1) : _apiUrl
@@ -20,38 +21,68 @@ const API_BASE = _apiUrl.endsWith("/") ? _apiUrl.slice(0, -1) : _apiUrl
 // ─── Permission label map ────────────────────────────────────────────
 // Debe reflejar los permisos sembrados en apps/api/src/seed/tenantRoles.js.
 const PERMISSION_LABELS: Record<string, { label: string; group: string }> = {
-  "user.create":          { label: "Crear usuarios",              group: "Usuarios" },
-  "user.read":            { label: "Ver usuarios",                group: "Usuarios" },
-  "user.update":          { label: "Editar usuarios",             group: "Usuarios" },
-  "user.toggle":          { label: "Activar/desactivar usuarios", group: "Usuarios" },
-  "user.change_password": { label: "Cambiar contraseñas",         group: "Usuarios" },
-  "role.create":          { label: "Crear roles",                 group: "Roles" },
-  "role.read":            { label: "Ver roles",                   group: "Roles" },
-  "role.update":          { label: "Editar roles",                group: "Roles" },
-  "role.delete":          { label: "Eliminar roles",              group: "Roles" },
-  "product.create":       { label: "Crear productos",             group: "Productos" },
-  "product.read":         { label: "Ver productos",               group: "Productos" },
-  "product.update":       { label: "Editar productos",            group: "Productos" },
-  "product.delete":       { label: "Eliminar productos",          group: "Productos" },
-  "accounting.entry.read":       { label: "Ver comprobantes y reportes", group: "Contabilidad" },
-  "accounting.entry.manage":     { label: "Crear/anular comprobantes",   group: "Contabilidad" },
-  "accounting.account.manage":   { label: "Administrar plan de cuentas", group: "Contabilidad" },
-  "accounting.costcenter.manage":{ label: "Administrar centros de costo",group: "Contabilidad" },
-  "accounting.settings.manage":  { label: "Configuración contable",      group: "Contabilidad" },
-  "accounting.audit.read":       { label: "Ver auditoría",               group: "Contabilidad" },
-  "openingBalance.manage":       { label: "Cargar y deshacer saldos iniciales", group: "Contabilidad" },
+  "invoice.read": { label: "Ver facturas y el resumen de ventas", group: "Facturación" },
+  "invoice.create": { label: "Crear facturas", group: "Facturación" },
+  "invoice.update": { label: "Editar facturas y cambiar su estado", group: "Facturación" },
+  "invoice.cancel": { label: "Anular facturas", group: "Facturación" },
+  "document.read": { label: "Ver notas y documentos soporte", group: "Facturación" },
+  "document.manage": { label: "Crear notas y documentos soporte", group: "Facturación" },
+  "customer.read": { label: "Ver clientes", group: "Clientes y cartera" },
+  "customer.manage": { label: "Crear y editar clientes", group: "Clientes y cartera" },
+  "receivable.read": { label: "Ver cartera", group: "Clientes y cartera" },
+  "payment.create": { label: "Registrar pagos de clientes", group: "Clientes y cartera" },
+  "pos.sell": { label: "Vender en el POS", group: "POS" },
+  "pos.shift.manage": { label: "Abrir y cerrar turnos de caja", group: "POS" },
+  "pos.manage": { label: "Configurar el POS", group: "POS" },
+  "purchase.read": { label: "Ver compras", group: "Compras" },
+  "purchase.manage": { label: "Crear y editar compras", group: "Compras" },
+  "supplier.read": { label: "Ver proveedores", group: "Compras" },
+  "supplier.manage": { label: "Crear y editar proveedores", group: "Compras" },
+  "product.read": { label: "Ver productos", group: "Productos" },
+  "product.create": { label: "Crear e importar productos", group: "Productos" },
+  "product.update": { label: "Editar productos", group: "Productos" },
+  "inventory.read": { label: "Ver existencias y movimientos", group: "Inventario" },
+  "inventory.adjust": { label: "Ajustar existencias y transferir", group: "Inventario" },
+  "warehouse.manage": { label: "Administrar bodegas", group: "Inventario" },
+  "batch.manage": { label: "Administrar lotes", group: "Inventario" },
+  "accounting.entry.read": { label: "Ver comprobantes y reportes", group: "Contabilidad" },
+  "accounting.entry.manage": { label: "Crear/anular comprobantes y pagar a proveedores", group: "Contabilidad" },
+  "accounting.account.manage": { label: "Administrar plan de cuentas, bancos y activos", group: "Contabilidad" },
+  "accounting.costcenter.manage": { label: "Administrar centros de costo", group: "Contabilidad" },
+  "accounting.settings.manage": { label: "Configuración contable e IA", group: "Contabilidad" },
+  "accounting.audit.read": { label: "Ver auditoría", group: "Contabilidad" },
+  "openingBalance.manage": { label: "Cargar y deshacer saldos iniciales", group: "Contabilidad" },
+  "report.read": { label: "Descargar reportes de ventas y compras", group: "Reportes" },
+  "company.manage": { label: "Editar los datos y el logo de la empresa", group: "Empresa" },
+  "resolution.manage": { label: "Crear y editar la numeración de facturas", group: "Empresa" },
+  "user.create": { label: "Crear usuarios", group: "Usuarios" },
+  "user.read": { label: "Ver usuarios", group: "Usuarios" },
+  "user.update": { label: "Editar usuarios", group: "Usuarios" },
+  "user.toggle": { label: "Activar/desactivar usuarios", group: "Usuarios" },
+  "user.change_password": { label: "Cambiar contraseñas", group: "Usuarios" },
+  "role.create": { label: "Crear roles", group: "Roles" },
+  "role.read": { label: "Ver roles", group: "Roles" },
+  "role.update": { label: "Editar roles", group: "Roles" },
+  "role.delete": { label: "Eliminar roles", group: "Roles" },
 }
 
 const ALL_PERMISSION_CODES = Object.keys(PERMISSION_LABELS)
 
-const PERMISSION_GROUPS = ["Usuarios", "Roles", "Productos", "Contabilidad"] as const
-
 const GROUP_COLORS: Record<string, string> = {
-  Usuarios:     "bg-blue-50 text-blue-700 border-blue-200",
-  Roles:        "bg-purple-50 text-purple-700 border-purple-200",
-  Productos:    "bg-emerald-50 text-emerald-700 border-emerald-200",
-  Contabilidad: "bg-orange-50 text-orange-700 border-orange-200",
+  "Facturación": "bg-sky-50 text-sky-700 border-sky-200",
+  "Clientes y cartera": "bg-teal-50 text-teal-700 border-teal-200",
+  "POS": "bg-rose-50 text-rose-700 border-rose-200",
+  "Compras": "bg-amber-50 text-amber-700 border-amber-200",
+  "Productos": "bg-emerald-50 text-emerald-700 border-emerald-200",
+  "Inventario": "bg-lime-50 text-lime-700 border-lime-200",
+  "Contabilidad": "bg-orange-50 text-orange-700 border-orange-200",
+  "Reportes": "bg-indigo-50 text-indigo-700 border-indigo-200",
+  "Empresa": "bg-slate-50 text-slate-700 border-slate-200",
+  "Usuarios": "bg-blue-50 text-blue-700 border-blue-200",
+  "Roles": "bg-purple-50 text-purple-700 border-purple-200",
 }
+
+const PERMISSION_GROUPS = Object.keys(GROUP_COLORS)
 
 // ─── Interfaces ──────────────────────────────────────────────────────
 interface Role     { id: string; name: string; description?: string; permissions: Permission[] }
@@ -61,7 +92,7 @@ interface User     { id: string; name: string; email: string; active: boolean; r
 interface SimpleRole { id: string; name: string }
 
 // ─── Mobile User Card ────────────────────────────────────────────────
-function UserCard({ user, onEdit }: { user: User; onEdit: (u: User) => void }) {
+function UserCard({ user, onEdit, onToggle }: { user: User; onEdit?: (u: User) => void; onToggle?: (u: User) => void }) {
   return (
     <div className="bg-white border border-gray-200 rounded-2xl p-4 space-y-3 shadow-sm">
       <div className="flex items-start justify-between">
@@ -87,18 +118,24 @@ function UserCard({ user, onEdit }: { user: User; onEdit: (u: User) => void }) {
           ))}
         </div>
       )}
-      <button
+      {onToggle && <button
+        onClick={() => onToggle(user)}
+        className="w-full flex items-center justify-center gap-2 p-2 hover:bg-gray-50 rounded-xl transition-colors text-gray-600 border border-gray-200 text-sm font-medium"
+      >
+        <Power className="h-4 w-4" /> {user.active ? "Desactivar" : "Activar"}
+      </button>}
+      {onEdit && <button
         onClick={() => onEdit(user)}
         className="w-full flex items-center justify-center gap-2 p-2 hover:bg-gray-50 rounded-xl transition-colors text-blue-600 border border-blue-200 text-sm font-medium"
       >
         <Edit className="h-4 w-4" /> Editar
-      </button>
+      </button>}
     </div>
   )
 }
 
 // ─── Role Card ───────────────────────────────────────────────────────
-function RoleCard({ role, onEdit, onDelete }: { role: Role; onEdit: (r: Role) => void; onDelete: (r: Role) => void }) {
+function RoleCard({ role, onEdit, onDelete }: { role: Role; onEdit?: (r: Role) => void; onDelete?: (r: Role) => void }) {
   const [expanded, setExpanded] = useState(false)
   // ADMIN se siembra al crear la empresa y lo tiene el primer administrador:
   // el backend rechaza editarlo o borrarlo, así que tampoco se ofrece aquí.
@@ -148,20 +185,20 @@ function RoleCard({ role, onEdit, onDelete }: { role: Role; onEdit: (r: Role) =>
 
         {!isSystemRole && (
           <div className="flex items-center gap-1 shrink-0">
-            <button
+            {onEdit && <button
               onClick={() => onEdit(role)}
               title="Editar rol"
               className="p-2 rounded-lg text-[hsl(209,79%,27%)] hover:bg-blue-50 transition-colors"
             >
               <Edit className="w-4 h-4" />
-            </button>
-            <button
+            </button>}
+            {onDelete && <button
               onClick={() => onDelete(role)}
               title="Eliminar rol"
               className="p-2 rounded-lg text-red-500 hover:bg-red-50 transition-colors"
             >
               <Trash2 className="w-4 h-4" />
-            </button>
+            </button>}
           </div>
         )}
       </div>
@@ -213,6 +250,7 @@ function RoleCard({ role, onEdit, onDelete }: { role: Role; onEdit: (r: Role) =>
 
 // ─── Main Page ───────────────────────────────────────────────────────
 function TenantUsersPage() {
+  const can = useCan()
   const [activeTab, setActiveTab] = useState<"usuarios" | "roles">("usuarios")
 
   // Users state
@@ -245,7 +283,7 @@ function TenantUsersPage() {
     setLoading(true)
     try {
       const token = sessionStorage.getItem("token")
-      const res = await fetch(`${API_BASE}/users`, {
+      const res = await fetch(`${API_BASE}/users?limit=1000`, {
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       })
       if (res.ok) {
@@ -408,13 +446,28 @@ function TenantUsersPage() {
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: JSON.stringify(body),
       })
-      if (!res.ok) throw new Error()
+      const data = await res.json().catch(() => null)
+      if (!res.ok) throw new Error(data?.message || "No se pudo guardar el usuario")
       toast.success(isEdit ? "Usuario actualizado" : "Usuario creado")
       setIsModalOpen(false)
       setForm({ name: "", email: "", password: "", roleId: "" })
       fetchUsers()
-    } catch { toast.error("Error al guardar usuario") }
+    } catch (err) { toast.error(err instanceof Error ? err.message : "No se pudo guardar el usuario") }
     finally { setLoading(false) }
+  }
+
+  const handleToggle = async (u: User) => {
+    if (u.active && !window.confirm(`¿Desactivar a ${u.name}? No podrá entrar hasta que lo actives de nuevo. Lo que registró se conserva.`)) return
+    try {
+      const res = await fetch(`${API_BASE}/users/${u.id}/toggle`, {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${sessionStorage.getItem("token")}` },
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok) throw new Error(data?.message || "No se pudo cambiar el estado")
+      toast.success(u.active ? "Usuario desactivado" : "Usuario activado")
+      fetchUsers()
+    } catch (err) { toast.error(err instanceof Error ? err.message : "No se pudo cambiar el estado") }
   }
 
   const openCreate = () => { setIsEdit(false); setSelectedUserId(null); setForm({ name: "", email: "", password: "", roleId: "" }); setIsModalOpen(true) }
@@ -443,13 +496,13 @@ function TenantUsersPage() {
             <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Gestión de Accesos</h1>
             <p className="text-sm text-gray-500 mt-1">Administra usuarios, roles y permisos de la plataforma</p>
           </div>
-          <Button
+          {can(activeTab === "usuarios" ? "user.create" : "role.create") && <Button
             onClick={activeTab === "usuarios" ? openCreate : openRoleCreate}
             className="bg-[hsl(209,79%,27%)] hover:bg-[hsl(209,79%,22%)] text-white flex items-center gap-2 w-full sm:w-auto rounded-xl shadow-sm"
           >
             <Plus className="h-4 w-4" />
             {activeTab === "usuarios" ? "Crear usuario" : "Crear rol"}
-          </Button>
+          </Button>}
         </div>
 
         {/* Tabs */}
@@ -541,12 +594,20 @@ function TenantUsersPage() {
                             </span>
                           </td>
                           <td className="px-6 py-4">
-                            <button
-                              onClick={() => openEdit(user)}
-                              className="flex items-center gap-1.5 text-sm font-semibold text-[hsl(209,79%,27%)] hover:text-[hsl(209,79%,20%)] transition-colors"
-                            >
-                              <Edit className="h-3.5 w-3.5" /> Editar
-                            </button>
+                            <div className="flex items-center gap-4">
+                              {can("user.update") && <button
+                                onClick={() => openEdit(user)}
+                                className="flex items-center gap-1.5 text-sm font-semibold text-[hsl(209,79%,27%)] hover:text-[hsl(209,79%,20%)] transition-colors"
+                              >
+                                <Edit className="h-3.5 w-3.5" /> Editar
+                              </button>}
+                              {can("user.toggle") && <button
+                                onClick={() => handleToggle(user)}
+                                className="flex items-center gap-1.5 text-sm font-semibold text-gray-500 hover:text-gray-800 transition-colors"
+                              >
+                                <Power className="h-3.5 w-3.5" /> {user.active ? "Desactivar" : "Activar"}
+                              </button>}
+                            </div>
                           </td>
                         </tr>
                       ))}
@@ -556,7 +617,7 @@ function TenantUsersPage() {
 
                 {/* Mobile Cards */}
                 <div className="md:hidden space-y-3">
-                  {paginatedUsers.map((user) => <UserCard key={user.id} user={user} onEdit={openEdit} />)}
+                  {paginatedUsers.map((user) => <UserCard key={user.id} user={user} onEdit={can("user.update") ? openEdit : undefined} onToggle={can("user.toggle") ? handleToggle : undefined} />)}
                 </div>
 
                 {/* Pagination */}
@@ -611,7 +672,7 @@ function TenantUsersPage() {
             ) : (
               <div className="space-y-3">
                 {rolesData.map((role) => (
-                  <RoleCard key={role.id} role={role} onEdit={openRoleEdit} onDelete={handleRoleDelete} />
+                  <RoleCard key={role.id} role={role} onEdit={can("role.update") ? openRoleEdit : undefined} onDelete={can("role.delete") ? handleRoleDelete : undefined} />
                 ))}
               </div>
             )}
@@ -671,13 +732,13 @@ function TenantUsersPage() {
 
               <div className="space-y-1.5">
                 <label className="block text-[11px] font-bold text-gray-500 uppercase tracking-widest ml-1">
-                  {isEdit ? "Contraseña (Opcional)" : "Contraseña"}
+                  {isEdit ? "Nueva contraseña (opcional)" : "Contraseña"}
                 </label>
                 <div className="relative">
                   <Key className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
                   <input type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })}
                     className="w-full h-12 pl-11 pr-4 rounded-xl border border-gray-200 bg-white focus:ring-2 focus:ring-[hsl(209,79%,27%)] outline-none text-sm font-medium"
-                    placeholder="••••••••" required={!isEdit} />
+                    placeholder={isEdit ? "Vacío = no cambia" : "Mínimo 8 caracteres"} minLength={8} autoComplete="new-password" disabled={isEdit && !can("user.change_password")} required={!isEdit} />
                 </div>
               </div>
 

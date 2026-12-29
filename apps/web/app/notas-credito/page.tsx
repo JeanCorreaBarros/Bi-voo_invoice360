@@ -1,5 +1,6 @@
 "use client"
 
+import { useCan } from "@/lib/access"
 import { useEffect, useState } from "react"
 import toast, { Toaster } from "react-hot-toast"
 import { Plus, FileMinus, X } from "lucide-react"
@@ -155,6 +156,7 @@ function CreateDialog({ onCreated }: { onCreated: () => void }) {
 }
 
 export default function NotasCreditoPage() {
+  const can = useCan()
   const [notes, setNotes] = useState<CreditNote[]>([])
   const [loading, setLoading] = useState(true)
 
@@ -185,7 +187,7 @@ export default function NotasCreditoPage() {
               <h1 className="text-xl sm:text-2xl font-bold text-gray-900">Notas Crédito</h1>
               <p className="text-sm text-gray-500">Devoluciones y ajustes a la baja sobre facturas emitidas</p>
             </div>
-            <CreateDialog onCreated={fetchNotes} />
+            {can("document.manage") && <CreateDialog onCreated={fetchNotes} />}
           </div>
 
           {loading ? (

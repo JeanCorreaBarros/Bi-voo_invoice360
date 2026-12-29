@@ -304,7 +304,7 @@ export default function NuevaFacturaPage() {
             try {
                 const token = getToken();
                 const apiBase = process.env.NEXT_PUBLIC_API_URL || "https://plasticoslc.com/api/";
-                const res = await fetch(apiBase.replace(/\/$/, "") + "/users?page=1&limit=10", {
+                const res = await fetch(apiBase.replace(/\/$/, "") + "/invoices/sellers", {
                     method: "GET",
                     headers: {
                         "Authorization": `Bearer ${token}`,
@@ -403,64 +403,6 @@ export default function NuevaFacturaPage() {
         setTotal(newSubtotal + newImpuestos)
     }, [items])
 
-    // useEffect para visualizar el payload en consola en tiempo real
-    useEffect(() => {
-        const payload = {
-            /*orderId: Date.now(),*/
-            orderPrefix: getOrderPrefix(),
-            orderResolution: orderResolution,
-            userId: getUserId(),
-            orderDate: fecha ? new Date(fecha).toISOString() : new Date().toISOString(),
-            orderReceiverNit: identificacion || "",
-            orderReceiverName: cliente || "",
-            orderReceiverAddress: direccion || "",
-            orderReceiverPhone: telefono || "",
-            orderTotalDesc: descuento || 0,
-            orderSubtotalBeforeTax: subtotal || 0,
-            orderTotalBeforeTax: subtotal || 0,
-            orderTotalTax: impuestos || 0,
-            orderTaxPer: items && items[0] ? String(items[0].impuesto).replace("%", "") : "0",
-            orderTotalAfterTax: total || 0,
-            orderAmountPaid: total || 0,
-            orderTotalAmountDue: total || 0,
-            note: notes,
-            cufe: typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `cufe-${Date.now()}`,
-            paymentForms: getPaymentForm(),
-            paymentMethods: getPaymentMethod(),
-            retencion: retencion || "0",
-            reteica: Number(reteica) || 0,
-            reteiva: Number(reteiva) || 0,
-            autoretencion: Number(autoretencion) || 0,
-            ciiu: 0,
-            plazoPago: getPlazoPago(),
-            vencimiento: getPlazoPago(),
-            status: "1",
-            items: items.map((it) => {
-                const baseTotal = (Number(it.precio) || 0) * (Number(it.cantidad) || 0)
-                const itemDescAmount = Math.min(Number(it.descuento) || 0, baseTotal)
-                const totalAfterDiscount = baseTotal - itemDescAmount
-                const taxPercent = Number(String(it.impuesto || "0").replace("%", "")) || 0
-                const taxAmount = totalAfterDiscount * (taxPercent / 100)
-                const finalAmount = totalAfterDiscount + taxAmount
-                return {
-                    productId: it.productId || it.referencia || `ITEM-${Date.now()}`,
-                    itemCode: it.referencia || `ITEM-${Date.now()}`,
-                    quantity: 0,
-                    orderPrefix: getOrderPrefix(),
-                    orderResolution: orderResolution,
-                    reference: it.referencia || "",
-                    itemName: it.descripcion || it.referencia || "",
-                    descripcion: it.descripcion || "",
-                    orderItemQuantity: Number(it.cantidad) || 0,
-                    orderItemPrice: Number(it.precio) || 0,
-                    orderItemIva: Number(taxAmount.toFixed(2)),
-                    orderItemDesc: Number(itemDescAmount.toFixed(2)),
-                    orderItemFinalAmount: Number(finalAmount.toFixed(2)),
-                }
-            })
-        }
-        console.log("📋 Payload en tiempo real:", payload)
-    }, [cliente, identificacion, telefono, email, direccion, fecha, formaPago, medioPago, subtotal, impuestos, descuento, total, items, tipoDocumento, notes, orderResolution, retencion, reteica, reteiva, autoretencion])
 
     const addItem = () => {
         setItems([
@@ -1198,7 +1140,7 @@ export default function NuevaFacturaPage() {
                             {logoPreview || company?.logo ? (
                                 <div className="relative w-full h-full">
                                     <Image
-                                        src={logoPreview || (company?.logo ? `https://plasticoslc.com${company.logo}` : "/placeholder.svg")}
+                                        src={logoPreview || (company?.logo ? `${(process.env.NEXT_PUBLIC_API_URL || "https://plasticoslc.com/api/").replace("/api/", "")}${company.logo}` : "/placeholder.svg")}
                                         alt="Logo de la empresa"
                                         fill
                                         className="object-contain bg-white"
@@ -1226,17 +1168,17 @@ export default function NuevaFacturaPage() {
 
                         <div className="flex-1 px-0 md:px-8 my-0 text-center">
                             <div className=" ">
-                                <h2 className="text-lg font-semibold">{company?.tradeName || company?.businessName || 'PlasticosLC'}</h2>
+                                <h2 className="text-lg font-semibold">{company?.tradeName || company?.businessName || ''}</h2>
                                 <p className="text-gray-600">NIT: {company?.nit || '900.123.456-7'}{company?.dv ? `-${company.dv}` : ''}</p>
-                                <p className="text-gray-600">{company?.email || 'contacto@PlasticosLC.com'}</p>
-                                <p className="text-gray-600">{company?.address || 'Calle 123 #45-67, Bogotá'}</p>
+                                <p className="text-gray-600">{company?.email || ''}</p>
+                                <p className="text-gray-600">{company?.address || ''}</p>
                             </div>
                         </div>
                         <div className="w-full md:w-48">
                             <div className="flex items-center justify-between md:justify-start gap-2 mb-2">
                                 <span className="font-semibold">No.</span>
                                 <span className="text-blue-600 animate-pulse">
-                                    {currentInvoiceId ? `PlasticosLC-${currentInvoiceId}` : "Creando..."}
+                                    {currentInvoiceId ? `N.º ${currentInvoiceId}` : "Nueva"}
                                 </span>
                                 <button className="text-gray-400 hover:text-gray-600">
                                     <HelpCircle className="w-4 h-4" />

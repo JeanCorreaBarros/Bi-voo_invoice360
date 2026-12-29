@@ -50,7 +50,7 @@ import {
 /* ─────────────────────────────────────────────
    NAV DATA
 ───────────────────────────────────────────── */
-const navItems = [
+export const navItems = [
   { icon: FileText, label: "Facturas", section: "principal", href: "/", module: "invoicing" },
   { icon: ShoppingCart, label: "Compras", section: "gestion", href: "/compras", module: "purchases" },
   { icon: BookOpen, label: "Contabilidad", section: "principal", href: "/contabilidad", permission: "accounting.entry.read", module: "accounting" },

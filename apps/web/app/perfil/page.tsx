@@ -6,6 +6,7 @@ import { MobileBottomNav } from "@/components/mobile-bottom-nav"
 import { User, Lock, LogOut, CheckCircle2, Pencil } from "lucide-react"
 import { useRouter } from "next/navigation"
 import toast, { Toaster } from "react-hot-toast"
+import { useAuth } from "@/lib/auth-context"
 
 const apiBase = process.env.NEXT_PUBLIC_API_URL || "https://plasticoslc.com/api/"
 
@@ -18,6 +19,7 @@ function getAvatarUrl(p: string | null | undefined): string | null {
 
 export default function PerfilPage() {
   const router = useRouter()
+  const { updateUser } = useAuth()
   const [activeTab, setActiveTab] = useState<"personal" | "security">("personal")
   const [user, setUser] = useState<any>(null)
   const [avatar, setAvatar] = useState<string | null>(null)
@@ -29,6 +31,8 @@ export default function PerfilPage() {
   const [email, setEmail] = useState("")
   const [currentPassword, setCurrentPassword] = useState("")
   const [newPassword, setNewPassword] = useState("")
+  const [confirmPassword, setConfirmPassword] = useState("")
+  const [saving, setSaving] = useState(false)
 
   useEffect(() => {
     // Load user data from storage
@@ -45,6 +49,42 @@ export default function PerfilPage() {
       console.error(e)
     }
   }, [])
+
+  const send = async (path: string, body: object, done: () => void) => {
+    setSaving(true)
+    try {
+      const res = await fetch(`${apiBase}auth/${path}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${sessionStorage.getItem("token")}` },
+        body: JSON.stringify(body),
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok) throw new Error(data?.message || "No se pudieron guardar los cambios")
+      done()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "No se pudieron guardar los cambios")
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const saveName = (e: React.FormEvent) => {
+    e.preventDefault()
+    send("profile", { name: name.trim(), email }, () => {
+      setUser((prev: any) => ({ ...prev, name: name.trim() }))
+      updateUser({ name: name.trim() })
+      toast.success("Nombre actualizado")
+    })
+  }
+
+  const savePassword = (e: React.FormEvent) => {
+    e.preventDefault()
+    if (newPassword !== confirmPassword) { toast.error("Las contraseñas nuevas no son iguales"); return }
+    send("password", { currentPassword, newPassword }, () => {
+      setCurrentPassword(""); setNewPassword(""); setConfirmPassword("")
+      toast.success("Contraseña actualizada. Úsala la próxima vez que entres")
+    })
+  }
 
   const handleLogout = () => {
     sessionStorage.clear()
@@ -145,7 +185,7 @@ export default function PerfilPage() {
 
               {/* Name & Role */}
               <h2 className="text-xl font-bold text-gray-900 text-center mb-1 leading-tight">
-                {name || "Usuario"}
+                {user?.name || "Usuario"}
               </h2>
               <p className="text-sm font-semibold text-gray-400 mb-8">
                 {getRoleLabel(user)}
@@ -197,13 +237,14 @@ export default function PerfilPage() {
                 <div className="animate-in fade-in slide-in-from-bottom-2 duration-300">
                   <h2 className="text-2xl font-black text-gray-900 mb-8">Información Personal</h2>
                   
-                  <div className="space-y-6 max-w-2xl">
+                  <form onSubmit={saveName} className="space-y-6 max-w-2xl">
                     <div className="space-y-2">
                       <label className="block text-sm font-bold text-[#64748B]">Nombre Completo</label>
                       <input 
                         type="text" 
                         value={name}
                         onChange={(e) => setName(e.target.value)}
+                        required
                         className="w-full h-12 px-4 rounded-xl border border-gray-200 bg-white focus:ring-2 focus:ring-[#00529B]/40 focus:border-[#00529B] outline-none text-sm font-semibold text-gray-800 transition-all shadow-sm"
                       />
                     </div>
@@ -225,14 +266,14 @@ export default function PerfilPage() {
                     </div>
 
                     <div className="pt-6 flex flex-col-reverse sm:flex-row items-center gap-4">
-                      <button className="w-full sm:w-auto px-8 h-12 rounded-xl font-bold text-[#00529B] border-2 border-[#EBF3FB] hover:bg-[#EBF3FB] transition-colors">
+                      <button type="button" onClick={() => setName(user?.name || "")} className="w-full sm:w-auto px-8 h-12 rounded-xl font-bold text-[#00529B] border-2 border-[#EBF3FB] hover:bg-[#EBF3FB] transition-colors">
                         Descartar
                       </button>
-                      <button className="w-full sm:w-auto px-8 h-12 rounded-xl font-bold text-white bg-[#00529B] hover:bg-[#003D73] transition-colors shadow-md shadow-[#00529B]/20">
+                      <button type="submit" disabled={saving} className="w-full sm:w-auto px-8 h-12 rounded-xl font-bold text-white bg-[#00529B] hover:bg-[#003D73] transition-colors shadow-md shadow-[#00529B]/20 disabled:opacity-60">
                         Guardar Cambios
                       </button>
                     </div>
-                  </div>
+                  </form>
                 </div>
               )}
 
@@ -240,13 +281,15 @@ export default function PerfilPage() {
                 <div className="animate-in fade-in slide-in-from-bottom-2 duration-300">
                   <h2 className="text-2xl font-black text-gray-900 mb-8">Seguridad y Contraseña</h2>
                   
-                  <div className="space-y-6 max-w-2xl">
+                  <form onSubmit={savePassword} className="space-y-6 max-w-2xl">
                     <div className="space-y-2">
                       <label className="block text-sm font-bold text-[#64748B]">Contraseña Actual</label>
                       <input 
                         type="password" 
                         value={currentPassword}
                         onChange={(e) => setCurrentPassword(e.target.value)}
+                        autoComplete="current-password"
+                        required
                         placeholder="••••••••"
                         className="w-full h-12 px-4 rounded-xl border border-gray-200 bg-white focus:ring-2 focus:ring-[#00529B]/40 focus:border-[#00529B] outline-none text-sm font-semibold text-gray-800 transition-all shadow-sm"
                       />
@@ -258,17 +301,34 @@ export default function PerfilPage() {
                         type="password" 
                         value={newPassword}
                         onChange={(e) => setNewPassword(e.target.value)}
+                        autoComplete="new-password"
+                        minLength={8}
+                        required
+                        placeholder="Mínimo 8 caracteres"
+                        className="w-full h-12 px-4 rounded-xl border border-gray-200 bg-white focus:ring-2 focus:ring-[#00529B]/40 focus:border-[#00529B] outline-none text-sm font-semibold text-gray-800 transition-all shadow-sm"
+                      />
+                    </div>
+
+                    <div className="space-y-2">
+                      <label className="block text-sm font-bold text-[#64748B]">Repite la nueva contraseña</label>
+                      <input 
+                        type="password" 
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        autoComplete="new-password"
+                        minLength={8}
+                        required
                         placeholder="••••••••"
                         className="w-full h-12 px-4 rounded-xl border border-gray-200 bg-white focus:ring-2 focus:ring-[#00529B]/40 focus:border-[#00529B] outline-none text-sm font-semibold text-gray-800 transition-all shadow-sm"
                       />
                     </div>
 
                     <div className="pt-6">
-                      <button className="w-full sm:w-auto px-8 h-12 rounded-xl font-bold text-white bg-[#00529B] hover:bg-[#003D73] transition-colors shadow-md shadow-[#00529B]/20">
+                      <button type="submit" disabled={saving} className="w-full sm:w-auto px-8 h-12 rounded-xl font-bold text-white bg-[#00529B] hover:bg-[#003D73] transition-colors shadow-md shadow-[#00529B]/20 disabled:opacity-60">
                         Actualizar Contraseña
                       </button>
                     </div>
-                  </div>
+                  </form>
                 </div>
               )}
 
