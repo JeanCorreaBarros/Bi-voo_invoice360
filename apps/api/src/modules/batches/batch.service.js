@@ -1,3 +1,5 @@
+import { parseQuantity, roundQty } from '../../lib/quantity.js'
+
 function computeStatus(expiryDate, daysThreshold = 30) {
   if (!expiryDate) return "sin_vencimiento"
   const today = new Date()
@@ -14,7 +16,7 @@ export async function createBatch(db, { productId, batchNumber, manufactureDate,
   const product = await db.product.findUnique({ where: { id: productId } })
   if (!product) throw new Error('Producto no existe')
   if (!batchNumber) throw new Error('El número de lote es obligatorio')
-  if (!quantity || quantity <= 0) throw new Error('La cantidad debe ser mayor a cero')
+  quantity = parseQuantity(quantity, { product })
 
   if (!product.tracksBatches) {
     await db.product.update({ where: { id: productId }, data: { tracksBatches: true } })
@@ -82,13 +84,12 @@ export async function listBatches(db, { productId, status, daysThreshold = 30 } 
 }
 
 export async function adjustBatch(db, batchId, { quantity, reason, userId }) {
-  const batch = await db.productBatch.findUnique({ where: { id: Number(batchId) } })
+  const batch = await db.productBatch.findUnique({ where: { id: Number(batchId) }, include: { product: true } })
   if (!batch) throw new Error('Lote no encontrado')
 
-  const newQuantity = Number(quantity)
-  if (newQuantity < 0) throw new Error('La cantidad no puede ser negativa')
+  const newQuantity = parseQuantity(quantity, { product: batch.product, allowZero: true })
 
-  const delta = newQuantity - batch.quantity
+  const delta = roundQty(newQuantity - batch.quantity)
   if (delta === 0) return batch
 
   const resolvedWarehouseId = (await db.warehouse.findFirst({ where: { isDefault: true } }))?.id
@@ -104,7 +105,7 @@ export async function adjustBatch(db, batchId, { quantity, reason, userId }) {
     await tx.inventoryMovement.create({
       data: {
         productId: batch.productId,
-        type: 'ADJUST',
+        type: delta > 0 ? 'ADJUST' : 'ADJUSTMENT', // entrada / salida (ver OUT_TYPES)
         quantity: Math.abs(delta),
         reference: 'BATCH_ADJUST',
         referenceId: batch.id,

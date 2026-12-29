@@ -101,6 +101,7 @@ export async function searchProducts(db, { q, limit } = {}) {
       unit: true,
       price: true,
       stock: true,
+      allowsDecimals: true,
       category: true
     }
   })

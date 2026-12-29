@@ -6,6 +6,7 @@ import { Search, SlidersHorizontal, CheckCircle, AlertTriangle, XCircle, Trendin
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
+import { KardexFix } from "@/components/kardex-fix"
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogClose,
 } from "@/components/ui/dialog"
@@ -27,6 +28,7 @@ type StockItem = {
   minStock: number
   maxStock: number | null
   active: boolean
+  allowsDecimals: boolean
   value: number
   status: "agotado" | "bajo" | "normal" | "sobrestock"
 }
@@ -125,7 +127,7 @@ function AdjustDialog({ product, onClose, onAdjusted }: {
             <Label className="text-[11px] font-bold text-gray-500 uppercase tracking-widest">
               {type === "ADJUST" ? "Nuevo stock" : "Cantidad"}
             </Label>
-            <Input type="number" min="0" value={quantity} onChange={(e) => setQuantity(e.target.value)} className="h-11" />
+            <Input type="number" min="0" step={product?.allowsDecimals ? "0.01" : "1"} value={quantity} onChange={(e) => setQuantity(e.target.value)} className="h-11" />
           </div>
           <div className="space-y-1.5">
             <Label className="text-[11px] font-bold text-gray-500 uppercase tracking-widest">Motivo (opcional)</Label>
@@ -191,6 +193,8 @@ export default function ExistenciasPage() {
         <p className="text-sm text-gray-500">Stock actual por producto — {filtered.length} producto(s), valor {money(totalValue)}</p>
       </div>
 
+      <KardexFix />
+
       <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 flex flex-col sm:flex-row gap-3">
         <div className="relative flex-1">
           <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
@@ -239,7 +243,7 @@ export default function ExistenciasPage() {
                     <td className="px-4 py-3 text-sm font-semibold text-gray-900">{p.name}</td>
                     <td className="px-4 py-3 text-xs text-gray-500">{p.category || "—"}</td>
                     <td className="px-4 py-3 text-sm text-gray-700">{money(p.cost || 0)}</td>
-                    <td className="px-4 py-3 text-sm font-bold text-gray-900">{p.stock} {p.unit || ""}</td>
+                    <td className="px-4 py-3 text-sm font-bold text-gray-900">{p.stock.toLocaleString("es-CO")} {p.unit || ""}</td>
                     <td className="px-4 py-3 text-sm font-bold text-gray-900">{money(p.value)}</td>
                     <td className="px-4 py-3"><StatusBadge status={p.status} /></td>
                     <td className="px-4 py-3">

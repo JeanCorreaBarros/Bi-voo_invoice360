@@ -1,3 +1,5 @@
+import { endOfRange } from "../../../lib/dates.js"
+
 export const getSalesSummaryService = async (db, { from, to }) => {
   return await db.invoice.aggregate({
     _sum: {
@@ -11,9 +13,10 @@ export const getSalesSummaryService = async (db, { from, to }) => {
     },
     where: {
       status: "PENDING",
+      openingBalanceId: null, // los saldos iniciales son cartera, no ventas
       orderDate: {
         gte: new Date(from),
-        lte: new Date(to)
+        lte: endOfRange(to)
       }
     }
   });
@@ -23,9 +26,10 @@ export const getSalesListService = async (db, { from, to }) => {
   return await db.invoice.findMany({
     where: {
       status: "PENDING",
+      openingBalanceId: null, // los saldos iniciales son cartera, no ventas
       orderDate: {
         gte: new Date(from),
-        lte: new Date(to)
+        lte: endOfRange(to)
       }
     },
     orderBy: {
@@ -57,9 +61,10 @@ export const getSalesSummaryFormattedService = async (db, { from, to }) => {
     },
     where: {
       status: "PENDING",
+      openingBalanceId: null, // los saldos iniciales son cartera, no ventas
       orderDate: {
         gte: new Date(from),
-        lte: new Date(to)
+        lte: endOfRange(to)
       }
     }
   });
@@ -84,9 +89,10 @@ export const getSalesService = async (db, {
   const skip = (Number(page) - 1) * safeLimit;
 
   const where = {
+    openingBalanceId: null,
     orderDate: {
       gte: new Date(from),
-      lte: new Date(to)
+      lte: endOfRange(to)
     }
   };
 

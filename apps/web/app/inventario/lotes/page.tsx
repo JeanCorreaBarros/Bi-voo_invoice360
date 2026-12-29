@@ -139,7 +139,7 @@ function CreateBatchDialog({ products, onCreated }: { products: Product[]; onCre
           </div>
           <div className="space-y-1.5">
             <Label className="text-[11px] font-bold text-gray-500 uppercase tracking-widest">Cantidad</Label>
-            <Input type="number" min="1" value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} className="h-11" />
+            <Input type="number" min="0" step="any" value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} className="h-11" />
           </div>
         </div>
         <DialogFooter>

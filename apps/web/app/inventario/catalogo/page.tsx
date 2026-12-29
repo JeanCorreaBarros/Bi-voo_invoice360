@@ -29,6 +29,7 @@ interface Product {
   stock: number
   minStock?: number
   maxStock?: number | null
+  allowsDecimals?: boolean
   active: boolean
   parentId?: string | null
   variantAttributes?: Record<string, string> | null
@@ -49,9 +50,9 @@ function normalize(str: string) {
 
 function StockBadge({ stock }: { stock: number }) {
   if (stock > 100)
-    return <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700"><CheckCircle size={11} />{stock} uds</span>
+    return <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700"><CheckCircle size={11} />{stock.toLocaleString("es-CO")} uds</span>
   if (stock > 0)
-    return <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-700"><AlertTriangle size={11} />{stock} uds</span>
+    return <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-700"><AlertTriangle size={11} />{stock.toLocaleString("es-CO")} uds</span>
   return <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-700"><XCircle size={11} />Sin stock</span>
 }
 
@@ -72,7 +73,7 @@ const fieldClass = "w-full h-11 border border-gray-200 rounded-xl px-3 py-2 text
 function ProductCreateModal({ onProductCreated }: { onProductCreated: () => void }) {
   const [open, setOpen] = useState(false)
   const [form, setForm] = useState({
-    name: "", sku: "", price: "", stock: "", cost: "", category: "", brand: "", unit: "UND", barcode: "", minStock: "", maxStock: "",
+    name: "", sku: "", price: "", stock: "", cost: "", category: "", brand: "", unit: "UND", barcode: "", minStock: "", maxStock: "", allowsDecimals: false,
   })
   const [loading, setLoading] = useState(false)
 
@@ -100,12 +101,16 @@ function ProductCreateModal({ onProductCreated }: { onProductCreated: () => void
           barcode: form.barcode || undefined,
           minStock: form.minStock ? Number(form.minStock) : 0,
           maxStock: form.maxStock ? Number(form.maxStock) : undefined,
+          allowsDecimals: form.allowsDecimals,
         }),
       })
-      if (!res.ok) throw new Error("No se pudo crear el producto")
+      if (!res.ok) {
+        const result = await res.json().catch(() => null)
+        throw new Error(result?.message || "No se pudo crear el producto")
+      }
       toast.success("Producto creado exitosamente")
       onProductCreated()
-      setForm({ name: "", sku: "", price: "", stock: "", cost: "", category: "", brand: "", unit: "UND", barcode: "", minStock: "", maxStock: "" })
+      setForm({ name: "", sku: "", price: "", stock: "", cost: "", category: "", brand: "", unit: "UND", barcode: "", minStock: "", maxStock: "", allowsDecimals: false })
       setOpen(false)
     } catch (err: any) {
       toast.error(err.message || "Error al crear producto")
@@ -198,6 +203,7 @@ function ProductCreateModal({ onProductCreated }: { onProductCreated: () => void
                     name="stock"
                     type="number"
                     min="0"
+                    step={form.allowsDecimals ? "0.01" : "1"}
                     value={form.stock}
                     onChange={handleChange}
                     required
@@ -243,13 +249,18 @@ function ProductCreateModal({ onProductCreated }: { onProductCreated: () => void
 
               <div className="space-y-1.5">
                 <label className="block text-[11px] font-bold text-gray-500 uppercase tracking-widest ml-1">Stock Mínimo</label>
-                <input name="minStock" type="number" min="0" value={form.minStock} onChange={handleChange} className={fieldClass} placeholder="0" />
+                <input name="minStock" type="number" min="0" step="any" value={form.minStock} onChange={handleChange} className={fieldClass} placeholder="0" />
               </div>
 
               <div className="space-y-1.5">
                 <label className="block text-[11px] font-bold text-gray-500 uppercase tracking-widest ml-1">Stock Máximo</label>
-                <input name="maxStock" type="number" min="0" value={form.maxStock} onChange={handleChange} className={fieldClass} placeholder="Opcional" />
+                <input name="maxStock" type="number" min="0" step="any" value={form.maxStock} onChange={handleChange} className={fieldClass} placeholder="Opcional" />
               </div>
+
+              <label className="sm:col-span-2 flex items-start gap-3 rounded-xl border border-gray-200 p-3 text-sm text-gray-700 cursor-pointer">
+                <input type="checkbox" checked={form.allowsDecimals} onChange={(e) => setForm({ ...form, allowsDecimals: e.target.checked })} className="mt-0.5 h-4 w-4" />
+                <span><b>Permite decimales</b><span className="block text-xs text-gray-500">Actívalo si lo vendes por kilo, metro o litro (hasta 2 decimales). Apagado, solo cantidades enteras.</span></span>
+              </label>
             </div>
           </div>
 
@@ -285,7 +296,7 @@ function ProductEditModal({ product, onClose, onProductUpdated }: {
   onProductUpdated: () => void
 }) {
   const [form, setForm] = useState({
-    name: "", sku: "", price: "", stock: "", cost: "", category: "", brand: "", unit: "", barcode: "", minStock: "", maxStock: "",
+    name: "", sku: "", price: "", stock: "", cost: "", category: "", brand: "", unit: "", barcode: "", minStock: "", maxStock: "", allowsDecimals: false,
   })
   const [loading, setLoading] = useState(false)
 
@@ -303,6 +314,7 @@ function ProductEditModal({ product, onClose, onProductUpdated }: {
         barcode: product.barcode || "",
         minStock: product.minStock != null ? String(product.minStock) : "",
         maxStock: product.maxStock != null ? String(product.maxStock) : "",
+        allowsDecimals: Boolean(product.allowsDecimals),
       })
   }, [product])
 
@@ -331,9 +343,13 @@ function ProductEditModal({ product, onClose, onProductUpdated }: {
           barcode: form.barcode || undefined,
           minStock: form.minStock ? Number(form.minStock) : 0,
           maxStock: form.maxStock ? Number(form.maxStock) : undefined,
+          allowsDecimals: form.allowsDecimals,
         }),
       })
-      if (!res.ok) throw new Error("No se pudo actualizar el producto")
+      if (!res.ok) {
+        const result = await res.json().catch(() => null)
+        throw new Error(result?.message || "No se pudo actualizar el producto")
+      }
       toast.success("Producto actualizado exitosamente")
       onProductUpdated()
       onClose()
@@ -418,6 +434,7 @@ function ProductEditModal({ product, onClose, onProductUpdated }: {
                     name="stock"
                     type="number"
                     min="0"
+                    step={form.allowsDecimals ? "0.01" : "1"}
                     value={form.stock}
                     onChange={handleChange}
                     required
@@ -453,13 +470,18 @@ function ProductEditModal({ product, onClose, onProductUpdated }: {
 
               <div className="space-y-1.5">
                 <label className="block text-[11px] font-bold text-gray-500 uppercase tracking-widest ml-1">Stock Mínimo</label>
-                <input name="minStock" type="number" min="0" value={form.minStock} onChange={handleChange} className={fieldClass} />
+                <input name="minStock" type="number" min="0" step="any" value={form.minStock} onChange={handleChange} className={fieldClass} />
               </div>
 
               <div className="space-y-1.5">
                 <label className="block text-[11px] font-bold text-gray-500 uppercase tracking-widest ml-1">Stock Máximo</label>
-                <input name="maxStock" type="number" min="0" value={form.maxStock} onChange={handleChange} className={fieldClass} placeholder="Opcional" />
+                <input name="maxStock" type="number" min="0" step="any" value={form.maxStock} onChange={handleChange} className={fieldClass} placeholder="Opcional" />
               </div>
+
+              <label className="sm:col-span-2 flex items-start gap-3 rounded-xl border border-gray-200 p-3 text-sm text-gray-700 cursor-pointer">
+                <input type="checkbox" checked={form.allowsDecimals} onChange={(e) => setForm({ ...form, allowsDecimals: e.target.checked })} className="mt-0.5 h-4 w-4" />
+                <span><b>Permite decimales</b><span className="block text-xs text-gray-500">Actívalo si lo vendes por kilo, metro o litro (hasta 2 decimales). Apagado, solo cantidades enteras.</span></span>
+              </label>
             </div>
           </div>
 

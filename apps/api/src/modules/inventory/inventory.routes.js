@@ -20,4 +20,8 @@ router.get("/inventory/kardex", controller.kardexAll)
 
 router.get("/inventory/stock", controller.stock)
 
+router.get("/inventory/kardex-differences", controller.kardexDifferences)
+
+router.post("/inventory/kardex-differences/fix", hasPermission("inventory.adjust"), controller.fixKardex)
+
 export default router

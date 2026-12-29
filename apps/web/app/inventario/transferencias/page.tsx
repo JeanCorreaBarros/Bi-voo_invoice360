@@ -133,7 +133,7 @@ export default function TransferenciasPage() {
             <Label className="text-[11px] font-bold text-gray-500 uppercase tracking-widest">Cantidad</Label>
             <Input
               type="number"
-              min="1"
+              min="0" step="any"
               value={form.quantity}
               onChange={(e) => setForm({ ...form, quantity: e.target.value })}
               className="h-11"

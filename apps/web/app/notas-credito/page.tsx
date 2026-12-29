@@ -127,7 +127,7 @@ function CreateDialog({ onCreated }: { onCreated: () => void }) {
                 <div key={d.productId} className="flex items-center gap-2 text-sm">
                   <span className="flex-1 truncate text-gray-700">{d.product?.name || d.itemName}</span>
                   <Input
-                    type="number" min="0"
+                    type="number" min="0" step="any"
                     value={lines[idx]?.quantity || ""}
                     onChange={(e) => setLines(lines.map((l, i) => (i === idx ? { ...l, quantity: e.target.value } : l)))}
                     className="h-9 w-24"

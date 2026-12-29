@@ -51,6 +51,12 @@ export function InvoiceList() {
       if (!res.ok) throw new Error("Error al cargar facturas")
       const data = await res.json()
 
+      // Un usuario de empresa solo recibe la suya
+      const companies = await fetch(`${apiBase}companies`, { headers: { "Authorization": `Bearer ${token}` } })
+        .then((r) => r.json())
+        .catch(() => null)
+      const companyName = companies?.data?.[0]?.tradeName || companies?.data?.[0]?.businessName || ""
+
       // Map API data to Invoice format
       const mappedInvoices: Invoice[] = (data?.data || []).map((inv: any) => {
         const initials = inv.orderReceiverName
@@ -64,7 +70,7 @@ export function InvoiceList() {
         return {
           id: String(inv.id),
           number: `${inv.orderPrefix}-${String(inv.orderId).padStart(3, "0")}`,
-          company: "Plásticos LC",
+          company: companyName,
           customer: inv.orderReceiverName || "N/A",
           customerAvatar: initials,
           email: inv.orderReceiverEmail,
@@ -81,22 +87,27 @@ export function InvoiceList() {
           })),
           subtotal: Number(inv.orderSubtotalBeforeTax || 0),
           total: Number(inv.orderTotalAfterTax || 0),
-          balanceDue: Number(inv.orderTotalAmountDue || inv.orderTotalAfterTax || 0),
+          balanceDue: Math.max(0, Math.round((
+            Number(inv.orderTotalAmountDue ?? inv.orderTotalAfterTax ?? 0) -
+            (inv.payments || []).reduce((sum: number, p: any) => sum + Number(p.amount), 0)
+          ) * 100) / 100),
         }
       })
 
       setInvoices(mappedInvoices)
       setTotal(data?.total || 0)
-      if (mappedInvoices.length > 0 && !selectedInvoice) {
-        setSelectedInvoice(mappedInvoices[0])
-      }
+      // La seleccionada se reemplaza por su versión nueva: tras un pago o una
+      // anulación el detalle no puede seguir mostrando los datos anteriores.
+      setSelectedInvoice((prev) =>
+        prev ? mappedInvoices.find((i) => i.id === prev.id) ?? prev : mappedInvoices[0] ?? null
+      )
     } catch (err) {
       console.warn("Error fetching invoices:", err)
       setError("No se pudieron cargar las facturas")
     } finally {
       setLoading(false)
     }
-  }, [page, limit, selectedInvoice])
+  }, [page, limit])
 
   // Initial and reactive fetch
   useEffect(() => {

@@ -294,7 +294,7 @@ function ProductsSection({
             <label className="block text-xs font-semibold text-gray-500 mb-1.5 ml-1">Cantidad</label>
             <input
               type="number"
-              min="1"
+              min="0" step="any"
               value={form.quantity}
               onChange={(e) => setForm({ ...form, quantity: Number(e.target.value) })}
               className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 text-sm focus:ring-2 focus:ring-[hsl(209,79%,27%)] outline-none transition-all"

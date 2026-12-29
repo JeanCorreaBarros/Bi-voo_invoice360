@@ -136,7 +136,7 @@ export default function PosPage() {
       if (existing) {
         const nextQty = existing.quantity + 1
         if (product.type === "PRODUCT" && nextQty > product.stock) {
-          toast.error(`Solo hay ${product.stock} unidades de ${product.name}`)
+          toast.error(`Solo hay ${product.stock.toLocaleString("es-CO")} unidades de ${product.name}`)
           return prev
         }
         return prev.map((l) => (l.productId === product.id ? { ...l, quantity: nextQty } : l))
@@ -149,8 +149,10 @@ export default function PosPage() {
           sku: product.sku,
           unit: product.unit,
           price: product.price,
-          quantity: 1,
+          // Con menos de una unidad (0,4 kg) se ofrece lo que queda.
+          quantity: product.allowsDecimals && product.type === "PRODUCT" ? Math.min(1, product.stock) : 1,
           stock: product.stock,
+          allowsDecimals: product.allowsDecimals,
           type: product.type,
         },
       ]
@@ -163,7 +165,8 @@ export default function PosPage() {
         .map((l) => {
           if (l.productId !== productId) return l
           const clamped = l.type === "PRODUCT" ? Math.min(quantity, l.stock) : quantity
-          return { ...l, quantity: Math.max(1, clamped) }
+          const min = l.allowsDecimals ? 0.01 : 1
+          return { ...l, quantity: Math.max(min, Math.round(clamped * 100) / 100) }
         })
         .filter((l) => l.quantity > 0)
     )
@@ -286,7 +289,7 @@ export default function PosPage() {
                   <span className="text-sm font-bold text-[hsl(209,79%,35%)]">{money(p.price)}</span>
                   {p.type === "PRODUCT" && (
                     <span className={`text-[11px] ${p.stock <= 5 ? "text-amber-600" : "text-gray-400"}`}>
-                      {p.stock} {p.unit || "UND"}
+                      {p.stock.toLocaleString("es-CO")} {p.unit || "UND"}
                     </span>
                   )}
                 </div>
@@ -330,7 +333,21 @@ export default function PosPage() {
                     >
                       <Minus className="h-3 w-3" />
                     </button>
-                    <span className="text-sm w-6 text-center">{line.quantity}</span>
+                    {line.allowsDecimals ? (
+                      <input
+                        key={line.quantity}
+                        type="number"
+                        step="0.01"
+                        min="0.01"
+                        aria-label={`Cantidad de ${line.name}`}
+                        defaultValue={line.quantity}
+                        onBlur={(e) => updateQty(line.productId, Number(e.target.value) || line.quantity)}
+                        onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur() }}
+                        className="text-sm w-16 h-7 text-center rounded-lg border border-gray-200"
+                      />
+                    ) : (
+                      <span className="text-sm w-6 text-center">{line.quantity}</span>
+                    )}
                     <button
                       onClick={() => updateQty(line.productId, line.quantity + 1)}
                       className="w-6 h-6 rounded-full border border-gray-200 flex items-center justify-center text-gray-500 hover:bg-gray-50"

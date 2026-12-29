@@ -93,10 +93,11 @@ export async function getDashboardInvoices(db) {
       }
     }),
 
-    // 📊 VENTAS DEL MES
+    // 📊 VENTAS DEL MES (los saldos iniciales son cartera, no ventas)
     db.invoice.aggregate({
       _sum: { orderTotalAfterTax: true },
       where: {
+        openingBalanceId: null,
         orderDate: {
           gte: startOfMonth,
           lte: endOfMonth
@@ -214,6 +215,7 @@ export async function getMonthlySalesChart(db) {
       db.invoice.aggregate({
         _sum: { orderTotalAfterTax: true },
         where: {
+          openingBalanceId: null,
           orderDate: {
             gte: month.start,
             lte: month.end
@@ -257,6 +259,7 @@ export async function getSalesToday(db) {
 
   const invoices = await db.invoice.findMany({
     where: {
+      openingBalanceId: null,
       createdAt: {
         gte: start,
         lte: end
@@ -290,6 +293,7 @@ export async function getSalesMonth(db) {
 
   const invoices = await db.invoice.findMany({
     where: {
+      openingBalanceId: null,
       createdAt: {
         gte: start
       },
@@ -442,7 +446,7 @@ export async function getFullDashboard(db) {
   // =========================
 
   const salesTodayInvoices = invoices.filter(i =>
-    i.createdAt >= todayStart && i.createdAt <= todayEnd
+    !i.openingBalanceId && i.createdAt >= todayStart && i.createdAt <= todayEnd
   )
 
   const salesToday = salesTodayInvoices.reduce(
@@ -455,7 +459,7 @@ export async function getFullDashboard(db) {
   // =========================
 
   const salesMonthInvoices = invoices.filter(i =>
-    i.createdAt >= monthStart
+    !i.openingBalanceId && i.createdAt >= monthStart
   )
 
   const salesMonth = salesMonthInvoices.reduce(

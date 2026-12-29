@@ -1,3 +1,5 @@
+import { parseQuantity } from '../../lib/quantity.js'
+
 export async function setKitComponents(db, kitProductId, components) {
   const kitProduct = await db.product.findUnique({ where: { id: kitProductId } })
   if (!kitProduct) throw new Error('Producto no existe')
@@ -11,9 +13,9 @@ export async function setKitComponents(db, kitProductId, components) {
     if (c.componentProductId === kitProductId) {
       throw new Error('Un kit no puede contenerse a sí mismo')
     }
-    if (!c.quantity || c.quantity <= 0) {
-      throw new Error('La cantidad de cada componente debe ser mayor a cero')
-    }
+    const product = await db.product.findUnique({ where: { id: c.componentProductId } })
+    if (!product) throw new Error('Un componente del kit no existe')
+    parseQuantity(c.quantity, { product })
   }
 
   return db.$transaction(async (tx) => {

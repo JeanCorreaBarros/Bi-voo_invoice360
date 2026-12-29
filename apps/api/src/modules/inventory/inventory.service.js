@@ -1,3 +1,6 @@
+import { roundQty } from "../../lib/quantity.js"
+import { getOrCreateDefaultWarehouse } from "../warehouses/warehouse.service.js"
+
 export const OUT_TYPES = ["OUT", "SALE", "ADJUSTMENT", "TRANSFORM_OUT", "TRANSFER_OUT"]
 
 export async function getKardex(db, productId) {
@@ -19,7 +22,7 @@ export async function getKardex(db, productId) {
   const kardex = movements.map(m => {
 
     const signed = OUT_TYPES.includes(m.type) ? -m.quantity : m.quantity
-    stock += signed
+    stock = roundQty(stock + signed)
 
     return {
       id: m.id,
@@ -119,7 +122,8 @@ export async function getStock(db, { search } = {}) {
       stock: true,
       minStock: true,
       maxStock: true,
-      active: true
+      active: true,
+      allowsDecimals: true
     },
 
     orderBy: { name: "asc" }
@@ -169,7 +173,7 @@ export async function getDashboard(db) {
     _sum: { quantity: true }
   })
 
-  const salesByProduct = new Map(salesMovements.map(s => [s.productId, s._sum.quantity || 0]))
+  const salesByProduct = new Map(salesMovements.map(s => [s.productId, Number(s._sum.quantity || 0)]))
   const productMap = new Map(products.map(p => [p.id, p]))
 
   const ranked = salesMovements
@@ -177,7 +181,7 @@ export async function getDashboard(db) {
       productId: s.productId,
       name: productMap.get(s.productId)?.name || s.productId,
       sku: productMap.get(s.productId)?.sku,
-      quantity: s._sum.quantity || 0
+      quantity: Number(s._sum.quantity || 0)
     }))
     .sort((a, b) => b.quantity - a.quantity)
 
@@ -198,5 +202,73 @@ export async function getDashboard(db) {
     menosVendidos,
     rotacion
   }
+
+}
+
+// ── Kardex descuadrado ──
+// Productos creados o editados con versiones anteriores pueden tener
+// existencias que el kardex no explica, o movimientos sin bodega.
+export async function getKardexDifferences(db) {
+
+  const [products, groups] = await Promise.all([
+    db.product.findMany({
+      where: { type: { notIn: ["KIT", "SERVICE"] } },
+      select: { id: true, name: true, sku: true, unit: true, stock: true },
+      orderBy: { name: "asc" }
+    }),
+    db.inventoryMovement.groupBy({ by: ["productId", "type", "warehouseId"], _sum: { quantity: true }, _count: { _all: true } })
+  ])
+
+  const totals = new Map()
+  for (const g of groups) {
+    const t = totals.get(g.productId) || { kardex: 0, withoutWarehouse: 0 }
+    const quantity = Number(g._sum.quantity || 0)
+    t.kardex = roundQty(t.kardex + (OUT_TYPES.includes(g.type) ? -quantity : quantity))
+    if (!g.warehouseId) t.withoutWarehouse += g._count._all
+    totals.set(g.productId, t)
+  }
+
+  return products
+    .map(p => {
+      const { kardex, withoutWarehouse } = totals.get(p.id) || { kardex: 0, withoutWarehouse: 0 }
+      return { productId: p.id, name: p.name, sku: p.sku, unit: p.unit, stock: p.stock, kardex, difference: roundQty(p.stock - kardex), withoutWarehouse }
+    })
+    .filter(p => p.difference !== 0 || p.withoutWarehouse > 0)
+
+}
+
+// Deja el kardex igual a las existencias. No cambia las existencias ni la
+// contabilidad. `expected` es lo que la persona vio y aceptó: si algo se
+// movió desde entonces, se rechaza.
+export async function fixKardexDifferences(db, expected, userId) {
+
+  return db.$transaction(async tx => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(360361)`
+    // Congela las existencias mientras se comparan.
+    await tx.$executeRaw`LOCK TABLE "Product", "InventoryMovement" IN SHARE ROW EXCLUSIVE MODE`
+
+    const current = await getKardexDifferences(tx)
+    if (current.length === 0) throw new Error("El kardex ya está cuadrado")
+    const key = list => (Array.isArray(list) ? list : []).map(p => `${p.productId}:${Number(p.difference)}:${Number(p.withoutWarehouse)}`).sort().join("|")
+    if (key(expected) !== key(current)) throw new Error("Las existencias cambiaron mientras revisabas: mira de nuevo la lista antes de confirmar")
+
+    const warehouse = await getOrCreateDefaultWarehouse(tx)
+    await tx.inventoryMovement.updateMany({
+      where: { warehouseId: null, productId: { in: current.map(p => p.productId) } },
+      data: { warehouseId: warehouse.id }
+    })
+    await tx.inventoryMovement.createMany({
+      data: current.filter(p => p.difference !== 0).map(p => ({
+        productId: p.productId,
+        type: p.difference > 0 ? "ADJUST" : "ADJUSTMENT", // entrada / salida (ver OUT_TYPES)
+        quantity: Math.abs(p.difference),
+        reference: "KARDEX_FIX",
+        reason: "Cuadre del kardex con las existencias",
+        warehouseId: warehouse.id,
+        userId
+      }))
+    })
+    return { fixed: current.length }
+  }, { maxWait: 10000, timeout: 60000 })
 
 }

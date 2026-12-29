@@ -1,3 +1,5 @@
+import { endOfRange } from '../../lib/dates.js'
+
 function round2(n) {
   return Math.round(Number(n) * 100) / 100
 }
@@ -14,7 +16,7 @@ async function getBookBalance(db, accountId, asOf) {
       accountId,
       journalEntry: {
         status: { not: 'VOID' },
-        ...(asOf ? { date: { lte: new Date(asOf) } } : {})
+        ...(asOf ? { date: { lte: endOfRange(asOf) } } : {})
       }
     },
     select: { debit: true, credit: true }

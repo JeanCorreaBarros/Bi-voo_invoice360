@@ -90,28 +90,39 @@ export function InvoiceDetail({ invoice, onRefresh }: InvoiceDetailProps) {
   }
 
   const handleStatusChange = async (newStatus: Invoice['status']) => {
+    const isCancel = newStatus === "Cancelled"
+    if (isCancel && !confirm(
+      `¿Anular la factura ${invoice.number}? La mercancía vuelve al inventario y se anula su comprobante contable. Esta acción no se puede deshacer.`
+    )) return
+
     setIsUpdatingStatus(true)
     try {
       const apiBase = process.env.NEXT_PUBLIC_API_URL || "https://plasticoslc.com/api/"
       const token = sessionStorage.getItem("token")
 
-      const response = await fetch(`${apiBase}invoices/${invoice.id}`, {
-        method: 'PUT',
+      // El número viene como PREFIJO-001; el prefijo puede traer guiones.
+      const dash = invoice.number.lastIndexOf("-")
+      const prefix = encodeURIComponent(invoice.number.slice(0, dash))
+      const orderId = Number(invoice.number.slice(dash + 1))
+
+      const response = await fetch(isCancel ? `${apiBase}invoices/${prefix}/${orderId}/cancel` : `${apiBase}invoices/${invoice.id}`, {
+        method: isCancel ? 'PATCH' : 'PUT',
         headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${token}`
         },
-        body: JSON.stringify({
+        body: isCancel ? undefined : JSON.stringify({
           status: statusToApi[newStatus]
         })
       })
 
       if (response.ok) {
         setSelectedStatus(newStatus)
-        toast.success('Estado actualizado exitosamente')
+        toast.success(isCancel ? 'Factura anulada' : 'Estado actualizado exitosamente')
         onRefresh?.()
       } else {
-        toast.error('Error al actualizar el estado')
+        const err = await response.json().catch(() => ({}))
+        toast.error((err as any)?.message || 'Error al actualizar el estado')
       }
     } catch {
       toast.error('Error de red al actualizar el estado')

@@ -30,6 +30,8 @@ type TabType = "general" | "overdue" | "by-customer"
 
 interface AccountReceivable {
     invoiceId: number
+    orderPrefix: string
+    orderId: number
     customer: string
     total: string
     paid: number
@@ -340,7 +342,7 @@ export default function CarteraPage() {
                                                         .map((r) => (
                                                             <tr key={r.invoiceId} className="bg-white hover:bg-gray-50 transition-colors rounded-2xl group border border-border shadow-sm">
                                                                 <td className="px-6 py-5 rounded-l-2xl border-l border-t border-b border-border">
-                                                                    <span className="text-sm font-black text-[hsl(209,79%,27%)]"># {r.invoiceId}</span>
+                                                                    <span className="text-sm font-black text-[hsl(209,79%,27%)]">{r.orderPrefix}-{r.orderId}</span>
                                                                 </td>
                                                                 <td className="px-6 py-5 border-t border-b border-border">
                                                                     <div className="flex flex-col">
@@ -406,7 +408,7 @@ export default function CarteraPage() {
                                                             <div className="flex items-center justify-between border-t border-border pt-4">
                                                                 <div className="flex flex-col">
                                                                     <span className="text-[10px] font-black text-muted-foreground uppercase tracking-widest">Vencimiento</span>
-                                                                    <p className="text-xs font-bold text-gray-500">{new Date(o.dueDate).toLocaleDateString()}</p>
+                                                                    <p className="text-xs font-bold text-gray-500">{o.dueDate ? new Date(o.dueDate).toLocaleDateString() : "Sin vencimiento"}</p>
                                                                 </div>
                                                                 <button
                                                                     onClick={(e) => {
@@ -569,7 +571,7 @@ export default function CarteraPage() {
                                                     </div>
                                                     <div>
                                                         <p className="text-[9px] font-black text-gray-400 uppercase">Vencimiento</p>
-                                                        <p className="text-sm font-bold text-red-500">{new Date(selectedInvoice.dueDate).toLocaleDateString()}</p>
+                                                        <p className="text-sm font-bold text-red-500">{selectedInvoice.dueDate ? new Date(selectedInvoice.dueDate).toLocaleDateString() : "Sin vencimiento"}</p>
                                                     </div>
                                                 </div>
                                             </div>

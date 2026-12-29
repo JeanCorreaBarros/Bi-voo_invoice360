@@ -1,6 +1,13 @@
-export async function createProduct(db, data) {
-  return db.product.create({
-    data
+import { parseStock, recordInitialStock } from '../../lib/stockConsumption.js'
+import { hasFraction } from '../../lib/quantity.js'
+import { moveStockInTx } from './inventory.service.js'
+
+export async function createProduct(db, data, userId) {
+  const stock = parseStock(data.stock, data)
+  return db.$transaction(async (tx) => {
+    const product = await tx.product.create({ data: { ...data, stock } })
+    await recordInitialStock(tx, product, userId)
+    return product
   })
 }
 
@@ -22,7 +29,7 @@ export async function getProductById(db, id) {
 }
 
 // Editar producto
-export async function updateProduct(db, id, data) {
+export async function updateProduct(db, id, { stock, ...data }, userId) {
   // Validar que exista
   const product = await db.product.findUnique({
     where: { id }
@@ -32,9 +39,25 @@ export async function updateProduct(db, id, data) {
     throw new Error('Producto no encontrado')
   }
 
-  return db.product.update({
-    where: { id },
-    data
+  return db.$transaction(async (tx) => {
+    if (data.allowsDecimals === false && product.allowsDecimals && hasFraction(stock ?? product.stock)) {
+      throw new Error(`No se puede quitar "permite decimales": hay ${stock ?? product.stock} en existencia. Ajusta primero a una cantidad entera`)
+    }
+    // Primero la marca de decimales: el nuevo stock se valida con ella.
+    if (data.allowsDecimals !== undefined && data.allowsDecimals !== product.allowsDecimals) {
+      await tx.product.update({ where: { id }, data: { allowsDecimals: Boolean(data.allowsDecimals) } })
+    }
+    // Cambiar el stock desde la ficha es un conteo: queda en el kardex.
+    if (stock !== undefined && Number(stock) !== product.stock) {
+      await moveStockInTx(tx, {
+        productId: id,
+        type: 'ADJUST',
+        quantity: stock,
+        reason: 'Edición del producto',
+        userId
+      })
+    }
+    return tx.product.update({ where: { id }, data })
   })
 }
 

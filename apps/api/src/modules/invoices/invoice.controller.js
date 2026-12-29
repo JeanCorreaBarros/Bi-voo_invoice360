@@ -90,7 +90,7 @@ export async function createBulk(req, res) {
 export async function cancel(req, res) {
   try {
     const { prefix, number } = req.params
-    const result = await service.cancelInvoice(req.db, prefix, number)
+    const result = await service.cancelInvoice(req.db, prefix, number, req.user.id)
     res.json({ ok: true, ...result })
   } catch (error) {
     res.status(400).json({ ok: false, message: error.message })

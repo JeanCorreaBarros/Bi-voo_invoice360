@@ -13,6 +13,7 @@ import { createPayment } from '../modules/payments/payment.service.js'
 import { createPurchase } from '../modules/purchases/purchase.service.js'
 import { createPurchasePayment } from '../modules/purchases/purchasePayment.service.js'
 import { createJournalEntryInTx } from '../modules/accounting/journalEntry.service.js'
+import { recordInitialStock } from '../lib/stockConsumption.js'
 import { closeAccountingPeriod } from '../modules/accounting/periodClose.service.js'
 
 // ─────────────────────────── catálogos ficticios ───────────────────────────
@@ -51,6 +52,7 @@ const DEMO_ROLES = [
     permissions: [
       'accounting.entry.read', 'accounting.entry.manage', 'accounting.account.manage',
       'accounting.costcenter.manage', 'accounting.settings.manage', 'accounting.audit.read',
+      'openingBalance.manage',
       'user.read', 'product.read',
     ],
   },
@@ -193,20 +195,20 @@ async function seedCatalogs(db) {
       ? 0
       : Math.round(OPENING_INVENTORY_VALUE_PER_PRODUCT / p.cost)
 
-    products.push(
-      await db.product.create({
-        data: {
-          name: p.name,
-          sku: p.sku,
-          price: p.price,
-          cost: p.cost,
-          unit: p.unit,
-          type: p.type || 'PRODUCT',
-          stock: openingStock,
-          minStock: isService ? 0 : Math.round(openingStock * 0.1),
-        }
-      })
-    )
+    const product = await db.product.create({
+      data: {
+        name: p.name,
+        sku: p.sku,
+        price: p.price,
+        cost: p.cost,
+        unit: p.unit,
+        type: p.type || 'PRODUCT',
+        stock: openingStock,
+        minStock: isService ? 0 : Math.round(openingStock * 0.1),
+      }
+    })
+    await recordInitialStock(db, product)
+    products.push(product)
   }
 
   for (const c of CUSTOMERS) await db.customer.create({ data: c })

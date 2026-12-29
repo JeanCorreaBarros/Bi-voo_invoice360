@@ -94,3 +94,23 @@ export const dashboard = async (req, res) => {
   }
 
 }
+
+export const kardexDifferences = async (req, res) => {
+  try {
+    res.json({ ok: true, data: await service.getKardexDifferences(req.db) })
+  } catch (error) {
+    res.status(500).json({ ok: false, message: error.message })
+  }
+}
+
+export const fixKardex = async (req, res) => {
+  try {
+    const data = await service.fixKardexDifferences(req.db, req.body?.products, req.user.id)
+    await req.db.auditLog.create({
+      data: { userId: req.user.id, action: "FIX_KARDEX", module: "INVENTORY", after: { products: req.body.products }, ip: req.ip }
+    }).catch(error => console.error("Audit error:", error))
+    res.json({ ok: true, data })
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message })
+  }
+}

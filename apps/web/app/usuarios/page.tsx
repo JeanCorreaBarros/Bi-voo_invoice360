@@ -39,6 +39,7 @@ const PERMISSION_LABELS: Record<string, { label: string; group: string }> = {
   "accounting.costcenter.manage":{ label: "Administrar centros de costo",group: "Contabilidad" },
   "accounting.settings.manage":  { label: "Configuración contable",      group: "Contabilidad" },
   "accounting.audit.read":       { label: "Ver auditoría",               group: "Contabilidad" },
+  "openingBalance.manage":       { label: "Cargar y deshacer saldos iniciales", group: "Contabilidad" },
 }
 
 const ALL_PERMISSION_CODES = Object.keys(PERMISSION_LABELS)

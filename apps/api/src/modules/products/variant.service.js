@@ -1,4 +1,6 @@
-export async function createVariant(db, parentId, data) {
+import { parseStock, recordInitialStock } from '../../lib/stockConsumption.js'
+
+export async function createVariant(db, parentId, data, userId) {
   const parent = await db.product.findUnique({ where: { id: parentId } })
   if (!parent) throw new Error('Producto no existe')
   if (parent.parentId) throw new Error('Una variante no puede tener a su vez variantes')
@@ -8,8 +10,10 @@ export async function createVariant(db, parentId, data) {
     throw new Error('Debes especificar al menos un atributo de variante (ej: Talla, Color)')
   }
 
-  return db.product.create({
-    data: {
+  const allowsDecimals = data.allowsDecimals ?? parent.allowsDecimals
+  const stock = parseStock(data.stock, { name: data.name || parent.name, type: parent.type, allowsDecimals })
+  return db.$transaction(async (tx) => {
+    const variant = await tx.product.create({ data: {
       name: data.name || parent.name,
       sku: data.sku,
       barcode: data.barcode || undefined,
@@ -20,12 +24,15 @@ export async function createVariant(db, parentId, data) {
       unit: data.unit || parent.unit,
       price: data.price != null ? Number(data.price) : parent.price,
       cost: data.cost != null ? Number(data.cost) : parent.cost,
-      stock: data.stock != null ? Number(data.stock) : 0,
+      stock,
+      allowsDecimals,
       minStock: data.minStock != null ? Number(data.minStock) : parent.minStock,
       maxStock: data.maxStock != null ? Number(data.maxStock) : parent.maxStock,
       parentId,
       variantAttributes: data.variantAttributes
-    }
+    } })
+    await recordInitialStock(tx, variant, userId)
+    return variant
   })
 }
 

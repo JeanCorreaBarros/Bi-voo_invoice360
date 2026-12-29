@@ -9,6 +9,7 @@ export type PosProduct = {
   unit: string | null
   price: number
   stock: number
+  allowsDecimals: boolean
   category: string | null
 }
 
@@ -20,6 +21,7 @@ export type CartLine = {
   price: number
   quantity: number
   stock: number
+  allowsDecimals: boolean
   type: PosProduct["type"]
 }
 

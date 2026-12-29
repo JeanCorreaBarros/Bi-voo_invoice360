@@ -173,7 +173,7 @@ function ComponentsDialog({ kit, products, onClose, onSaved }: {
               </Select>
               <Input
                 type="number"
-                min="1"
+                min="0" step="any"
                 value={row.quantity}
                 onChange={(e) => updateRow(idx, "quantity", e.target.value)}
                 className="h-11 w-20"

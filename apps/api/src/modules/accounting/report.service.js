@@ -1,3 +1,5 @@
+import { endOfRange } from '../../lib/dates.js'
+
 // Balance de Prueba: suma débitos/créditos de todas las líneas (de
 // comprobantes no anulados) agrupadas por cuenta.
 export async function getTrialBalance(db) {
@@ -42,7 +44,7 @@ function sumBalances(rows) {
 
 function dateRangeWhere(from, to) {
   if (!from && !to) return {}
-  return { date: { ...(from ? { gte: new Date(from) } : {}), ...(to ? { lte: new Date(to) } : {}) } }
+  return { date: { ...(from ? { gte: new Date(from) } : {}), ...(to ? { lte: endOfRange(to) } : {}) } }
 }
 
 // Libro Mayor: movimientos cronológicos de UNA cuenta, con saldo corriente.
@@ -56,7 +58,7 @@ export async function getLedger(db, accountId, { from, to } = {}) {
       journalEntry: { status: { not: 'VOID' }, ...dateRangeWhere(from, to) }
     },
     include: { journalEntry: true },
-    orderBy: { journalEntry: { date: 'asc' } }
+    orderBy: [{ journalEntry: { date: 'asc' } }, { id: 'asc' }]
   })
 
   let running = 0
@@ -507,7 +509,7 @@ export async function getJournalBook(db, { page = 1, limit = 20, from, to, searc
       ? {
           date: {
             ...(from ? { gte: new Date(from) } : {}),
-            ...(to ? { lte: new Date(to) } : {})
+            ...(to ? { lte: endOfRange(to) } : {})
           }
         }
       : {}),
@@ -527,7 +529,7 @@ export async function getJournalBook(db, { page = 1, limit = 20, from, to, searc
       where,
       skip,
       take: Number(limit),
-      orderBy: { date: 'asc' },
+      orderBy: [{ date: 'asc' }, { id: 'asc' }],
       include: { lines: { include: { account: true } } }
     }),
     db.journalEntry.count({ where })

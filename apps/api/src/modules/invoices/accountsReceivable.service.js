@@ -22,6 +22,8 @@ export async function getAccountsReceivable(db) {
 
     return {
       invoiceId: invoice.id,
+      orderPrefix: invoice.orderPrefix,
+      orderId: invoice.orderId,
       customer: invoice.orderReceiverName,
       total: invoice.orderTotalAmountDue,
       paid: totalPaid,

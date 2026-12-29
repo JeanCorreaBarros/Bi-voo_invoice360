@@ -16,14 +16,14 @@ import {
   BarChart3, TrendingUp, Wallet, Building2, ClipboardCheck, Package, Lock,
   Percent, PiggyBank, History, Activity, FileQuestion, Receipt,
   Boxes, Warehouse, ArrowRightLeft, PackagePlus, CalendarClock,
-  PanelLeftClose, PanelLeftOpen,
+  PanelLeftClose, PanelLeftOpen, FileInput,
 } from "lucide-react"
 
 export type ModuleKey = "contabilidad" | "inventario"
 
 type SidebarSection = {
   title: string
-  items: { icon: any; label: string; href: string }[]
+  items: { icon: any; label: string; href: string; permission?: string }[]
 }
 
 const MODULES: Record<ModuleKey, { root: string; sections: SidebarSection[] }> = {
@@ -36,6 +36,7 @@ const MODULES: Record<ModuleKey, { root: string; sections: SidebarSection[] }> =
           { icon: LayoutDashboard, label: "Resumen", href: "/contabilidad" },
           { icon: ListTree, label: "Plan de Cuentas", href: "/contabilidad/plan-cuentas" },
           { icon: BookText, label: "Comprobantes", href: "/contabilidad/comprobantes" },
+          { icon: FileInput, label: "Saldos Iniciales", href: "/contabilidad/saldos-iniciales", permission: "openingBalance.manage" },
           { icon: Landmark, label: "Centros de Costo", href: "/contabilidad/centros-costo" },
         ],
       },
@@ -95,6 +96,7 @@ const MODULES: Record<ModuleKey, { root: string; sections: SidebarSection[] }> =
         items: [
           { icon: LayoutDashboard, label: "Resumen", href: "/inventario" },
           { icon: Package, label: "Catálogo", href: "/inventario/catalogo" },
+          { icon: FileInput, label: "Saldos Iniciales", href: "/inventario/saldos-iniciales", permission: "openingBalance.manage" },
         ],
       },
       {
@@ -208,7 +210,7 @@ export function ModuleSidebar({ module }: { module: ModuleKey }) {
               </p>
             )}
 
-            {section.items.map((item) => {
+            {section.items.filter((item) => !item.permission || user?.permissions?.includes(item.permission)).map((item) => {
               const active = isActive(item.href)
               return (
                 <button
@@ -254,7 +256,8 @@ export function ModuleMobileTabs({ module }: { module: ModuleKey }) {
   const { root, sections } = MODULES[module]
   const router = useRouter()
   const isActive = useIsActive(root)
-  const allItems = sections.flatMap((s) => s.items)
+  const { user } = useAuth()
+  const allItems = sections.flatMap((s) => s.items).filter((item) => !item.permission || user?.permissions?.includes(item.permission))
 
   return (
     <div className="lg:hidden flex gap-2 overflow-x-auto px-4 py-3 border-b border-gray-100 bg-white scrollbar-hide">

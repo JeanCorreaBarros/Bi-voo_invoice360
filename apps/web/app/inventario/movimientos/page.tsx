@@ -35,6 +35,15 @@ const TYPE_LABELS: Record<string, string> = {
   TRANSFORM_OUT: "Transformación (salida)",
 }
 
+const REFERENCE_LABELS: Record<string, string> = {
+  INITIAL_STOCK: "Existencia inicial",
+  OPENING_BALANCE: "Saldo inicial",
+  KARDEX_FIX: "Cuadre del kardex",
+  INVOICE: "Factura",
+  "INVOICE-UPDATE": "Factura editada",
+  INVOICE_REVERT: "Factura anulada o editada",
+}
+
 function getToken() {
   try {
     return sessionStorage.getItem("token")
@@ -161,7 +170,7 @@ export default function MovimientosInventarioPage() {
                       {m.direction === "IN" ? "+" : "-"}{m.quantity}
                     </td>
                     <td className="px-4 py-3 text-xs text-gray-500">
-                      {m.reference ? `${m.reference}${m.referenceId ? ` #${m.referenceId}` : ""}` : "—"}
+                      {m.reference ? `${REFERENCE_LABELS[m.reference] || m.reference}${m.referenceId ? ` #${m.referenceId}` : ""}` : "—"}
                     </td>
                     <td className="px-4 py-3 text-xs text-gray-500">{m.reason || "—"}</td>
                     <td className="px-4 py-3 text-xs text-gray-500">{m.user || "—"}</td>

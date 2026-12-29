@@ -1,3 +1,4 @@
+import { parseQuantity, roundQty } from '../../lib/quantity.js'
 import { OUT_TYPES } from '../inventory/inventory.service.js'
 
 export async function getOrCreateDefaultWarehouse(db) {
@@ -44,7 +45,7 @@ export async function getStockByWarehouse(db) {
     if (!m.warehouseId) continue
     const signed = OUT_TYPES.includes(m.type) ? -m.quantity : m.quantity
     const key = `${m.productId}::${m.warehouseId}`
-    totals.set(key, (totals.get(key) || 0) + signed)
+    totals.set(key, roundQty((totals.get(key) || 0) + signed))
   }
 
   return warehouses.map(w => ({
@@ -65,9 +66,6 @@ export async function createTransfer(db, { productId, fromWarehouseId, toWarehou
   if (fromWarehouseId === toWarehouseId) {
     throw new Error('La bodega de origen y destino no pueden ser la misma')
   }
-  if (!quantity || quantity <= 0) {
-    throw new Error('La cantidad debe ser mayor a cero')
-  }
 
   const [product, fromWarehouse, toWarehouse] = await Promise.all([
     db.product.findUnique({ where: { id: productId } }),
@@ -75,16 +73,17 @@ export async function createTransfer(db, { productId, fromWarehouseId, toWarehou
     db.warehouse.findUnique({ where: { id: toWarehouseId } })
   ])
   if (!product) throw new Error('Producto no encontrado')
+  quantity = parseQuantity(quantity, { product })
   if (!fromWarehouse || !toWarehouse) throw new Error('Bodega no encontrada')
 
   const movements = await db.inventoryMovement.findMany({
     where: { productId, warehouseId: fromWarehouseId },
     select: { type: true, quantity: true }
   })
-  const currentStock = movements.reduce(
+  const currentStock = roundQty(movements.reduce(
     (sum, m) => sum + (OUT_TYPES.includes(m.type) ? -m.quantity : m.quantity),
     0
-  )
+  ))
   if (currentStock < quantity) {
     throw new Error(`Stock insuficiente en ${fromWarehouse.name}: disponible ${currentStock}`)
   }

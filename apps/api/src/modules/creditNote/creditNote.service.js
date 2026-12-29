@@ -1,4 +1,5 @@
 import { returnStock } from '../../lib/stockConsumption.js'
+import { parseQuantity } from '../../lib/quantity.js'
 
 // `db` debe ser el TenantPrismaClient de la empresa (req.db).
 export async function createCreditNote(db, data, userId) {
@@ -43,7 +44,7 @@ export async function createCreditNote(db, data, userId) {
       if (!product)
         throw new Error("Producto no existe")
 
-      const quantity = Number(item.quantity)
+      const quantity = parseQuantity(item.quantity, { product })
       const price = Number(item.price)
 
       const subtotal = quantity * price

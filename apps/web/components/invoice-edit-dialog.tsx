@@ -1583,7 +1583,7 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
                                                         className="border bg-white rounded px-2 py-1 w-full"
                                                         value={item.cantidad}
                                                         min={0}
-                                                        step={1}
+                                                        step="any"
                                                         onChange={(e) => updateItem(item.id, "cantidad", e.target.value)}
                                                     />
                                                 </td>

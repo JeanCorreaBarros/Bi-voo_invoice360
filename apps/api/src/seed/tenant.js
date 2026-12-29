@@ -1,4 +1,4 @@
-import { PrismaClient as TenantPrismaClient } from '../generated/tenant/index.js'
+import { createTenantClient } from '../lib/tenantClient.js'
 import { seedTenantRolesAndPermissions } from './tenantRoles.js'
 import { seedChartOfAccounts } from './chartOfAccounts.js'
 import { seedAccountingSettings } from './accountingSettings.js'
@@ -7,7 +7,7 @@ import { seedAccountingSettings } from './accountingSettings.js'
 // apuntada por DATABASE_URL (la BD "sandbox" de desarrollo, ver
 // apps/api/.env). Para empresas reales esto lo hace automáticamente
 // company.service.js al provisionar.
-const tenantDb = new TenantPrismaClient()
+const tenantDb = createTenantClient()
 
 async function main() {
   await seedTenantRolesAndPermissions(tenantDb)

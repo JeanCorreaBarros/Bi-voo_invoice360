@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import Link from "next/link"
 import toast, { Toaster } from "react-hot-toast"
 
 import { Button } from "@/components/ui/button"
@@ -11,6 +12,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import {
+  BookOpen,
   LifeBuoy,
   SearchIcon,
   Ticket as TicketIcon,
@@ -69,16 +71,28 @@ const PRIORITY_META: Record<Ticket["priority"], { label: string; className: stri
 
 const FAQS = [
   {
+    q: "Existencias me avisa que el kardex no explica unos productos, ¿qué hago?",
+    a: "Son productos creados con una versión anterior. Oprime Revisar para ver qué movimiento se va a registrar y Aceptar y cuadrar para hacerlo. Tus existencias y tu contabilidad no cambian.",
+  },
+  {
+    q: "Vengo de otro programa, ¿cómo paso mis saldos?",
+    a: "Ve a Contabilidad o Inventario > Saldos Iniciales, descarga la plantilla de Excel, llénala con los saldos a tu fecha de corte y súbela. También puedes usar Traer de otro programa para subir directamente los reportes de Siigo, World Office, Alegra y otros. El programa revisa todo antes de guardar y puedes deshacer la carga. Si no ves la opción, pide al administrador el permiso «Cargar y deshacer saldos iniciales».",
+  },
+  {
+    q: "¿Puedo vender por kilos, metros o litros con decimales?",
+    a: "Sí, hasta con 2 decimales. En Inventario > Catálogo edita el producto y activa «Permite decimales». Los demás productos siguen manejando solo cantidades enteras.",
+  },
+  {
     q: "¿Cómo puedo restablecer mi contraseña?",
-    a: "Haz clic en \"¿Olvidaste tu contraseña?\" en la pantalla de inicio de sesión. Recibirás un correo con instrucciones para crear una nueva contraseña.",
+    a: "Todavía no se puede hacer desde el programa. Pide ayuda al administrador de tu empresa o crea un ticket aquí mismo.",
   },
   {
     q: "¿Cómo puedo agregar un nuevo usuario al sistema?",
-    a: "Ve a Configuración > Usuarios > Nuevo Usuario. Completa la información requerida y asigna los permisos correspondientes.",
+    a: "Abre el menú > Usuarios y oprime Crear usuario. Escribe nombre, correo y contraseña, y asígnale un rol. Los permisos se definen en la pestaña Roles y Permisos.",
   },
   {
     q: "¿Cómo puedo exportar mis reportes a Excel?",
-    a: "En cualquier reporte, busca los botones de descarga (PDF/Excel/ZIP). Selecciona el formato y el archivo se descargará automáticamente.",
+    a: "Abre el menú > Reportes, elige el rango de fechas y oprime el formato que ofrezca cada reporte: PDF, Excel o ZIP.",
   },
   {
     q: "¿Cómo funciona el inventario y el kardex?",
@@ -189,6 +203,9 @@ export default function SoportePage() {
                   className="h-12 pl-11 rounded-2xl border-0 shadow-lg bg-white text-gray-900"
                 />
               </div>
+              <Link href="/manual" className="mt-4 inline-flex items-center gap-2 h-11 px-5 rounded-2xl bg-white/15 hover:bg-white/25 text-white text-sm font-semibold transition-colors">
+                <BookOpen className="h-4 w-4" /> Abrir el manual paso a paso
+              </Link>
             </div>
           </div>
 

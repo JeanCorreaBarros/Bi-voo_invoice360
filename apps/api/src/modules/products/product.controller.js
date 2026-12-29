@@ -12,8 +12,13 @@ import { setKitComponents, getKitComponents, listKits } from './kit.service.js'
 import { createVariant, listVariants } from './variant.service.js'
 
 export async function create(req, res) {
-  const product = await createProduct(req.db, req.body)
-  res.json({ entity: product })
+  try {
+    const product = await createProduct(req.db, req.body, req.user.id)
+    res.json({ entity: product })
+  } catch (error) {
+    const message = error.code === 'P2002' ? 'Ya existe un producto con ese SKU' : error.message
+    res.status(400).json({ ok: false, message })
+  }
 }
 
 export async function list(req, res) {
@@ -39,27 +44,32 @@ export async function getById(req, res) {
 }
 
 export async function update(req, res) {
-  const product = await updateProduct(
-    req.db,
-    req.params.id,
-    req.body
-  )
-
-  res.json({ entity: product })
+  try {
+    const product = await updateProduct(req.db, req.params.id, req.body, req.user.id)
+    res.json({ entity: product })
+  } catch (error) {
+    const message = error.code === 'P2002' ? 'Ya existe un producto con ese SKU' : error.message
+    res.status(400).json({ ok: false, message })
+  }
 }
 
 export async function move(req, res) {
   const { type, quantity, reason, warehouseId } = req.body
 
-  const [product] = await moveStock(req.db, {
-    productId: req.params.id,
-    type,
-    quantity,
-    reason,
-    warehouseId
-  })
+  try {
+    const [product] = await moveStock(req.db, {
+      productId: req.params.id,
+      type,
+      quantity,
+      reason,
+      warehouseId,
+      userId: req.user.id
+    })
 
-  res.json({ entity: product })
+    res.json({ entity: product })
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message })
+  }
 }
 
 export async function activate(req, res) {
@@ -110,7 +120,7 @@ export async function getVariants(req, res) {
 
 export async function addVariant(req, res) {
   try {
-    const data = await createVariant(req.db, req.params.id, req.body)
+    const data = await createVariant(req.db, req.params.id, req.body, req.user.id)
     res.status(201).json({ ok: true, data })
   } catch (error) {
     res.status(400).json({ ok: false, message: error.message })

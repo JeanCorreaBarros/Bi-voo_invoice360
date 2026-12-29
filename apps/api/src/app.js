@@ -61,6 +61,7 @@ import fixedAssetRoutes from "./modules/fixedAssets/fixedAsset.routes.js"
 import posRoutes from "./modules/pos/pos.routes.js"
 import publicTenantRoutes from "./modules/public/publicTenant.routes.js"
 import adminRoutes from "./modules/admin/admin.routes.js"
+import openingBalanceRoutes from "./modules/openingBalances/openingBalance.routes.js"
 
 
 dotenv.config()
@@ -81,6 +82,10 @@ app.use(cors({
     ? (origin, callback) => callback(null, !origin || corsOriginRegex.test(origin))
     : true
 }))
+
+// Antes del json global: acepta borradores grandes, ya autenticados.
+app.use('/api/opening-balances', openingBalanceRoutes)
+
 app.use(express.json())
 
 // health check

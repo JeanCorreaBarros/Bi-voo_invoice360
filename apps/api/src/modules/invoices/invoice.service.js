@@ -1,5 +1,7 @@
 import { causeInvoiceSale } from '../../lib/accountingHooks.js'
-import { consumeStock } from '../../lib/stockConsumption.js'
+import { consumeStock, reverseInvoiceStock } from '../../lib/stockConsumption.js'
+import { parseQuantity } from '../../lib/quantity.js'
+import { voidEntriesOfDocument } from '../accounting/journalEntry.service.js'
 
 // `createInvoice` abre su propia transacción; `createInvoiceCore` es la
 // misma lógica pero recibe un `tx` ya abierto, para poder componerla con
@@ -45,7 +47,7 @@ export async function createInvoiceCore(tx, data) {
         throw new Error(`Producto no existe`)
 
       // Usar orderItemQuantity si existe, sino quantity
-      const quantity = Number(item.orderItemQuantity || item.quantity)
+      const quantity = parseQuantity(item.orderItemQuantity || item.quantity, { product })
 
       // Un KIT no lleva stock propio (se arma de sus componentes al
       // vender, ver stockConsumption.js), así que su disponibilidad no se
@@ -280,6 +282,9 @@ export async function updateInvoice(db, id, data) {
     if (!existing)
       throw new Error("Factura no existe")
 
+    if (existing.openingBalanceId)
+      throw new Error("Es un saldo inicial del programa anterior: se corrige deshaciendo la carga en Saldos Iniciales")
+
     if (existing.dianStatus === "APPROVED")
       throw new Error("No se puede modificar una factura aprobada por DIAN")
 
@@ -307,6 +312,11 @@ export async function updateInvoice(db, id, data) {
       if (!userCheck)
         throw new Error("Usuario no existe")
     }
+
+    // Anular tiene su propio camino (cancelInvoice): devuelve inventario,
+    // anula el comprobante y exige el permiso invoice.cancel.
+    if (data.status === "CANCELLED")
+      throw new Error("Para anular la factura usa la opción Anular")
 
     // =====================================
     // 🔹 CASO ESPECIAL: SOLO ACTUALIZAR STATUS (Y CAMPOS SIMPLES)
@@ -350,21 +360,7 @@ export async function updateInvoice(db, id, data) {
     // 2️⃣ DEVOLVER STOCK ANTERIOR
     // =====================================
 
-    for (const detail of existing.details) {
-
-      const product = await tx.product.findUnique({
-        where: { id: detail.productId }
-      })
-
-      if (product && product.type !== "SERVICE") {
-        await tx.product.update({
-          where: { id: product.id },
-          data: {
-            stock: { increment: detail.orderItemQuantity }
-          }
-        })
-      }
-    }
+    await reverseInvoiceStock(tx, { invoice: existing, userId: data.userId })
 
     // =====================================
     // 3️⃣ BORRAR DETALLES ANTERIORES
@@ -394,7 +390,7 @@ export async function updateInvoice(db, id, data) {
         throw new Error("Producto no existe")
 
       // Usar orderItemQuantity si existe, sino quantity
-      const quantity = Number(item.orderItemQuantity || item.quantity)
+      const quantity = parseQuantity(item.orderItemQuantity || item.quantity, { product })
 
       // Un KIT no lleva stock propio (se arma de sus componentes al
       // vender, ver stockConsumption.js), así que su disponibilidad no se
@@ -604,6 +600,7 @@ export async function getInvoices(db, query) {
       take: limit,
       orderBy: { id: 'desc' },
       include: {
+        payments: { select: { amount: true } },
         details: {
           include: {
             product: true
@@ -695,7 +692,7 @@ async function getNextInvoiceNumber(tx, prefix) {
   return nextNumber
 }
 
-export async function cancelInvoice(db, prefix, number) {
+export async function cancelInvoice(db, prefix, number, userId) {
   return db.$transaction(async (tx) => {
 
     const invoice = await tx.invoice.findFirst({
@@ -703,11 +700,18 @@ export async function cancelInvoice(db, prefix, number) {
         orderPrefix: prefix,
         orderId: Number(number)
       },
-      include: { details: true }
+      include: {
+        details: true,
+        _count: { select: { payments: true, creditNotes: true } }
+      }
     })
 
     if (!invoice) {
       throw new Error('Factura no encontrada')
+    }
+
+    if (invoice.openingBalanceId) {
+      throw new Error("Es un saldo inicial del programa anterior: se corrige deshaciendo la carga en Saldos Iniciales")
     }
 
     // 🔴 Si ya fue validada por DIAN
@@ -718,36 +722,35 @@ export async function cancelInvoice(db, prefix, number) {
     }
 
     // 🔴 Si ya está anulada
-    if (invoice.dianStatus === "VOIDED") {
+    if (invoice.status === "CANCELLED") {
       throw new Error("La factura ya está anulada")
     }
 
-    // 🔹 Devolver stock
-    for (const item of invoice.details) {
-      if (!item.productId) continue
-
-      if (item.product?.type !== "SERVICE") {
-        await tx.product.update({
-          where: { id: item.productId },
-          data: {
-            stock: {
-              increment: Number(item.orderItemQuantity)
-            }
-          }
-        })
-      }
+    // 🔴 Con dinero recibido o mercancía ya devuelta, anular dejaría la
+    // cartera y el inventario descuadrados: eso se corrige con nota crédito.
+    if (invoice._count.payments > 0) {
+      throw new Error("La factura tiene pagos registrados. Debe generar Nota Crédito.")
+    }
+    if (invoice._count.creditNotes > 0) {
+      throw new Error("La factura ya tiene notas crédito. Anula el saldo restante con otra Nota Crédito.")
     }
 
-    // 🔹 Marcar como anulada
-    await tx.invoice.update({
-      where: { id: invoice.id },
-      data: {
-        status: "0",
-        dianStatus: "VOIDED"
-      }
+    // Se marca primero y de forma condicionada: si dos personas anulan a la
+    // vez, solo una sigue y el inventario se devuelve una sola vez.
+    const { count } = await tx.invoice.updateMany({
+      where: { id: invoice.id, status: { not: "CANCELLED" } },
+      data: { status: "CANCELLED", dianStatus: "VOIDED" }
     })
+    if (count === 0) throw new Error("La factura ya está anulada")
 
-    return { message: "Factura anulada correctamente" }
+    await reverseInvoiceStock(tx, { invoice, userId })
+    await voidEntriesOfDocument(tx, { source: "INVOICE", sourceId: invoice.id })
+
+    return {
+      message: "Factura anulada correctamente",
+      entity: { id: invoice.id, orderPrefix: prefix, orderId: invoice.orderId, status: "CANCELLED" },
+      before: { status: invoice.status }
+    }
   })
 }
 

@@ -1,10 +1,11 @@
 "use client"
 
 import { useMemo, useState } from "react"
+import Link from "next/link"
 import {
   ChevronDown, AlertTriangle, BookOpen, FileSpreadsheet, FileText,
   Download, Search, ExternalLink, FolderOpen,
-  Activity, Key, FileEdit, ShieldCheck, Files, Calculator, ArrowRightLeft, Lock, TrendingUp, HelpCircle
+  Activity, Key, Files, HelpCircle
 } from "lucide-react"
 import { DOCUMENTS, CATEGORY_LABELS, DOC_SOURCE, type DocCategory, type DocFormat } from "./formularios"
 
@@ -35,25 +36,6 @@ const TOPICS: Topic[] = [
     ],
   },
   {
-    id: "notas",
-    title: "Notas Crédito y Débito",
-    status: "activo",
-    content: [
-      "Las Notas Crédito permiten anular total o parcialmente una factura (por devolución, descuento posterior o error), devuelven el inventario afectado y reducen el saldo pendiente de la factura original.",
-      "Las Notas Débito incrementan el valor de una factura ya emitida (por ejemplo, intereses de mora o cobros adicionales) y no afectan el inventario.",
-      "Ambas funcionan hoy de forma interna en Bi360 (módulo Notas Crédito / Notas Débito). Su transmisión electrónica a la DIAN queda sujeta a la conexión descrita arriba.",
-    ],
-  },
-  {
-    id: "doc-soporte",
-    title: "Documento Soporte",
-    status: "activo",
-    content: [
-      "El Documento Soporte (Resolución DIAN 000167 de 2021) lo debe generar el comprador cuando compra bienes o servicios a un proveedor que NO está obligado a facturar electrónicamente (por ejemplo, una persona natural no registrada).",
-      "En Bi360 puedes registrar estos documentos desde el módulo Documento Soporte con los datos del proveedor, el concepto y el valor — quedan como respaldo interno de la compra mientras se habilita la transmisión electrónica a la DIAN.",
-    ],
-  },
-  {
     id: "exogena",
     title: "Información Exógena",
     status: "pendiente",
@@ -62,54 +44,12 @@ const TOPICS: Topic[] = [
       "Bi360 ya registra toda la información contable necesaria (facturas, compras, pagos, terceros) para poder construir este reporte en una fase posterior; falta el módulo que lo consolide en el formato exigido por la DIAN.",
     ],
   },
-  {
-    id: "renta",
-    title: "Declaración de Renta",
-    status: "pendiente",
-    content: [
-      "Es el impuesto anual sobre las utilidades de la empresa. Su cálculo depende de reglas tributarias específicas (deducciones, rentas exentas, régimen tributario) que deben ser validadas siempre por un contador o revisor fiscal antes de presentarse.",
-      "Un borrador asistido por IA está planeado como apoyo de referencia — nunca reemplazará la revisión profesional obligatoria.",
-    ],
-  },
-  {
-    id: "conciliacion",
-    title: "Conciliación Bancaria",
-    status: "activo",
-    content: [
-      "Desde Contabilidad → Conciliación Bancaria puedes registrar una conciliación puntual (saldo del extracto vs. saldo contable a una fecha) o importar un archivo CSV de tu extracto (columnas: fecha, descripción, monto).",
-      "El sistema cruza automáticamente cada línea del extracto contra tus comprobantes contables (con una tolerancia de 5 días y $1 de diferencia por redondeo) y te muestra qué movimientos ya tienen soporte contable, cuáles no aparecen en libros y cuáles del extracto no tienen comprobante.",
-    ],
-  },
-  {
-    id: "cierre",
-    title: "Cierre Contable",
-    status: "activo",
-    content: [
-      "El cierre de un período contable calcula la utilidad o pérdida del ejercicio, la traslada a Resultados Acumulados y bloquea la creación de nuevos comprobantes con fecha dentro de ese período (para proteger la información ya cerrada).",
-      "Puedes consultar y descargar el comprobante de cualquier cierre anterior desde el módulo Cierre Contable.",
-    ],
-  },
-  {
-    id: "indicadores",
-    title: "Indicadores Financieros",
-    status: "activo",
-    content: [
-      "Calculados en vivo a partir del Balance General y el Estado de Resultados: liquidez (razón corriente, prueba ácida, capital de trabajo), endeudamiento (nivel de endeudamiento, endeudamiento patrimonial) y rentabilidad (margen bruto, margen neto, ROA, ROE).",
-      "El plan de cuentas colombiano estándar no separa corto y largo plazo con códigos distintos, así que el activo/pasivo \"corriente\" se aproxima por clase de cuenta — trátalos como una guía de gestión, no como un dictamen contable formal.",
-    ],
-  },
 ]
 
 const TOPIC_ICONS: Record<string, any> = {
   "dian-estado": Activity,
   "cufe": Key,
-  "notas": FileEdit,
-  "doc-soporte": ShieldCheck,
   "exogena": Files,
-  "renta": Calculator,
-  "conciliacion": ArrowRightLeft,
-  "cierre": Lock,
-  "indicadores": TrendingUp,
 }
 
 function AccordionItem({ topic }: { topic: Topic }) {
@@ -349,6 +289,14 @@ export default function DocumentacionPage() {
               </p>
             </div>
           </div>
+
+          <Link href="/manual" className="flex items-center gap-3 bg-white border border-gray-100 rounded-2xl px-5 py-4 text-sm hover:border-gray-200 hover:shadow-sm">
+            <BookOpen className="h-5 w-5 shrink-0 text-[hsl(209,79%,35%)]" />
+            <span>
+              <span className="block font-bold text-gray-800">Manual de Bi360</span>
+              <span className="text-gray-500">Saldos iniciales, comprobantes, conciliación, cierre y todas las demás tareas, paso a paso.</span>
+            </span>
+          </Link>
 
           <div className="space-y-2.5">
             {TOPICS.map((t) => (

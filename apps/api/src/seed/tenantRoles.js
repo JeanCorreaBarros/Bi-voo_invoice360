@@ -35,6 +35,7 @@ export async function seedTenantRolesAndPermissions(tenantDb) {
     'accounting.entry.manage',
     'accounting.settings.manage',
     'accounting.audit.read',
+    'openingBalance.manage',
 
     'pos.sell',
     'pos.shift.manage',

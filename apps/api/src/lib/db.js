@@ -5,7 +5,7 @@ import { promisify } from 'node:util'
 import pg from 'pg'
 import bcrypt from 'bcryptjs'
 import { PrismaClient as PlatformPrismaClient } from '../generated/platform/index.js'
-import { PrismaClient as TenantPrismaClient } from '../generated/tenant/index.js'
+import { createTenantClient } from './tenantClient.js'
 import { seedTenantRolesAndPermissions } from '../seed/tenantRoles.js'
 import { seedChartOfAccounts } from '../seed/chartOfAccounts.js'
 import { seedAccountingSettings } from '../seed/accountingSettings.js'
@@ -50,9 +50,7 @@ export async function getTenantClient(companyId) {
     throw new Error('Empresa no encontrada o inactiva')
   }
 
-  const client = new TenantPrismaClient({
-    datasources: { db: { url: buildTenantUrl(company.dbName) } }
-  })
+  const client = createTenantClient(buildTenantUrl(company.dbName))
 
   tenantClientCache.set(companyId, client)
   return client
@@ -60,9 +58,7 @@ export async function getTenantClient(companyId) {
 
 // Usado durante el provisioning, antes de que exista una fila Company en platform.
 export function getTenantClientByDbName(dbName) {
-  return new TenantPrismaClient({
-    datasources: { db: { url: buildTenantUrl(dbName) } }
-  })
+  return createTenantClient(buildTenantUrl(dbName))
 }
 
 async function withAdminClient(fn) {

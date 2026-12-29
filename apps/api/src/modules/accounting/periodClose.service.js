@@ -24,7 +24,9 @@ export async function closeAccountingPeriod(db, { periodEnd, userId }) {
     const to = new Date(periodEnd)
     if (Number.isNaN(to.getTime())) throw new Error('Fecha de cierre inválida')
 
-    const existing = await tx.accountingPeriodClose.findFirst({ where: { periodEnd: to } })
+    const existing = await tx.accountingPeriodClose.findFirst({
+      where: { periodEnd: to, journalEntry: { status: { not: 'VOID' } } }
+    })
     if (existing) throw new Error('Ya existe un cierre contable para esta fecha')
 
     // El cierre cubre TODO el día indicado, no solo hasta medianoche. Se usa
@@ -42,8 +44,9 @@ export async function closeAccountingPeriod(db, { periodEnd, userId }) {
       const amount = round2(Math.abs(r.balance))
       // INCOME normal balance es crédito (r.balance > 0 significa saldo
       // acreedor); para cerrarla se debita. EXPENSE/COST normal es débito;
-      // para cerrarlas se acredita.
-      return r.type === 'INCOME'
+      // para cerrarlas se acredita. Con saldo contrario (ej. devoluciones en
+      // ventas) el lado se invierte.
+      return (r.type === 'INCOME') === (r.balance > 0)
         ? { accountId: r.accountId, debit: amount, credit: 0, description: 'Cierre de periodo' }
         : { accountId: r.accountId, debit: 0, credit: amount, description: 'Cierre de periodo' }
     })

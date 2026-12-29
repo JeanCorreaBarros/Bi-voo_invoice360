@@ -17,6 +17,7 @@ type PeriodClose = {
   journalEntry: {
     id: number
     number: number
+    status: string
     description: string | null
     lines: { debit: string; credit: string; account: { code: string; name: string } }[]
   }
@@ -109,7 +110,7 @@ export default function CierreContablePage() {
         <div className="flex items-start gap-3 bg-amber-50 border border-amber-100 rounded-xl p-4">
           <AlertTriangle className="h-5 w-5 text-amber-500 shrink-0 mt-0.5" />
           <p className="text-sm text-amber-800">
-            Esta acción genera un comprobante contable permanente. Antes de cerrar, verifica el Estado de Resultados del periodo.
+            Al cerrar, no se podrán registrar ni anular movimientos con fecha hasta ese día. Antes de cerrar, verifica el Estado de Resultados del periodo. Si necesitas reabrirlo, anula el comprobante del último cierre en Comprobantes.
           </p>
         </div>
 
@@ -152,6 +153,9 @@ export default function CierreContablePage() {
                     <p className="text-xs text-gray-500">Comprobante N° {c.journalEntry.number} — {c.journalEntry.description}</p>
                   </div>
                   <div className="flex items-center gap-3">
+                    {c.journalEntry.status === "VOID" && (
+                      <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-red-100 text-red-600">Anulado: periodo reabierto</span>
+                    )}
                     <span className={`text-sm font-black ${isProfit ? "text-emerald-600" : "text-red-600"}`}>
                       {isProfit ? "+" : "-"}{money(amount)}
                     </span>

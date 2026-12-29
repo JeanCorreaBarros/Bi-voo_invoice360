@@ -1,4 +1,6 @@
 import { causePurchase } from '../../lib/accountingHooks.js'
+import { parseQuantity } from '../../lib/quantity.js'
+import { endOfRange } from '../../lib/dates.js'
 
 export const createPurchase = async (db, data, userId) => {
 
@@ -21,6 +23,8 @@ export const createPurchase = async (db, data, userId) => {
 
       if (product.type === "SERVICE")
         throw new Error('No se puede comprar un servicio')
+
+      item.quantity = parseQuantity(item.quantity, { product })
 
       const itemTotal = Number(item.cost) * Number(item.quantity)
       const itemTax = itemTotal * 0.19
@@ -125,7 +129,7 @@ export const getPurchases = async (db, query) => {
   if (startDate && endDate) {
     where.date = {
       gte: new Date(startDate),
-      lte: new Date(endDate)
+      lte: endOfRange(endDate)
     }
   }
 
@@ -176,6 +180,9 @@ export const cancelPurchase = async (db, id) => {
 
     if (purchase.status === 'CANCELLED')
       throw new Error('La compra ya está cancelada')
+
+    if (purchase.openingBalanceId)
+      throw new Error('Es un saldo inicial del programa anterior: se corrige deshaciendo la carga en Saldos Iniciales')
 
     // 🔥 Revertir inventario
     const defaultWarehouseCancel = await tx.warehouse.findFirst({ where: { isDefault: true } })
@@ -228,6 +235,9 @@ export const updatePurchase = async (db, id, data) => {
     if (existing.status === 'CANCELLED')
       throw new Error('No se puede editar una compra cancelada')
 
+    if (existing.openingBalanceId)
+      throw new Error('Es un saldo inicial del programa anterior: se corrige deshaciendo la carga en Saldos Iniciales')
+
     if (existing.status !== 'DRAFT')
       throw new Error('Solo se puede editar compras en estado DRAFT')
 
@@ -274,6 +284,7 @@ export const updatePurchase = async (db, id, data) => {
       if (!product)
         throw new Error('Producto no existe')
 
+      item.quantity = parseQuantity(item.quantity, { product })
       const itemTotal = Number(item.cost) * Number(item.quantity)
       const itemTax = itemTotal * 0.19
 
@@ -303,7 +314,7 @@ export const updatePurchase = async (db, id, data) => {
       await tx.inventoryMovement.create({
         data: {
           productId: item.productId,
-          type: 'ADJUSTMENT',
+          type: 'PURCHASE', // entrada: ADJUSTMENT la restaba del kardex
           quantity: item.quantity,
           reference: 'PURCHASE_UPDATE',
           referenceId: id,

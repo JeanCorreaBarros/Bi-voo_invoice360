@@ -40,7 +40,7 @@ async function getTenantUsage(companyId) {
     const [users, activeUsers, invoices, customers, products, lastInvoice] = await Promise.all([
       db.user.count(),
       db.user.count({ where: { active: true } }),
-      db.invoice.count(),
+      db.invoice.count({ where: { openingBalanceId: null } }),
       db.customer.count(),
       db.product.count(),
       db.invoice.findFirst({ orderBy: { createdAt: 'desc' }, select: { createdAt: true } })

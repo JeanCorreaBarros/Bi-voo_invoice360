@@ -47,6 +47,7 @@ model User {
   journalEntries JournalEntry[] // comprobantes contables creados
   purchasePayments PurchasePayment[] // pagos a proveedores registrados
   stockTransfers StockTransfer[] // transferencias de inventario registradas
+  openingBalances OpeningBalance[] // cargas de saldos iniciales
 
   recurringInvoiceTemplates RecurringInvoiceTemplate[]
   scheduledInvoices         ScheduledInvoice[]
@@ -130,9 +131,13 @@ model Product {
   unit        String?     @default("UND")
   price       Float
   cost        Float?       @default(0)
-  stock       Int         @default(0)
-  minStock    Int         @default(0)
-  maxStock    Int?
+  stock       Decimal     @default(0) @db.Decimal(14, 2)
+  minStock    Decimal     @default(0) @db.Decimal(14, 2)
+  maxStock    Decimal?    @db.Decimal(14, 2)
+
+  // Unidad de venta: apagado = solo cantidades enteras; encendido = hasta 2
+  // decimales (kilos, metros, litros).
+  allowsDecimals Boolean @default(false)
   active      Boolean     @default(true)
 
   // Variantes: cualquier producto puede tener "hijos" que representan sus
@@ -180,7 +185,7 @@ model KitComponent {
   componentProductId String
   componentProduct   Product @relation("ComponentOfKits", fields: [componentProductId], references: [id])
 
-  quantity Int @default(1)
+  quantity Decimal @default(1) @db.Decimal(14, 2)
 
   createdAt DateTime @default(now())
 
@@ -200,8 +205,8 @@ model ProductBatch {
   manufactureDate DateTime?
   expiryDate      DateTime?
 
-  initialQuantity Int
-  quantity        Int // disponible actualmente en este lote
+  initialQuantity Decimal @db.Decimal(14, 2)
+  quantity        Decimal @db.Decimal(14, 2) // disponible actualmente en este lote
 
   active Boolean @default(true)
 
@@ -217,7 +222,7 @@ model InventoryMovement {
   id        String        @id @default(cuid())
   productId String
   type      InventoryType
-  quantity  Int
+  quantity  Decimal       @db.Decimal(14, 2)
 
   reference   String? // INVOICE, PURCHASE, TRANSFORM, TRANSFER
   referenceId Int? // id del documento
@@ -291,7 +296,7 @@ model StockTransfer {
   toWarehouseId String
   toWarehouse   Warehouse @relation("TransferTo", fields: [toWarehouseId], references: [id])
 
-  quantity Int
+  quantity Decimal @db.Decimal(14, 2)
   reason   String?
 
   userId String?
@@ -328,7 +333,7 @@ model Invoice {
   ciiu                   Int?
   cufe                   String?  @default("") @db.VarChar(100)
   note                   String?
-  orderAmountPaid        Decimal  @db.Decimal(10, 2)
+  orderAmountPaid        Decimal  @db.Decimal(14, 2)
   orderDate              DateTime @default(now()) @db.Timestamp(0)
   orderId                Int
   orderPrefix            String   @db.VarChar(50)
@@ -338,18 +343,18 @@ model Invoice {
   orderReceiverPhone     String   @default("") @db.VarChar(50)
   orderReceiverEmail     String?  @db.VarChar(250)
   orderResolution        String?  @db.VarChar(50)
-  orderSubtotalBeforeTax Decimal  @default(0.00) @db.Decimal(10, 2)
+  orderSubtotalBeforeTax Decimal  @default(0.00) @db.Decimal(14, 2)
   orderTaxPer            String   @default("19") @db.VarChar(250)
   orderTotalAfterTax     Decimal  @db.Decimal(14, 2)
-  orderTotalAmountDue    Decimal? @db.Decimal(10, 2)
-  orderTotalBeforeTax    Decimal  @db.Decimal(10, 2)
-  orderTotalDesc         Decimal  @default(0.00) @db.Decimal(10, 2)
-  orderTotalTax          Decimal  @db.Decimal(10, 2)
+  orderTotalAmountDue    Decimal? @db.Decimal(14, 2)
+  orderTotalBeforeTax    Decimal  @db.Decimal(14, 2)
+  orderTotalDesc         Decimal  @default(0.00) @db.Decimal(14, 2)
+  orderTotalTax          Decimal  @db.Decimal(14, 2)
   paymentForms           Int?     @default(0)
   paymentMethods         Int?     @default(0)
   plazoPago              String?  @default("0") @db.VarChar(50)
-  reteica                Decimal? @default(0.00000) @db.Decimal(10, 5)
-  reteiva                Decimal? @default(0.00000) @db.Decimal(10, 5)
+  reteica                Decimal? @default(0.00000) @db.Decimal(17, 5)
+  reteiva                Decimal? @default(0.00000) @db.Decimal(17, 5)
   retencion              String?  @default("RTE00") @db.VarChar(50)
   userId                 String
   vencimiento            String?  @default("0") @db.VarChar(50)
@@ -372,6 +377,11 @@ model Invoice {
   creditNotes CreditNote[]
   debitNotes  DebitNote[]
 
+  // Presente solo en facturas del programa anterior cargadas como saldo
+  // inicial: son cartera por cobrar, no ventas de este sistema.
+  openingBalanceId Int?
+  openingBalance   OpeningBalance? @relation(fields: [openingBalanceId], references: [id])
+
   recurringTemplateId String?
   recurringTemplate    RecurringInvoiceTemplate? @relation(fields: [recurringTemplateId], references: [id])
   scheduledInvoice     ScheduledInvoice?
@@ -382,6 +392,7 @@ model Invoice {
   posSession   PosSession? @relation(fields: [posSessionId], references: [id])
 
   @@unique([orderPrefix, orderId])
+  @@index([openingBalanceId])
   @@map("invoices")
 }
 
@@ -396,11 +407,11 @@ model InvoiceDetail {
   reference            String?   @db.VarChar(500)
   itemName             String?
   descripcion          String?
-  orderItemQuantity    Decimal?  @db.Decimal(10, 2)
-  orderItemPrice       Decimal?  @db.Decimal(10, 2)
-  orderItemIva         Decimal?  @db.Decimal(10, 2)
-  orderItemDesc        Decimal?  @db.Decimal(10, 2)
-  orderItemFinalAmount Decimal?  @db.Decimal(10, 2)
+  orderItemQuantity    Decimal?  @db.Decimal(14, 2)
+  orderItemPrice       Decimal?  @db.Decimal(14, 2)
+  orderItemIva         Decimal?  @db.Decimal(14, 2)
+  orderItemDesc        Decimal?  @db.Decimal(14, 2)
+  orderItemFinalAmount Decimal?  @db.Decimal(14, 2)
   createdAt            DateTime? @default(now()) @map("created_at")
   updatedAt            DateTime? @updatedAt @map("updated_at")
 
@@ -550,6 +561,14 @@ model Purchase {
 
   details  PurchaseDetail[]
   payments PurchasePayment[]
+
+  dueDate DateTime?
+
+  // Presente solo en facturas de proveedor cargadas como saldo inicial.
+  openingBalanceId Int?
+  openingBalance   OpeningBalance? @relation(fields: [openingBalanceId], references: [id])
+
+  @@index([openingBalanceId])
 }
 
 model PurchaseDetail {
@@ -967,6 +986,7 @@ enum JournalEntrySource {
   PURCHASE_PAYMENT
   DEPRECIATION
   CLOSING
+  OPENING
 }
 
 model JournalEntry {
@@ -1237,3 +1257,46 @@ model Budget {
   @@unique([accountId, year, month])
 }
 
+// =====================================================
+// SALDOS INICIALES
+//
+// Arranque de una empresa que viene de otro programa. El borrador (data)
+// se llena desde la plantilla de Excel o a mano; al confirmar crea cartera,
+// cuentas por pagar, inventario, bancos, activos, consecutivos y un solo
+// comprobante de apertura. `changes` guarda qué se creó y qué valores tenía
+// antes lo que se modificó, para poder deshacer la carga por completo.
+// =====================================================
+enum OpeningBalanceStatus {
+  DRAFT
+  POSTED
+  UNDONE
+}
+
+model OpeningBalance {
+  id Int @id @default(autoincrement())
+
+  status     OpeningBalanceStatus @default(DRAFT)
+  cutoffDate DateTime
+  fileName   String? // archivo de origen, si se cargó desde Excel
+
+  data    Json // filas por sección
+  summary Json? // totales al confirmar
+  changes Json? // lo creado y los valores anteriores, para deshacer
+
+  // Sin FK, igual que JournalEntry.sourceId: el comprobante se elimina al deshacer.
+  journalEntryId Int?
+
+  createdById  String?
+  createdBy    User?   @relation(fields: [createdById], references: [id])
+  createdByName String?
+  postedAt     DateTime?
+  postedByName String?
+  undoneAt     DateTime?
+  undoneByName String?
+
+  invoices  Invoice[]
+  purchases Purchase[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}

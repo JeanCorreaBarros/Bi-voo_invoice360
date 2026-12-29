@@ -1,3 +1,6 @@
+import { getOrCreateDefaultWarehouse } from '../modules/warehouses/warehouse.service.js'
+import { parseQuantity, roundQty } from './quantity.js'
+
 // Punto único donde se descuenta/devuelve stock por una venta o devolución.
 // Sabe manejar dos casos que un `tx.product.update` simple no puede:
 //
@@ -43,13 +46,15 @@ export async function consumeStock(tx, {
     for (const c of components) {
       await consumeStock(tx, {
         productId: c.componentProductId,
-        quantity: c.quantity * quantity,
+        quantity: roundQty(c.quantity * quantity),
         type, reference, referenceId, warehouseId, userId, reason,
         depth: depth + 1
       })
     }
     return
   }
+
+  quantity = parseQuantity(quantity, { product })
 
   if (product.stock < quantity) {
     throw new Error(`Stock insuficiente de "${product.name}": disponible ${product.stock}, requerido ${quantity}`)
@@ -82,7 +87,7 @@ export async function consumeStock(tx, {
     await tx.inventoryMovement.create({
       data: { productId, type, quantity: take, reference, referenceId, warehouseId, userId, reason, batchId: batch.id }
     })
-    remaining -= take
+    remaining = roundQty(remaining - take)
   }
 
   // El producto puede tener stock "general" no asignado a ningún lote
@@ -120,13 +125,15 @@ export async function returnStock(tx, {
     for (const c of components) {
       await returnStock(tx, {
         productId: c.componentProductId,
-        quantity: c.quantity * quantity,
+        quantity: roundQty(c.quantity * quantity),
         type, reference, referenceId, warehouseId, userId, reason,
         depth: depth + 1
       })
     }
     return
   }
+
+  quantity = parseQuantity(quantity, { product })
 
   await tx.product.update({ where: { id: productId }, data: { stock: { increment: quantity } } })
 
@@ -137,4 +144,94 @@ export async function returnStock(tx, {
   await tx.inventoryMovement.create({
     data: { productId, type, quantity, reference, referenceId, warehouseId, userId, reason }
   })
+}
+
+// Suma en `totals` lo que un ítem descuenta de inventario, abriendo los kits
+// en sus componentes.
+async function addLeafQuantities(tx, totals, productId, quantity, depth = 0) {
+  if (depth > MAX_KIT_DEPTH) return
+  const product = await tx.product.findUnique({ where: { id: productId } })
+  if (!product || product.type === 'SERVICE') return
+  if (product.type !== 'KIT') {
+    totals.set(productId, roundQty((totals.get(productId) || 0) + quantity))
+    return
+  }
+  const components = await tx.kitComponent.findMany({ where: { kitProductId: productId } })
+  for (const c of components) {
+    await addLeafQuantities(tx, totals, c.componentProductId, roundQty(c.quantity * quantity), depth + 1)
+  }
+}
+
+// Deshace la salida de inventario de una factura (al anularla o antes de
+// reemplazar sus ítems). Parte de los movimientos que la factura SÍ generó,
+// así cada unidad vuelve a la bodega y al lote de donde salió, y la receta
+// de un kit puede haber cambiado desde la venta sin afectar la devolución.
+export async function reverseInvoiceStock(tx, { invoice, userId }) {
+  const movements = await tx.inventoryMovement.findMany({
+    where: {
+      referenceId: invoice.id,
+      reference: { in: ['INVOICE', 'INVOICE-UPDATE', 'INVOICE_REVERT'] }
+    }
+  })
+
+  const groups = new Map()
+  for (const m of movements) {
+    const key = `${m.productId}|${m.warehouseId}|${m.batchId}`
+    const group = groups.get(key) || { productId: m.productId, warehouseId: m.warehouseId, batchId: m.batchId, quantity: 0 }
+    group.quantity = roundQty(group.quantity + (m.type === 'SALE' ? m.quantity : -m.quantity))
+    groups.set(key, group)
+  }
+  const pending = [...groups.values()].filter((g) => g.quantity > 0)
+
+  // Facturas editadas con versiones anteriores: la edición devolvía el stock
+  // sin dejar movimiento. Ahí el kardex necesita la devolución completa, pero
+  // al stock solo le falta lo que la factura tiene hoy.
+  const isLegacyEdit =
+    movements.some((m) => m.reference === 'INVOICE-UPDATE') &&
+    !movements.some((m) => m.reference === 'INVOICE_REVERT')
+
+  const stockToReturn = new Map()
+  if (isLegacyEdit || movements.length === 0) {
+    for (const d of invoice.details) {
+      if (d.productId) await addLeafQuantities(tx, stockToReturn, d.productId, Number(d.orderItemQuantity))
+    }
+  } else {
+    for (const g of pending) stockToReturn.set(g.productId, roundQty((stockToReturn.get(g.productId) || 0) + g.quantity))
+  }
+
+  for (const [productId, quantity] of stockToReturn) {
+    await tx.product.update({ where: { id: productId }, data: { stock: { increment: quantity } } })
+  }
+
+  for (const g of pending) {
+    if (g.batchId) {
+      await tx.productBatch.update({ where: { id: g.batchId }, data: { quantity: { increment: g.quantity } } })
+    }
+    await tx.inventoryMovement.create({
+      data: { ...g, type: 'RETURN', reference: 'INVOICE_REVERT', referenceId: invoice.id, userId: userId || undefined }
+    })
+  }
+}
+
+// Existencias con las que nace un producto o variante: dejan su movimiento
+// en la bodega, si no el kardex arranca en cero y no cuadra con el stock.
+export async function recordInitialStock(tx, product, userId) {
+  if (product.stock <= 0 || ['SERVICE', 'KIT'].includes(product.type)) return
+  const warehouse = await getOrCreateDefaultWarehouse(tx)
+  await tx.inventoryMovement.create({
+    data: {
+      productId: product.id,
+      type: 'IN',
+      quantity: product.stock,
+      reference: 'INITIAL_STOCK',
+      reason: 'Existencia inicial',
+      warehouseId: warehouse.id,
+      userId: userId || undefined
+    }
+  })
+}
+
+// Existencias (se permite cero). `product` define si acepta decimales.
+export function parseStock(value, product, label = 'El stock') {
+  return parseQuantity(value ?? 0, { product, label, allowZero: true })
 }

@@ -9,6 +9,14 @@ export async function createPayment(db, data, userId) {
 }
 
 export async function createPaymentCore(tx, data, userId) {
+    const amount = Number(data.amount)
+    if (!Number.isFinite(amount) || amount <= 0)
+      throw new Error("El valor del pago debe ser mayor a cero")
+
+    // Bloquea la factura hasta terminar: dos pagos simultáneos (doble clic)
+    // no pueden pasar los dos la validación de saldo.
+    await tx.$queryRaw`SELECT id FROM invoices WHERE id = ${Number(data.invoiceId)} FOR UPDATE`
+
     // 1️⃣ buscar factura
     const invoice = await tx.invoice.findUnique({
       where: { id: data.invoiceId },
@@ -21,11 +29,22 @@ export async function createPaymentCore(tx, data, userId) {
     if (invoice.status === "CANCELLED")
       throw new Error("Factura cancelada")
 
+    const alreadyPaid = invoice.payments.reduce((sum, p) => sum + Number(p.amount), 0)
+    const totalInvoice = Number(invoice.orderTotalAmountDue ?? invoice.orderTotalAfterTax)
+    const balance = totalInvoice - alreadyPaid
+    if (amount > balance + 0.01) {
+      throw new Error(
+        balance <= 0
+          ? "La factura no tiene saldo pendiente"
+          : `El pago (${amount}) supera el saldo pendiente (${balance.toFixed(2)})`
+      )
+    }
+
     // 2️⃣ crear pago
     const payment = await tx.payment.create({
       data: {
         invoiceId: data.invoiceId,
-        amount: Number(data.amount),
+        amount,
         method: data.method,
         reference: data.reference || null,
         note: data.note || null,
@@ -44,11 +63,7 @@ export async function createPaymentCore(tx, data, userId) {
     })
 
     // 3️⃣ calcular total pagado
-    const totalPaid =
-      invoice.payments.reduce((sum, p) => sum + Number(p.amount), 0)
-      + Number(data.amount)
-
-    const totalInvoice = invoice.orderTotalAmountDue
+    const totalPaid = Math.round((alreadyPaid + amount) * 100) / 100
 
     let status = "PENDING"
 
