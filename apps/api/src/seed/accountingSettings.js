@@ -13,7 +13,10 @@ const DEFAULT_CODES = {
   bankAccountId: '111005', // Bancos Nacionales
   depreciationExpenseAccountId: '515206', // Depreciación de Propiedades, Planta y Equipo
   accumulatedDepreciationAccountId: '159205', // Depreciación Acumulada
-  retainedEarningsAccountId: '360505' // Utilidad del Ejercicio
+  retainedEarningsAccountId: '360505', // Utilidad del Ejercicio
+  retefuenteAccountId: '135515', // Anticipo de impuestos: retención en la fuente
+  reteicaAccountId: '135520', // Anticipo de impuestos: industria y comercio
+  reteivaAccountId: '135517' // Anticipo de impuestos: IVA retenido
 }
 
 // Idempotente: si ya existe una fila, solo rellena los campos que estén en

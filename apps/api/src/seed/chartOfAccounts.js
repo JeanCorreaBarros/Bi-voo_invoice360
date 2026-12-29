@@ -25,6 +25,7 @@ const PUC = [
   { code: '130510', name: 'Clientes del Exterior', type: 'ASSET', nature: 'DEBIT', level: 3, parentCode: '13', allowsEntries: true },
   { code: '133505', name: 'Anticipos y Avances', type: 'ASSET', nature: 'DEBIT', level: 3, parentCode: '13', allowsEntries: true },
   { code: '135515', name: 'Anticipo de Impuestos - Retención en la Fuente', type: 'ASSET', nature: 'DEBIT', level: 3, parentCode: '13', allowsEntries: true },
+  { code: '135517', name: 'Anticipo de Impuestos - Impuesto a las Ventas Retenido (ReteIVA)', type: 'ASSET', nature: 'DEBIT', level: 3, parentCode: '13', allowsEntries: true },
   { code: '135520', name: 'Anticipo de Impuestos - Industria y Comercio', type: 'ASSET', nature: 'DEBIT', level: 3, parentCode: '13', allowsEntries: true },
   { code: '136505', name: 'Cuentas por Cobrar a Trabajadores', type: 'ASSET', nature: 'DEBIT', level: 3, parentCode: '13', allowsEntries: true },
   { code: '138030', name: 'Depósitos Entregados en Garantía', type: 'ASSET', nature: 'DEBIT', level: 3, parentCode: '13', allowsEntries: true },

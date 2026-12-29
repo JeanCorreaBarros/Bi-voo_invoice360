@@ -205,7 +205,8 @@ export default function PosPage() {
   const handleCreateCustomer = async (data: { name: string; nit: string; phone?: string }) => {
     const created = await authFetch("customers", {
       method: "POST",
-      body: JSON.stringify(data),
+      // En el mostrador no se detiene la venta: se completa después en Clientes.
+      body: JSON.stringify({ ...data, quick: true }),
     })
     setCustomers((prev) => [...prev, created])
     return created as PosCustomer

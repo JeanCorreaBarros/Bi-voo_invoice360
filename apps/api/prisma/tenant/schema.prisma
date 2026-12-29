@@ -352,7 +352,8 @@ model Invoice {
   orderSubtotalBeforeTax Decimal  @default(0.00) @db.Decimal(14, 2)
   orderTaxPer            String   @default("19") @db.VarChar(250)
   orderTotalAfterTax     Decimal  @db.Decimal(14, 2)
-  orderTotalAmountDue    Decimal? @db.Decimal(14, 2)
+  orderTotalAmountDue    Decimal? @db.Decimal(14, 2) // lo que debe el cliente: con notas y sin lo retenido
+  withheldAmount         Decimal  @default(0) @db.Decimal(14, 2) // retenciones ya descontadas de orderTotalAmountDue
   orderTotalBeforeTax    Decimal  @db.Decimal(14, 2)
   orderTotalDesc         Decimal  @default(0.00) @db.Decimal(14, 2)
   orderTotalTax          Decimal  @db.Decimal(14, 2)
@@ -1179,6 +1180,9 @@ model AccountingSettings {
   depreciationExpenseAccountId     String? // Gasto por depreciación (débito al depreciar)
   accumulatedDepreciationAccountId String? // Depreciación acumulada (crédito al depreciar)
   retainedEarningsAccountId        String? // Utilidad/Pérdida del ejercicio (cierre contable)
+  retefuenteAccountId              String? // Retención en la fuente que nos practican (débito en venta)
+  reteicaAccountId                 String? // ReteICA que nos practican (débito en venta)
+  reteivaAccountId                 String? // ReteIVA que nos practican (débito en venta)
 
   updatedAt DateTime @updatedAt
 }

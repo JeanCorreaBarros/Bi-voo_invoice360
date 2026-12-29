@@ -7,6 +7,7 @@ import {
   exportSalesExcel,
   exportSalesZIP
 } from "./sales.controller.js"
+import { exportProfitExcel, profitReport } from "../products/products.controller.js"
 import { auth } from "../../../middlewares/auth.middleware.js"
 import { requireTenant } from "../../../middlewares/tenant.middleware.js"
 import { requireModule } from "../../../lib/subscription.js"
@@ -20,5 +21,7 @@ router.get("/list", getSalesList)
 router.get("/export/pdf", exportSalesPDF)
 router.get("/export/excel", exportSalesExcel)
 router.get("/export/zip", exportSalesZIP)
+router.get("/profit", profitReport)
+router.get("/profit/export/excel", exportProfitExcel)
 
 export default router

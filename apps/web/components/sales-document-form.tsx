@@ -5,6 +5,7 @@ import toast from "react-hot-toast"
 import { ArrowLeft, Plus, Trash2, UserPlus } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { CustomerDialog } from "@/components/customer-dialog"
 import { FIELD, LABEL, SelectField } from "@/components/party-fields"
 import { SearchPicker } from "@/components/search-picker"
 import { apiJson } from "@/lib/api-client"
@@ -176,8 +177,8 @@ export function SalesDocumentForm({ type, doc, onSaved, onCancel }: {
         <Button type="submit" disabled={saving} className={PRIMARY}>{saving ? "Guardando..." : `Guardar ${info.name.toLowerCase()}`}</Button>
       </div>
 
-      <NewCustomerDialog open={newCustomer} onClose={() => setNewCustomer(false)} onCreated={(c) => {
-        const list = [c, ...customers]
+      <CustomerDialog open={newCustomer} onClose={() => setNewCustomer(false)} onSaved={(c) => {
+        const list = [{ ...c, active: true }, ...customers]
         setCustomers(list); pickCustomer(c.id, list); setNewCustomer(false)
       }} />
     </form>
@@ -217,46 +218,5 @@ export function DeliveryFields({ value, onChange, warehouses }: { value: Deliver
         <input id="doc-carrier" maxLength={200} value={value.carrier} onChange={(e) => onChange({ carrier: e.target.value })} className={FIELD} placeholder="Nombre, empresa o placa" />
       </div>
     </>
-  )
-}
-
-function NewCustomerDialog({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: (c: Customer) => void }) {
-  const empty = { name: "", nit: "", phone: "", email: "", address: "" }
-  const [form, setForm] = useState(empty)
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState("")
-  useEffect(() => { if (open) { setForm(empty); setError("") } }, [open])
-  const save = async (e: React.FormEvent) => {
-    e.preventDefault(); e.stopPropagation()
-    setSaving(true); setError("")
-    try { onCreated(await apiJson("customers", { method: "POST", body: JSON.stringify(form) })) }
-    catch (err) { setError(err instanceof Error ? err.message : "No se pudo crear") }
-    finally { setSaving(false) }
-  }
-  const fields: [keyof typeof empty, string, string, boolean][] = [
-    ["name", "Nombre o razón social", "text", true], ["nit", "NIT o cédula", "text", true], ["phone", "Teléfono", "tel", false], ["email", "Correo", "email", false], ["address", "Dirección", "text", false],
-  ]
-  return (
-    <Dialog open={open} onOpenChange={(o) => !o && !saving && onClose()}>
-      <DialogContent className="bg-white sm:max-w-md max-h-[calc(100vh-2rem)] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>Nuevo cliente</DialogTitle>
-          <DialogDescription>Los demás datos los puedes completar después en Clientes.</DialogDescription>
-        </DialogHeader>
-        <form onSubmit={save} className="space-y-4">
-          {fields.map(([key, label, kind, required]) => (
-            <div key={key}>
-              <label htmlFor={`nc-${key}`} className={LABEL}>{label}</label>
-              <input id={`nc-${key}`} type={kind} required={required} value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} className={FIELD} />
-            </div>
-          ))}
-          {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose} disabled={saving}>Cancelar</Button>
-            <Button type="submit" disabled={saving} className={PRIMARY}>{saving ? "Guardando..." : "Crear cliente"}</Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
   )
 }

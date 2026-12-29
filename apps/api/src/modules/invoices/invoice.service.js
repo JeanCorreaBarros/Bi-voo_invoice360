@@ -5,6 +5,7 @@ import { taxPercentOf } from '../../lib/tax.js'
 import { resolutionText } from '../resolution/resolution.service.js'
 import { releaseInvoiceDocuments } from '../salesDocuments/progress.js'
 import { round2, voidEntriesOfDocument } from '../accounting/journalEntry.service.js'
+import { withholdingAmounts, withholdingPercents } from '../../lib/withholdings.js'
 
 // Estos los pone el programa al registrar pagos, notas o anular: escogerlos a
 // mano dejaba facturas «pagadas» sin que el dinero quedara en ninguna parte.
@@ -112,22 +113,15 @@ export async function createInvoiceCore(tx, data, { alreadyDelivered = false } =
 
     const globalDiscount = Number(data.globalDiscount || 0)
 
-    const reteFuentePercent = Number(data.reteFuentePercent || 0)
-    const reteIcaPercent = Number(data.reteIcaPercent || 0)
-
     // Base después de descuento
     const taxableBase = totalBeforeTax - globalDiscount
     const totalItemDesc = productsCache.reduce((sum, item) => sum + item.itemDesc, 0)
 
-    // Retenciones (si aplican)
-    const reteFuente = taxableBase * (reteFuentePercent / 100)
-    const reteIca = taxableBase * (reteIcaPercent / 100)
+    const percents = withholdingPercents(data)
+    const withheld = withholdingAmounts(percents, { base: taxableBase - totalItemDesc, tax: totalTax })
 
-    const totalRetenciones = reteFuente + reteIca
-
-    // Total final real a pagar
-    const grandTotal =
-      totalAfterTax - globalDiscount - totalRetenciones
+    // Lo que el cliente paga de verdad
+    const grandTotal = round2(totalAfterTax - globalDiscount - withheld.total)
 
     // ===============================
     // 2️⃣ GENERAR CONSECUTIVO
@@ -193,9 +187,10 @@ export async function createInvoiceCore(tx, data, { alreadyDelivered = false } =
 
         orderTotalDesc: globalDiscount,
 
-        reteica: data.reteica || reteIca,
-        reteiva: data.reteiva || 0,
-        retencion: data.retencion || (reteFuente ? "RETEFUENTE" : null),
+        retencion: String(percents.retefuente),
+        reteica: percents.reteica,
+        reteiva: percents.reteiva,
+        withheldAmount: withheld.total,
 
         orderTotalAfterTax: totalAfterTax,
         orderTotalAmountDue: grandTotal,
@@ -266,6 +261,7 @@ export async function createInvoiceCore(tx, data, { alreadyDelivered = false } =
       userId: data.userId,
       subtotal: round2(taxableBase - totalItemDesc),
       tax: totalTax,
+      withheld,
       costOfGoods
     })
 
@@ -463,20 +459,16 @@ export async function updateInvoice(db, id, data) {
     }
 
     // 🔹 DESCUENTOS Y RETENCIONES
-    const globalDiscount = Number(data.globalDiscount || 0)
-    const reteFuentePercent = Number(data.reteFuentePercent || 0)
-    const reteIcaPercent = Number(data.reteIcaPercent || 0)
-
+    const globalDiscount = Number(data.globalDiscount ?? existing.orderTotalDesc)
+    // Base después de descuento
     const taxableBase = totalBeforeTax - globalDiscount
     const totalItemDesc = productsCache.reduce((sum, item) => sum + item.itemDesc, 0)
 
-    const reteFuente = taxableBase * (reteFuentePercent / 100)
-    const reteIca = taxableBase * (reteIcaPercent / 100)
+    const percents = withholdingPercents(data, existing)
+    const withheld = withholdingAmounts(percents, { base: taxableBase - totalItemDesc, tax: totalTax })
 
-    const totalRetenciones = reteFuente + reteIca
-
-    const grandTotal =
-      totalAfterTax - globalDiscount - totalRetenciones
+    // Lo que el cliente paga de verdad
+    const grandTotal = round2(totalAfterTax - globalDiscount - withheld.total)
 
     // =====================================
     // 5️⃣ CALCULAR FECHA VENCIMIENTO
@@ -515,9 +507,10 @@ export async function updateInvoice(db, id, data) {
 
         orderTotalDesc: globalDiscount,
 
-        reteica: data.reteica || reteIca,
-        reteiva: data.reteiva || 0,
-        retencion: data.retencion || (reteFuente ? "RETEFUENTE" : null),
+        retencion: String(percents.retefuente),
+        reteica: percents.reteica,
+        reteiva: percents.reteiva,
+        withheldAmount: withheld.total,
 
         orderTotalAfterTax: totalAfterTax,
         orderTotalAmountDue: grandTotal,
@@ -590,6 +583,7 @@ export async function updateInvoice(db, id, data) {
         userId: data.userId,
         subtotal: round2(taxableBase - totalItemDesc),
         tax: totalTax,
+        withheld,
         costOfGoods: productsCache
           .filter((item) => item.product.type !== "SERVICE")
           .reduce((sum, item) => sum + Number(item.product.cost || 0) * item.quantity, 0),
@@ -635,6 +629,17 @@ export async function getInvoices(db, query) {
 
   if (query.orderPrefix) {
     where.orderPrefix = query.orderPrefix
+  }
+
+  // Buscador: número (con o sin prefijo), nombre o documento del cliente.
+  const search = String(query.search ?? '').trim()
+  if (search) {
+    const number = search.match(/^(.+?)[\s-]+(\d{1,9})$/) ?? search.match(/^(.*[a-z])?(\d{1,9})$/i)
+    where.OR = [
+      { orderReceiverName: { contains: search, mode: 'insensitive' } },
+      { orderReceiverNit: { contains: search } },
+      ...(number ? [{ orderId: Number(number[2]), ...(number[1] && { orderPrefix: { startsWith: number[1], mode: 'insensitive' } }) }] : [])
+    ]
   }
 
   const [data, total] = await db.$transaction([

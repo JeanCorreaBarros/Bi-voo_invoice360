@@ -10,7 +10,7 @@ import { generateSalesZIP } from "./sales.zip.js"
 const EXPORT_LIMIT = 2000
 const MAX_RANGE_DAYS = 90
 
-const validateParams = (from, to) => {
+export const validateParams = (from, to) => {
   if (!from || !to) {
     throw new Error("Parámetros requeridos: from, to")
   }

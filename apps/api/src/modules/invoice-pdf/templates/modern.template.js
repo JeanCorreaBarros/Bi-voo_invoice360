@@ -1,4 +1,4 @@
-import { dianFooter, formatDate, formatMoney, paymentBlock, percent } from "./shared.js"
+import { dianFooter, formatDate, formatMoney, paymentBlock, percent, withheldOf } from "./shared.js"
 
 export function modernTemplate(doc, invoice, logo, qrImage) {
 
@@ -223,13 +223,10 @@ export function modernTemplate(doc, invoice, logo, qrImage) {
   const iva = totalIvaCalculado
   const totalConIva = subtotal - descuentos + iva
 
-  const retefuente = subtotal * (percent(invoice.retencion) / 100)
-  const reteica = subtotal * (percent(invoice.reteica) / 100)
-  const reteiva = iva * (percent(invoice.reteiva) / 100)
-  const autoret = subtotal * (percent(invoice.autoretencion) / 100)
+  const { retefuente, reteica, reteiva, autoret } = withheldOf(invoice, subtotal - descuentos, iva)
 
-  const totalRetenciones =
-    retefuente + reteica + reteiva + autoret
+  // La autorretención la paga la empresa: no baja lo que paga el cliente.
+  const totalRetenciones = retefuente + reteica + reteiva
 
   const totalPagar =
     totalConIva - totalRetenciones
@@ -261,7 +258,6 @@ export function modernTemplate(doc, invoice, logo, qrImage) {
   if (retefuente > 0) row(`Retefuente (${percent(invoice.retencion)}%):`, `-$${formatMoney(retefuente)}`)
   if (reteica > 0) row(`ReteICA (${percent(invoice.reteica)}%):`, `-$${formatMoney(reteica)}`)
   if (reteiva > 0) row(`ReteIVA (${percent(invoice.reteiva)}%):`, `-$${formatMoney(reteiva)}`)
-  if (autoret > 0) row(`Autoretención (${percent(invoice.autoretencion)}%):`, `-$${formatMoney(autoret)}`)
 
   ty += 10
 
@@ -279,6 +275,11 @@ export function modernTemplate(doc, invoice, logo, qrImage) {
     ty,
     { width: 115, align: 'right' }
   )
+  if (autoret > 0) {
+    ty += 22
+    doc.fontSize(8).text(`Autorretención (${percent(invoice.autoretencion)}%) a cargo de la empresa: $${formatMoney(autoret)}`, 340, ty, { width: 230 })
+    ty -= 8
+  }
   doc.roundedRect(330, y, 245, ty + 28 - y, 6).stroke('#d1d5db')
 
   /* =====================================================

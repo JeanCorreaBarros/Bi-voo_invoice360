@@ -1,6 +1,7 @@
 "use client"
 
 import { NoteActions, type NoteDian } from "@/components/note-actions"
+import { InvoicePicker, type PickedInvoice } from "@/components/invoice-picker"
 import { useCan } from "@/lib/access"
 import { apiJson } from "@/lib/api-client"
 import { TAX_RATES, sumLines } from "@/lib/tax"
@@ -12,14 +13,12 @@ import { MobileBottomNav } from "@/components/mobile-bottom-nav"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogClose, DialogTrigger,
 } from "@/components/ui/dialog"
 
 const apiBase = process.env.NEXT_PUBLIC_API_URL || "https://plasticoslc.com/api/"
 
-type Invoice = { id: number; orderPrefix: string; orderId: number; orderReceiverName: string; orderTotalAmountDue: string; status: string }
 type DebitNote = {
   id: number
   reason: string
@@ -47,21 +46,12 @@ function money(n: number | string) {
 
 function CreateDialog({ onCreated }: { onCreated: () => void }) {
   const [open, setOpen] = useState(false)
-  const [invoices, setInvoices] = useState<Invoice[]>([])
-  const [invoiceId, setInvoiceId] = useState("")
+  const [invoice, setInvoice] = useState<PickedInvoice | null>(null)
+  const invoiceId = invoice?.id
   const [reason, setReason] = useState("")
   const [concept, setConcept] = useState("")
   const [lines, setLines] = useState<{ description: string; quantity: string; price: string; taxPercent: string }[]>([{ description: "", quantity: "1", price: "", taxPercent: "0" }])
   const [saving, setSaving] = useState(false)
-
-  useEffect(() => {
-    if (!open) return
-    const token = getToken()
-    fetch(`${apiBase}invoices?limit=100`, { headers: { Authorization: token ? `Bearer ${token}` : "" } })
-      .then((r) => r.json())
-      .then((result) => setInvoices(result.data || result.invoices || []))
-      .catch(() => {})
-  }, [open])
 
   const addLine = () => setLines([...lines, { description: "", quantity: "1", price: "", taxPercent: "0" }])
   const removeLine = (idx: number) => setLines(lines.filter((_, i) => i !== idx))
@@ -83,12 +73,12 @@ function CreateDialog({ onCreated }: { onCreated: () => void }) {
       const res = await fetch(`${apiBase}debit-notes`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: token ? `Bearer ${token}` : "" },
-        body: JSON.stringify({ invoiceId: Number(invoiceId), reason, concept, items }),
+        body: JSON.stringify({ invoiceId: invoiceId, reason, concept, items }),
       })
       const result = await res.json()
       if (!res.ok || !result.ok) throw new Error(result?.message || "No se pudo crear la nota débito")
       toast.success("Nota débito creada — factura ajustada")
-      setInvoiceId(""); setReason(""); setConcept(""); setLines([{ description: "", quantity: "1", price: "", taxPercent: "0" }])
+      setInvoice(null); setReason(""); setConcept(""); setLines([{ description: "", quantity: "1", price: "", taxPercent: "0" }])
       setOpen(false)
       onCreated()
     } catch (err) {
@@ -110,21 +100,7 @@ function CreateDialog({ onCreated }: { onCreated: () => void }) {
           <DialogTitle>Nueva Nota Débito</DialogTitle>
         </DialogHeader>
         <div className="space-y-4">
-          <div className="space-y-1.5">
-            <Label className="text-[11px] font-bold text-gray-500 uppercase tracking-widest">Factura</Label>
-            <Select value={invoiceId} onValueChange={setInvoiceId}>
-              <SelectTrigger className="h-11 w-full">
-                <SelectValue placeholder="Seleccionar factura" />
-              </SelectTrigger>
-              <SelectContent>
-                {invoices.filter((i) => i.status !== "CANCELLED").map((inv) => (
-                  <SelectItem key={inv.id} value={String(inv.id)}>
-                    {inv.orderPrefix}-{inv.orderId} · {inv.orderReceiverName} · {money(inv.orderTotalAmountDue)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+          <InvoicePicker value={invoice} onChange={setInvoice} />
 
           <div className="space-y-1.5">
             <Label className="text-[11px] font-bold text-gray-500 uppercase tracking-widest">Concepto</Label>

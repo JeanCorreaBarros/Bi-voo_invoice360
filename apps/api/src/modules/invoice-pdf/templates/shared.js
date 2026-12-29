@@ -8,6 +8,13 @@ export const formatMoney = (value) =>
 // Retenciones viejas guardan textos ("RTE00") en vez del porcentaje.
 export const percent = (value) => Number(value) || 0
 
+export function withheldOf(invoice, base, tax) {
+  const of = (value, field) => Math.round(value * percent(invoice[field])) / 100
+  return {
+    retefuente: of(base, 'retencion'), reteica: of(base, 'reteica'), reteiva: of(tax, 'reteiva'), autoret: of(base, 'autoretencion')
+  }
+}
+
 const ACCOUNT_TYPES = { AHORROS: 'Ahorros', CORRIENTE: 'Corriente', DEPOSITO: 'Depósito electrónico' }
 
 /** Líneas de texto de una cuenta de cobro: las usan el PDF y el correo. */

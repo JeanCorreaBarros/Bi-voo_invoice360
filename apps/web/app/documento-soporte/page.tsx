@@ -43,6 +43,7 @@ function money(n: number | string) {
   return `$${Math.round(Number(n)).toLocaleString("es-CO")}`
 }
 
+const STATUS_LABEL: Record<string, string> = { DRAFT: "Borrador", ISSUED: "Emitido", CANCELLED: "Anulado" }
 const STATUS_META: Record<string, string> = {
   DRAFT: "bg-gray-100 text-gray-600",
   ISSUED: "bg-emerald-100 text-emerald-700",
@@ -227,7 +228,7 @@ export default function DocumentoSoportePage() {
                       <td className="px-5 py-3 text-sm text-gray-500 max-w-xs truncate">{d.concept}</td>
                       <td className="px-5 py-3 text-sm font-bold text-gray-900 whitespace-nowrap">{money(d.total)}</td>
                       <td className="px-5 py-3">
-                        <span className={`text-xs px-2 py-1 rounded-full font-medium ${STATUS_META[d.status] || "bg-gray-100 text-gray-500"}`}>{d.status}</span>
+                        <span className={`text-xs px-2 py-1 rounded-full font-medium ${STATUS_META[d.status] || "bg-gray-100 text-gray-500"}`}>{STATUS_LABEL[d.status] ?? d.status}</span>
                       </td>
                       <td className="px-5 py-3 text-xs text-gray-400 whitespace-nowrap">{new Date(d.createdAt).toLocaleDateString("es-CO")}</td>
                       <td className="px-5 py-3 text-xs text-gray-500">{d.user?.name || "—"}</td>

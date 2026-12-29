@@ -1,7 +1,7 @@
 "use client";
 
 import { useCan } from "@/lib/access"
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import toast, { Toaster } from "react-hot-toast";
 import { Button } from "@/components/ui/button";
 import { MobileBottomNav } from "@/components/mobile-bottom-nav"
@@ -29,21 +29,11 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { DashboardHeader } from "@/components/dashboard-header";
-import { PartyFields, emptyParty, partyFrom, partySummary, type PartyExtra } from "@/components/party-fields";
+import { CustomerDialog, type CustomerRecord } from "@/components/customer-dialog";
+import { missingCustomerData, partySummary } from "@/components/party-fields";
 import { formatDay } from "@/lib/dates";
 
-type Client = Partial<PartyExtra> & {
-  dv?: string | null;
-  id: string;
-  name: string;
-  nit: string;
-  email: string;
-  phone: string;
-  address?: string;
-  active?: boolean;
-  createdAt?: string;
-  updatedAt?: string;
-};
+type Client = CustomerRecord;
 
 const apiBase = process.env.NEXT_PUBLIC_API_URL || "https://plasticoslc.com/api/";
 
@@ -90,6 +80,12 @@ function Field({
   );
 }
 
+function MissingData({ cliente }: { cliente: Client }) {
+  const missing = missingCustomerData(cliente);
+  if (!missing.length) return null;
+  return <span className="mt-1 block text-xs font-medium text-amber-700">Falta: {missing.join(", ")}</span>;
+}
+
 // ─── Client Card (mobile) ─────────────────────────────────────────────────────
 function ClientCard({ cliente, onView, onEdit, onToggle }: {
   cliente: Client;
@@ -109,7 +105,8 @@ function ClientCard({ cliente, onView, onEdit, onToggle }: {
         </div>
         <div className="flex-1 min-w-0">
           <p className="font-semibold text-gray-900 truncate text-sm">{cliente.name}</p>
-          <p className="text-xs text-gray-500 truncate">NIT: {cliente.nit}</p>
+          <p className="text-xs text-gray-500 truncate">Documento: {cliente.nit || "—"}</p>
+          <MissingData cliente={cliente} />
         </div>
         <span className={`shrink-0 text-xs px-2 py-0.5 rounded-full font-medium ${cliente.active ? "bg-green-100 text-green-700" : "bg-gray-100 text-gray-500"}`}>
           {cliente.active ? "Activo" : "Inactivo"}
@@ -156,21 +153,22 @@ export default function ClientesPage() {
   const itemsPerPage = 8;
 
   const [selectedCliente, setSelectedCliente] = useState<Client | null>(null);
-  const [isNewClientOpen, setIsNewClientOpen] = useState(false);
-  const [isEditClientOpen, setIsEditClientOpen] = useState(false);
   const [isDeleteClientOpen, setIsDeleteClientOpen] = useState(false);
   const [isViewClientOpen, setIsViewClientOpen] = useState(false);
-  const [isLoadingEditData, setIsLoadingEditData] = useState(false);
+  // undefined: cerrado · null: cliente nuevo · cliente: edición
+  const [form, setForm] = useState<Client | null | undefined>(undefined);
+  const [onlyIncomplete, setOnlyIncomplete] = useState(false);
+  // Clientes que se están completando uno tras otro.
+  const [queue, setQueue] = useState<Client[]>([]);
   const [searchTerm, setSearchTerm] = useState("");
-
-  const emptyClient = { name: "", nit: "", email: "", phone: "", address: "", ...emptyParty };
-  const [newClient, setNewClient] = useState(emptyClient);
-  const [editClient, setEditClient] = useState(emptyClient);
 
   const getToken = () => { try { return sessionStorage.getItem("token") } catch { return null } };
   const normalizeText = (t: string) => t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 
-  const filteredClients = clients.filter(c => {
+  const incomplete = useMemo(() => clients.filter(c => missingCustomerData(c).length > 0), [clients]);
+  const showIncomplete = onlyIncomplete && incomplete.length > 0;
+
+  const filteredClients = (showIncomplete ? incomplete : clients).filter(c => {
     const s = normalizeText(searchTerm);
     return [c.name, c.nit, c.email, c.phone].some(f => normalizeText(f ?? "").includes(s));
   });
@@ -188,59 +186,27 @@ export default function ClientesPage() {
       if (!res.ok) return;
       const data = await res.json();
       const arr: any[] = Array.isArray(data) ? data : data?.data ?? [];
-      setClients(arr.map(c => ({ id: c.id, name: c.name ?? "", nit: c.nit ?? "", email: c.email ?? "", phone: c.phone ?? "", address: c.address ?? "", dv: c.dv, ...partyFrom(c), active: c.active ?? true, createdAt: c.createdAt, updatedAt: c.updatedAt })));
+      setClients(arr);
     } catch (err) { console.error(err) }
     finally { setLoading(false) }
   };
 
-  useEffect(() => { fetchClients() }, []);
+  useEffect(() => {
+    fetchClients();
+    if (new URLSearchParams(window.location.search).has("completar")) setOnlyIncomplete(true);
+  }, []);
+  const lastPage = Math.max(1, Math.ceil(filteredClients.length / itemsPerPage));
+  useEffect(() => { if (currentPage > lastPage) setCurrentPage(lastPage) }, [currentPage, lastPage]);
 
-  const handleCreateClient = async () => {
-    try {
-      const token = getToken();
-      const res = await fetch(`${apiBase}customers`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-        body: JSON.stringify(newClient),
-      });
-      if (!res.ok) { toast.error((await res.json().catch(() => null))?.message || "Error al crear cliente"); return; }
-      await fetchClients();
-      setIsNewClientOpen(false);
-      setNewClient(emptyClient);
-      setCurrentPage(1);
-      toast.success("Cliente creado exitosamente");
-    } catch { toast.error("Error al crear cliente") }
-  };
+  const next = () => { setForm(queue[0]); setQueue(queue.slice(1)); };
 
-  const openEditModal = async (client: Client) => {
-    setSelectedCliente(client);
-    setIsLoadingEditData(true);
-    try {
-      const token = getToken();
-      const res = await fetch(`${apiBase}customers/${client.id}`, {
-        headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-      });
-      if (!res.ok) { toast.error("Error al cargar datos"); return; }
-      const data = await res.json();
-      setEditClient({ name: data.name ?? "", nit: data.nit ?? "", email: data.email ?? "", phone: data.phone ?? "", address: data.address ?? "", ...partyFrom(data) });
-    } catch { toast.error("Error al cargar datos") }
-    finally { setIsLoadingEditData(false); setIsEditClientOpen(true) }
-  };
-
-  const handleEditClient = async () => {
-    if (!selectedCliente) return;
-    try {
-      const token = getToken();
-      const res = await fetch(`${apiBase}customers/${selectedCliente.id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-        body: JSON.stringify(editClient),
-      });
-      if (!res.ok) { toast.error((await res.json().catch(() => null))?.message || "Error al actualizar"); return; }
-      await fetchClients();
-      setIsEditClientOpen(false);
-      toast.success("Cliente actualizado");
-    } catch { toast.error("Error al actualizar") }
+  const handleSaved = (saved: Client) => {
+    setClients(prev => form
+      ? prev.map(c => (c.id === saved.id ? saved : c))
+      : [...prev, saved].sort((a, b) => a.name.localeCompare(b.name, "es")));
+    if (!form) { setSearchTerm(""); setCurrentPage(1); }
+    toast.success(form ? "Cliente actualizado" : "Cliente creado");
+    next();
   };
 
   const handleEliminar = async () => {
@@ -287,7 +253,7 @@ export default function ClientesPage() {
           <div className="flex items-center justify-between gap-3">
             <h1 className="text-xl sm:text-2xl font-bold text-gray-900">Clientes</h1>
             {can("customer.manage") && <Button
-              onClick={() => setIsNewClientOpen(true)}
+              onClick={() => { setQueue([]); setForm(null); }}
               className="h-10 bg-blue-950 hover:bg-blue-800 text-white flex items-center gap-2 text-sm px-4 rounded-xl"
             >
               <PlusIcon className="h-4 w-4" />
@@ -307,6 +273,24 @@ export default function ClientesPage() {
               className="w-full h-11 bg-white pl-10 pr-4 border border-gray-200 rounded-xl shadow-sm focus:ring-2 focus:ring-blue-500 focus:outline-none text-sm"
             />
           </div>
+
+          {incomplete.length > 0 && (
+            <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 flex flex-col sm:flex-row sm:items-center gap-3">
+              <p className="flex-1 text-sm text-amber-900">
+                <b>{incomplete.length === 1 ? "A 1 cliente le faltan datos" : `A ${incomplete.length} clientes les faltan datos`}</b> que la DIAN exige: sin ellos no se les puede enviar la factura electrónica.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" className="h-10 bg-white" aria-pressed={showIncomplete} onClick={() => { setOnlyIncomplete(!showIncomplete); setCurrentPage(1); }}>
+                  {showIncomplete ? "Ver todos" : "Ver cuáles son"}
+                </Button>
+                {can("customer.manage") && (
+                  <Button className="h-10 bg-amber-700 hover:bg-amber-800 text-white" onClick={() => { setForm(incomplete[0]); setQueue(incomplete.slice(1)); }}>
+                    Completar uno por uno
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
 
           {/* ── Content ── */}
           {loading ? (
@@ -331,7 +315,7 @@ export default function ClientesPage() {
                   <tbody className="divide-y divide-gray-50">
                     {paginatedClientes.map(cliente => (
                       <motion.tr key={cliente.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="hover:bg-gray-50 transition-colors">
-                        <td className="px-5 py-4 text-sm font-medium text-gray-900">{cliente.name}</td>
+                        <td className="px-5 py-4 text-sm font-medium text-gray-900">{cliente.name}<MissingData cliente={cliente} /></td>
                         <td className="px-5 py-4 text-sm text-gray-500">{cliente.nit}</td>
                         <td className="px-5 py-4 text-sm text-gray-500">{cliente.email}</td>
                         <td className="px-5 py-4 text-sm text-gray-500">{cliente.phone}</td>
@@ -345,7 +329,7 @@ export default function ClientesPage() {
                             <Button variant="ghost" size="sm" className="text-blue-600 hover:bg-blue-50 rounded-lg" onClick={() => { setSelectedCliente(cliente); setIsViewClientOpen(true); }}>
                               <EyeIcon className="h-4 w-4" />
                             </Button>
-                            {can("customer.manage") && <Button variant="ghost" size="sm" className="text-amber-600 hover:bg-amber-50 rounded-lg" onClick={() => openEditModal(cliente)}>
+                            {can("customer.manage") && <Button variant="ghost" size="sm" className="text-amber-600 hover:bg-amber-50 rounded-lg" onClick={() => { setQueue([]); setForm(cliente); }}>
                               <EditIcon className="h-4 w-4" />
                             </Button>}
                             <Button variant="ghost" size="sm" className={`rounded-lg ${cliente.active ? "text-green-600 hover:bg-red-50 hover:text-red-500" : "text-gray-400 hover:bg-green-50 hover:text-green-600"}`} onClick={() => handleToggleClientStatus(cliente)}>
@@ -366,7 +350,7 @@ export default function ClientesPage() {
                     key={cliente.id}
                     cliente={cliente}
                     onView={() => { setSelectedCliente(cliente); setIsViewClientOpen(true); }}
-                    onEdit={() => openEditModal(cliente)}
+                    onEdit={() => { setQueue([]); setForm(cliente); }}
                     onToggle={() => handleToggleClientStatus(cliente)}
                   />
                 ))}
@@ -398,108 +382,14 @@ export default function ClientesPage() {
       </main>
       <MobileBottomNav />
 
-      <Dialog open={isNewClientOpen} onOpenChange={setIsNewClientOpen}>
-        <DialogContent className="bg-white w-[calc(100%-1.5rem)] sm:max-w-xl max-h-[94dvh] overflow-hidden rounded-3xl p-0 border-none shadow-2xl flex flex-col">
-          <div className="px-6 py-5 bg-[hsl(209,79%,27%,0.02)] border-b border-gray-100 flex items-center justify-between">
-            <div>
-              <DialogTitle className="text-xl font-black text-[hsl(209,79%,27%)]">Nuevo Cliente</DialogTitle>
-              <p className="text-[11px] text-gray-400 font-bold uppercase tracking-widest mt-0.5">Datos del cliente</p>
-            </div>
-          </div>
-
-          <div className="flex-1 overflow-y-auto px-6 py-6 space-y-6 scrollbar-hide">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              <div className="md:col-span-2">
-                <Field label="Nombre Completo o Razón Social" id="name" icon={User} value={newClient.name} onChange={v => setNewClient({ ...newClient, name: v })} />
-              </div>
-              <Field label="NIT / Documento" id="nit" icon={ShieldCheck} value={newClient.nit} onChange={v => setNewClient({ ...newClient, nit: v })} />
-              <Field label="Teléfono de contacto" id="phone" icon={Phone} value={newClient.phone} onChange={v => setNewClient({ ...newClient, phone: v })} />
-              <div className="md:col-span-2">
-                <Field label="Correo Electrónico" id="email" type="email" icon={Mail} value={newClient.email} onChange={v => setNewClient({ ...newClient, email: v })} />
-              </div>
-              <div className="md:col-span-2">
-                <Field label="Dirección de correspondencia" id="address" icon={MapPin} value={newClient.address ?? ""} onChange={v => setNewClient({ ...newClient, address: v })} />
-              </div>
-              <div className="md:col-span-2">
-                <PartyFields nit={newClient.nit} value={newClient} onChange={v => setNewClient({ ...newClient, ...v })} />
-              </div>
-            </div>
-          </div>
-
-          <div className="px-6 py-4 bg-gray-50/80 backdrop-blur-md border-t border-gray-100 flex flex-col-reverse sm:flex-row gap-3">
-            <Button
-              variant="ghost"
-              onClick={() => { setIsNewClientOpen(false); setNewClient(emptyClient); }}
-              className="flex-1 h-12 rounded-xl font-bold text-gray-500 hover:bg-gray-100 transition-all"
-            >
-              Cancelar
-            </Button>
-            <Button
-              onClick={handleCreateClient}
-              className="flex-[2] h-12 bg-[hsl(209,79%,27%)] hover:bg-[hsl(209,79%,32%)] text-white font-black rounded-xl transition-all shadow-lg active:scale-[0.98]"
-            >
-              Crear Cliente
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* ── Edit Modal ── */}
-      <Dialog open={isEditClientOpen} onOpenChange={setIsEditClientOpen}>
-        <DialogContent className="bg-white w-[calc(100%-1.5rem)] sm:max-w-xl max-h-[94dvh] overflow-hidden rounded-3xl p-0 border-none shadow-2xl flex flex-col">
-          <div className="px-6 py-5 bg-[hsl(209,79%,27%,0.05)] border-b border-gray-100 flex items-center justify-between">
-            <div>
-              <DialogTitle className="text-xl font-black text-[hsl(209,79%,20%)]">Editar Cliente</DialogTitle>
-              <p className="text-[11px] text-[hsl(209,79%,40%)] font-bold uppercase tracking-widest mt-0.5">ID: {selectedCliente?.id}</p>
-            </div>
-          </div>
-
-          <div className="flex-1 overflow-y-auto px-6 py-6 scrollbar-hide">
-            {isLoadingEditData ? (
-              <div className="py-20 flex flex-col items-center justify-center gap-3 text-gray-400">
-                <div className="w-10 h-10 border-4 border-[hsl(209,79%,27%,0.1)] border-t-[hsl(209,79%,27%)] rounded-full animate-spin"></div>
-                <p className="text-sm font-medium">Cargando datos del cliente...</p>
-              </div>
-            ) : (
-              <div className="space-y-6">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                  <div className="md:col-span-2">
-                    <Field label="Nombre Completo o Razón Social" id="edit_name" icon={User} value={editClient.name} onChange={v => setEditClient({ ...editClient, name: v })} />
-                  </div>
-                  <Field label="NIT / Documento" id="edit_nit" icon={ShieldCheck} value={editClient.nit} onChange={v => setEditClient({ ...editClient, nit: v })} />
-                  <Field label="Teléfono de contacto" id="edit_phone" icon={Phone} value={editClient.phone} onChange={v => setEditClient({ ...editClient, phone: v })} />
-                  <div className="md:col-span-2">
-                    <Field label="Correo Electrónico" id="edit_email" type="email" icon={Mail} value={editClient.email} onChange={v => setEditClient({ ...editClient, email: v })} />
-                  </div>
-                  <div className="md:col-span-2">
-                    <Field label="Dirección de correspondencia" id="edit_address" icon={MapPin} value={editClient.address ?? ""} onChange={v => setEditClient({ ...editClient, address: v })} />
-                  </div>
-                  <div className="md:col-span-2">
-                    <PartyFields nit={editClient.nit} value={editClient} onChange={v => setEditClient({ ...editClient, ...v })} />
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div className="px-6 py-4 bg-gray-50/80 backdrop-blur-md border-t border-gray-100 flex flex-col-reverse sm:flex-row gap-3">
-            <Button
-              variant="ghost"
-              onClick={() => setIsEditClientOpen(false)}
-              className="flex-1 h-12 rounded-xl font-bold text-gray-500 hover:bg-gray-100 transition-all"
-            >
-              Cancelar
-            </Button>
-            <Button
-              onClick={handleEditClient}
-              disabled={isLoadingEditData}
-              className="flex-[2] h-12 bg-[hsl(209,79%,20%)] hover:bg-[hsl(209,79%,25%)] text-white font-black rounded-xl transition-all shadow-lg active:scale-[0.98] disabled:opacity-50"
-            >
-              Guardar Cambios
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <CustomerDialog
+        open={form !== undefined}
+        customer={form}
+        remaining={queue.length}
+        onSkip={next}
+        onClose={() => { setQueue([]); setForm(undefined); }}
+        onSaved={handleSaved}
+      />
 
       {/* ── Delete Modal ── */}
       <Dialog open={isDeleteClientOpen} onOpenChange={setIsDeleteClientOpen}>
@@ -571,10 +461,10 @@ export default function ClientesPage() {
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                  <Field label="NIT / RUT" value={selectedCliente.nit} icon={ShieldCheck} readOnly />
-                  <Field label="Teléfono Fijo / Móvil" value={selectedCliente.phone} icon={Phone} readOnly />
+                  <Field label="NIT / RUT" value={selectedCliente.nit ?? ""} icon={ShieldCheck} readOnly />
+                  <Field label="Teléfono Fijo / Móvil" value={selectedCliente.phone ?? ""} icon={Phone} readOnly />
                   <div className="md:col-span-2">
-                    <Field label="Correo Electrónico Principal" value={selectedCliente.email} icon={Mail} readOnly />
+                    <Field label="Correo Electrónico Principal" value={selectedCliente.email ?? ""} icon={Mail} readOnly />
                   </div>
                   <div className="md:col-span-2">
                     <Field label="Dirección Registrada" value={selectedCliente.address || "No especificada"} icon={MapPin} readOnly />

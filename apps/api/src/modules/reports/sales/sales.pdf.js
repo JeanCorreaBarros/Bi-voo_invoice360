@@ -1,6 +1,9 @@
 import { formatDay } from '../../../lib/dates.js'
 import PDFDocument from "pdfkit"
 
+const STATUS = { DRAFT: "Borrador", SENT: "Enviada", PENDING: "Pendiente", PARTIAL: "Pago parcial", PAID: "Pagada", OVERDUE: "Vencida" }
+const DIAN_STATUS = { PENDING: "Sin respuesta", ACCEPTED: "Aceptada", APPROVED: "Aceptada", REGISTERED: "Registrada", REJECTED: "Rechazada" }
+
 const ITEMS_PER_PAGE = 15
 const PAGE_HEIGHT = 792 // puntos
 const MARGIN = 30
@@ -61,7 +64,7 @@ const addPDFContent = (doc, data) => {
       { width: CONTENT_HEIGHT }
     )
     doc.fontSize(9).text(
-      `   Total: $${Number(inv.orderTotalAfterTax).toLocaleString()} | Estado: ${inv.status} | DIAN: ${inv.dianStatus}`,
+      `   Total: $${Number(inv.orderTotalAfterTax).toLocaleString("es-CO")} | Estado: ${STATUS[inv.status] ?? inv.status} | DIAN: ${DIAN_STATUS[inv.dianStatus] ?? 'Sin enviar'}`,
       { width: CONTENT_HEIGHT }
     )
     doc.fontSize(9).text(
@@ -77,5 +80,5 @@ const addPDFContent = (doc, data) => {
   doc.addPage()
   doc.fontSize(10).text("--- Fin del Reporte ---", { align: "center" })
   doc.moveDown()
-  doc.fontSize(8).text(`Generado: ${new Date().toLocaleString()}`, { align: "center" })
+  doc.fontSize(8).text(`Generado: ${new Date().toLocaleString("es-CO", { timeZone: "America/Bogota" })}`, { align: "center" })
 }

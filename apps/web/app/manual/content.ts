@@ -159,6 +159,7 @@ export const MANUAL: Section[] = [
           "**Gmail, Yahoo y iCloud** no aceptan la clave normal: piden una contraseña de aplicación. En Gmail se crea en myaccount.google.com/apppasswords con la verificación en dos pasos activa.",
           "**Hotmail y Outlook personal** ya no dejan enviar desde otros programas. Usa el correo de tu dominio o uno de Gmail.",
           "Si no encuentra el servidor, abre **Mi correo usa otro servidor** y escribe el que te dé quien administra tu dominio.",
+          "Si Bi360 te muestra el servidor de tu proveedor, revisa que lo reconozcas y oprime de nuevo **Guardar y probar**.",
         ],
         images: [{ src: "correo-empresa", alt: "Correo de la empresa" }],
       },
@@ -373,12 +374,15 @@ export const MANUAL: Section[] = [
           "Busca el cliente por nombre, correo o teléfono. Si es nuevo, créalo con el botón + del mismo campo.",
           "Revisa la fecha y la **forma de pago**. Si es a crédito, el plazo define la fecha de vencimiento.",
           "Busca cada producto, ajusta cantidad, precio y descuento, y revisa el **impuesto** de la línea: trae el IVA del producto, y si no lo tiene definido empieza en 0 %. Con **Agregar ítem** sumas más líneas.",
+          "Si tu cliente te practica **retenciones**, escribe el porcentaje de retención en la fuente, reteICA o reteIVA. Debajo del total aparece **Total a cobrar**: es lo que te van a pagar y el saldo de la factura.",
           "Con **Previsualizar** ves cómo queda. Luego oprime **Guardar Borrador**: en ese momento toma número y descuenta el inventario.",
           "Vuelve a **Facturas → Borrador**, abre la factura y cambia el estado de abajo a la derecha de **Borrador** a **Pendiente**.",
         ],
         notes: [
           "Si no alcanza la existencia, la factura no se guarda y te dice qué producto falta.",
           "Las cantidades con decimales solo se aceptan en productos que las permitan.",
+          "El reteICA se escribe en porcentaje: 9,66 por mil es 0,966. La autorretención es informativa: la pagas tú y no baja lo que te debe el cliente.",
+          "Las facturas hechas antes de que las retenciones bajaran el saldo no cambian solas. Si una sigue sin pagos ni notas, ábrela, edítala y guárdala para que lo recalcule.",
         ],
         images: [
           { src: "factura-nueva", alt: "Encabezado de una factura nueva" },
@@ -469,11 +473,12 @@ export const MANUAL: Section[] = [
         module: "documents",
         intro: "La nota crédito baja el valor de una factura por una devolución. La nota débito lo sube, por ejemplo por intereses de mora.",
         steps: [
-          "**Nota crédito**: oprime **Nueva Nota Crédito**, elige la factura, escribe cuántas unidades devuelve de cada producto y el motivo. Ves el subtotal, el IVA y el total antes de guardar. La mercancía vuelve al inventario.",
-          "**Nota débito**: oprime **Nueva Nota Débito**, elige la factura, escribe el concepto, los valores a cobrar con su IVA y el motivo. No mueve inventario.",
+          "**Nota crédito**: oprime **Nueva Nota Crédito**, busca la factura por número, cliente o documento, escribe cuántas unidades devuelve de cada producto y el motivo. Ves el subtotal, el IVA y el total antes de guardar. La mercancía vuelve al inventario.",
+          "**Nota débito**: oprime **Nueva Nota Débito**, busca la factura, escribe el concepto, los valores a cobrar con su IVA y el motivo. No mueve inventario.",
         ],
         notes: [
           "La nota crédito usa el precio, el descuento y el IVA de la factura, y no deja devolver más de lo vendido.",
+          "Si la factura tenía retenciones, la nota también devuelve la parte que el cliente había retenido.",
           "Si la factura ya estaba pagada, el programa te avisa cuánto queda a favor del cliente. La devolución del dinero no se registra sola.",
           "Si la factura tiene comprobante automático, la nota crea el suyo. Las notas de versiones anteriores no llevan IVA ni comprobante y no se cambian.",
           "En cada nota puedes descargar el PDF, enviarla por correo y, si tu empresa envía a la DIAN, transmitirla.",
@@ -490,9 +495,14 @@ export const MANUAL: Section[] = [
         href: "/clientes",
         intro: "Guarda los datos de quienes te compran para no escribirlos en cada factura.",
         steps: [
-          "Oprime **Nuevo Cliente**, llena nombre o razón social, NIT o documento, teléfono, correo y dirección, y guarda.",
-          "En **Datos para factura electrónica** elige el tipo de documento, el tipo de persona, la responsabilidad tributaria y el municipio. El dígito de verificación se calcula solo.",
+          "Oprime **Nuevo Cliente** y llena los campos marcados con *: nombre, documento, correo, dirección, tipo de documento, tipo de persona y municipio. El dígito de verificación se calcula solo.",
+          "Si a clientes que ya tenías les faltan datos, arriba sale un aviso. Oprime **Completar uno por uno**: al guardar un cliente se abre el siguiente. Con **Ver cuáles son** ves solo esos.",
           "En la lista, el ojo muestra la ficha, el lápiz edita y el botón de encendido activa o desactiva al cliente.",
+        ],
+        notes: [
+          "Con la factura electrónica activa en Configuración, esos datos son obligatorios. Si no la usas, puedes oprimir **Guardar y completar después**.",
+          "En el POS se crea el cliente solo con nombre y documento para no detener la venta. Queda en el aviso para completarlo.",
+          "El consumidor final (222222222222) no necesita más datos.",
         ],
         images: [
           { src: "clientes", alt: "Lista de clientes" },
@@ -508,7 +518,7 @@ export const MANUAL: Section[] = [
         intro: "Muestra las facturas con saldo y cuánto debe cada cliente.",
         steps: [
           "**Estado General** lista cada factura con su total, lo pagado y el saldo.",
-          "**Facturas Vencidas** muestra las que ya pasaron su fecha.",
+          "**Facturas Vencidas** muestra las que ya pasaron su fecha y todavía tienen saldo. La que vence hoy aún no cuenta.",
           "**Por Cliente** suma el saldo de cada cliente.",
           "Busca por nombre y haz clic en una factura para ver su detalle o descargar el PDF.",
         ],
@@ -817,7 +827,7 @@ export const MANUAL: Section[] = [
         needs: "Configuración contable",
         intro: "Al facturar, comprar, cobrar, pagar o hacer notas crédito y débito, Bi360 crea solo el comprobante contable. No necesita inteligencia artificial.",
         steps: [
-          "En **Configuración Contable** revisa con tu contador las cuentas de ventas, IVA, cartera, inventario, costo, proveedores, caja y bancos. Oprime **Guardar Configuración**.",
+          "En **Configuración Contable** revisa con tu contador las cuentas de ventas, IVA, cartera, inventario, costo, proveedores, caja y bancos, y las de las retenciones que te hacen los clientes. Oprime **Guardar Configuración**.",
           "Ve a **Configuración → Integración IA → Eventos de Automatización**.",
           "Activa **Causación automática al emitir factura**, **Causación automática de compras** y **Causación automática de pagos**.",
         ],
@@ -1012,6 +1022,10 @@ export const MANUAL: Section[] = [
         module: "reports",
         intro: "Descarga ventas, compras y estados financieros para enviarlos o guardarlos.",
         steps: ["Abre **Rango de fechas** y elige desde y hasta.", "En la tarjeta del reporte oprime **PDF**, **EXCEL** o **ZIP**, según lo que ofrezca."],
+        notes: [
+          "**Utilidad por Producto** muestra lo vendido sin IVA, el costo y la ganancia, y resta las devoluciones. Usa el costo que tiene hoy el producto, no el del día de la venta.",
+          "El **Resumen de Ventas** incluye las facturas pagadas y pendientes, y deja por fuera las anuladas. El rango máximo de estos dos reportes es de 90 días.",
+        ],
         images: [{ src: "reportes", alt: "Reportes para descargar" }],
       },
       {

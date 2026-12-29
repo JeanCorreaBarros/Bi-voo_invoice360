@@ -22,6 +22,7 @@ export function InvoiceList() {
   const [limit, setLimit] = useState(10)
   const [total, setTotal] = useState(0)
   const [searchTerm, setSearchTerm] = useState("")
+  const [query, setQuery] = useState("")
 
   // Payment Modal State
   const [paymentInvoice, setPaymentInvoice] = useState<Invoice | null>(null)
@@ -39,7 +40,7 @@ export function InvoiceList() {
         return
       }
 
-      const res = await fetch(`${apiBase}invoices?page=${page}&limit=${limit}`, {
+      const res = await fetch(`${apiBase}invoices?page=${page}&limit=${limit}&search=${encodeURIComponent(query)}`, {
         headers: {
           "Authorization": `Bearer ${token}`,
           "Content-Type": "application/json"
@@ -84,6 +85,7 @@ export function InvoiceList() {
           })),
           subtotal: Number(inv.orderSubtotalBeforeTax || 0),
           total: Number(inv.orderTotalAfterTax || 0),
+          withheld: Number(inv.withheldAmount || 0),
           balanceDue: Math.max(0, Math.round((
             Number(inv.orderTotalAmountDue ?? inv.orderTotalAfterTax ?? 0) -
             (inv.payments || []).reduce((sum: number, p: any) => sum + Number(p.amount), 0)
@@ -104,7 +106,13 @@ export function InvoiceList() {
     } finally {
       setLoading(false)
     }
-  }, [page, limit])
+  }, [page, limit, query])
+
+  // Busca en todas las facturas, no solo en las de esta página.
+  useEffect(() => {
+    const timer = setTimeout(() => { setQuery(searchTerm.trim()); setPage(1) }, 300)
+    return () => clearTimeout(timer)
+  }, [searchTerm])
 
   // Initial and reactive fetch
   useEffect(() => {
@@ -112,13 +120,6 @@ export function InvoiceList() {
   }, [fetchInvoices])
 
   const filteredInvoices = invoices.filter((inv) => {
-    // Search filter
-    const searchMatch = !searchTerm ||
-      inv.number.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      inv.customer.toLowerCase().includes(searchTerm.toLowerCase())
-
-    if (!searchMatch) return false
-
     // Tab filter
     switch (activeTab) {
       case "draft":

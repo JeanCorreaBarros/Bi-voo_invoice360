@@ -20,6 +20,14 @@ const FIELD_GROUPS: { title: string; fields: { key: string; label: string }[] }[
     ],
   },
   {
+    title: "Retenciones que te hacen los clientes",
+    fields: [
+      { key: "retefuenteAccountId", label: "Retención en la fuente (anticipo)" },
+      { key: "reteicaAccountId", label: "ReteICA (anticipo)" },
+      { key: "reteivaAccountId", label: "ReteIVA (anticipo)" },
+    ],
+  },
+  {
     title: "Inventario y costos",
     fields: [
       { key: "inventoryAccountId", label: "Inventario de mercancías" },

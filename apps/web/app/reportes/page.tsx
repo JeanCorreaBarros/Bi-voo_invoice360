@@ -61,6 +61,15 @@ const REPORTES: ReporteConfig[] = [
     ],
   },
   {
+    id: "utilidad_por_producto",
+    permiso: "report.read",
+    nombre: "Utilidad por Producto",
+    descripcion: "Ventas sin IVA, costo actual y ganancia de cada producto, restando devoluciones",
+    icon: BarChart3,
+    usarFechas: true,
+    descargas: [{ tipo: "Excel", endpoint: "reports-sales/profit/export/excel" }],
+  },
+  {
     id: "balance_general",
     permiso: "accounting.entry.read",
     nombre: "Balance General",

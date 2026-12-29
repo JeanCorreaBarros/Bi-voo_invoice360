@@ -21,6 +21,7 @@ export interface Invoice {
   subtotal: number
   total: number
   balanceDue: number
+  withheld?: number
 }
 
 export const invoices: Invoice[] = [

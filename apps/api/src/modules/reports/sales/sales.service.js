@@ -12,7 +12,7 @@ export const getSalesSummaryService = async (db, { from, to }) => {
       id: true
     },
     where: {
-      status: "PENDING",
+      status: { not: "CANCELLED" },
       openingBalanceId: null, // los saldos iniciales son cartera, no ventas
       orderDate: {
         gte: new Date(from),
@@ -25,7 +25,7 @@ export const getSalesSummaryService = async (db, { from, to }) => {
 export const getSalesListService = async (db, { from, to }) => {
   return await db.invoice.findMany({
     where: {
-      status: "PENDING",
+      status: { not: "CANCELLED" },
       openingBalanceId: null, // los saldos iniciales son cartera, no ventas
       orderDate: {
         gte: new Date(from),
@@ -60,7 +60,7 @@ export const getSalesSummaryFormattedService = async (db, { from, to }) => {
       id: true
     },
     where: {
-      status: "PENDING",
+      status: { not: "CANCELLED" },
       openingBalanceId: null, // los saldos iniciales son cartera, no ventas
       orderDate: {
         gte: new Date(from),
@@ -90,6 +90,7 @@ export const getSalesService = async (db, {
 
   const where = {
     openingBalanceId: null,
+    status: { not: "CANCELLED" },
     orderDate: {
       gte: new Date(from),
       lte: endOfRange(to)

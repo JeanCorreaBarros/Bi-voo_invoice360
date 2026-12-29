@@ -83,7 +83,7 @@ export async function saveEmailSettings(db, body, userId) {
       const transport = await createTransport({ host, port, username, password, fast: true })
       await transport.verify()
       return { host, port, transport }
-    } catch (error) { return { error } }
+    } catch (error) { return { error, port } }
   }))
   const winner = attempts.find((a) => a.transport)
   if (!winner) {
@@ -91,8 +91,18 @@ export async function saveEmailSettings(db, body, userId) {
     const rejected = errors.find((e) => e.code === 'EAUTH')
     if (rejected) throw new Error(reason(rejected, provider))
     console.error('[correo] Sin conexión para', servers.map((s) => s.join(':')).join(', '), errors.map((e) => e.code ?? e.message).join(', '))
+    // El servidor contestó, pero su certificado es de otro nombre: pasa en los hosting compartidos.
+    // No se usa solo, porque la clave viajaría a un servidor que la persona no eligió.
+    const renamed = attempts.find((a) => /^([a-z0-9-]+\.)+[a-z]{2,}$/i.test(a.error.cert?.subject?.CN ?? ''))
+    if (renamed) {
+      const server = renamed.error.cert.subject.CN.toLowerCase()
+      throw Object.assign(new Error(`Tu proveedor de correo usa el servidor ${server}. Ya quedó escrito en «Servidor de salida»: si lo reconoces, oprime de nuevo «Guardar y probar»`), { server: { host: server, port: renamed.port } })
+    }
+    const missing = manual && errors[0].code === 'ENOTFOUND'
     const error = new Error(manual
-      ? 'No hubo conexión con ese servidor. Revisa el nombre y el puerto con quien administra tu correo'
+      ? missing
+        ? `El servidor ${manual} no existe en internet, aunque tu proveedor lo muestre. Oprime «Buscar el servidor automáticamente» y prueba de nuevo`
+        : 'No hubo conexión con ese servidor. Revisa el nombre y el puerto con quien administra tu correo'
       : 'No encontramos el servidor de ese correo. Escríbelo en «Mi correo usa otro servidor»; te lo da quien administra tu dominio')
     error.needsServer = true
     throw error

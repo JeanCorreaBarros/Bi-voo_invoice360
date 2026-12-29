@@ -11,7 +11,7 @@ const handle = (action) => async (req, res) => {
   try {
     res.json({ ok: true, data: await action(req) })
   } catch (error) {
-    res.status(400).json({ ok: false, message: error.message, needsServer: error.needsServer })
+    res.status(400).json({ ok: false, message: error.message, needsServer: error.needsServer, server: error.server })
   }
 }
 

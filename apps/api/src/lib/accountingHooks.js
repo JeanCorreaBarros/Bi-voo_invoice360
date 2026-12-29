@@ -24,9 +24,21 @@ async function getAccountingSettings(tx) {
   return tx.accountingSettings.findFirst()
 }
 
-// Factura de venta: Débito Cartera, Crédito Ventas + IVA generado.
+const WITHHELD = [['retefuente', 'Retención en la fuente'], ['reteica', 'ReteICA'], ['reteiva', 'ReteIVA']]
+
+// Una línea por cada retención, en su cuenta de anticipo de impuestos.
+function withheldLines(settings, withheld, side) {
+  return WITHHELD.filter(([key]) => withheld?.[key] > 0).map(([key, description]) => {
+    const accountId = settings[`${key}AccountId`]
+    if (!accountId) throw new Error(`Elige la cuenta de ${description} en Contabilidad → Configuración Contable`)
+    return { accountId, debit: 0, credit: 0, [side]: round2(withheld[key]), description }
+  })
+}
+
+// Factura de venta: Débito Cartera (y lo que el cliente retiene), Crédito
+// Ventas + IVA generado.
 // Si hay costo de mercancía vendida: además Débito Costo de Venta / Crédito Inventario.
-export async function causeInvoiceSale(tx, { invoiceId, date, userId, subtotal, tax, costOfGoods, replacing = false }) {
+export async function causeInvoiceSale(tx, { invoiceId, date, userId, subtotal, tax, costOfGoods, withheld, replacing = false }) {
   if (!replacing && !(await isEventEnabled(tx, 'fact_causacion_automatica'))) return null
 
   const settings = await getAccountingSettings(tx)
@@ -34,10 +46,11 @@ export async function causeInvoiceSale(tx, { invoiceId, date, userId, subtotal, 
     return null
   }
 
-  const total = round2(Number(subtotal) + Number(tax))
+  const total = round2(Number(subtotal) + Number(tax) - (withheld?.total ?? 0))
 
   const lines = [
     { accountId: settings.accountsReceivableAccountId, debit: total, credit: 0, description: 'Cartera' },
+    ...withheldLines(settings, withheld, 'debit'),
     { accountId: settings.salesAccountId, debit: 0, credit: round2(subtotal), description: 'Venta' },
     { accountId: settings.salesTaxAccountId, debit: 0, credit: round2(tax), description: 'IVA generado' }
   ]
@@ -64,7 +77,7 @@ export async function causeInvoiceSale(tx, { invoiceId, date, userId, subtotal, 
 // Nota crédito: lo contrario de la venta. Solo si la venta tiene comprobante:
 // sin él, bajar cartera e ingresos dejaría cuentas en negativo.
 // `costShare` es la parte del costo de la venta que vuelve al inventario.
-export async function causeCreditNote(tx, { creditNoteId, invoiceId, userId, amount, tax, costShare }) {
+export async function causeCreditNote(tx, { creditNoteId, invoiceId, userId, amount, tax, withheld, costShare }) {
   const sale = await tx.journalEntry.findFirst({
     where: { source: 'INVOICE', sourceId: String(invoiceId), status: 'POSTED' },
     include: { lines: true }
@@ -79,7 +92,8 @@ export async function causeCreditNote(tx, { creditNoteId, invoiceId, userId, amo
   const lines = [
     { accountId: settings.salesAccountId, debit: round2(amount - tax), credit: 0, description: 'Devolución en venta' },
     { accountId: settings.salesTaxAccountId, debit: round2(tax), credit: 0, description: 'IVA de la devolución' },
-    { accountId: settings.accountsReceivableAccountId, debit: 0, credit: round2(amount), description: 'Cartera' }
+    { accountId: settings.accountsReceivableAccountId, debit: 0, credit: round2(amount - (withheld?.total ?? 0)), description: 'Cartera' },
+    ...withheldLines(settings, withheld, 'credit')
   ].filter((l) => l.debit > 0 || l.credit > 0)
 
   // El costo sale del comprobante de la venta: el del producto pudo cambiar.

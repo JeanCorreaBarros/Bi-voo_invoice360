@@ -1,6 +1,7 @@
 "use client"
 
 import { NoteActions, type NoteDian } from "@/components/note-actions"
+import { InvoicePicker, type PickedInvoice } from "@/components/invoice-picker"
 import { useCan } from "@/lib/access"
 import { apiJson } from "@/lib/api-client"
 import { useEffect, useState } from "react"
@@ -11,14 +12,12 @@ import { MobileBottomNav } from "@/components/mobile-bottom-nav"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogClose, DialogTrigger,
 } from "@/components/ui/dialog"
 
 const apiBase = process.env.NEXT_PUBLIC_API_URL || "https://plasticoslc.com/api/"
 
-type Invoice = { id: number; orderPrefix: string; orderId: number; orderReceiverName: string; orderTotalAmountDue: string; status: string }
 type Returnable = { productId: string; name: string; allowsDecimals: boolean; sold: number; returned: number; net: number; tax: number }
 type CreditNote = {
   id: number
@@ -46,20 +45,11 @@ function money(n: number | string) {
 
 function CreateDialog({ onCreated }: { onCreated: () => void }) {
   const [open, setOpen] = useState(false)
-  const [invoices, setInvoices] = useState<Invoice[]>([])
-  const [invoiceId, setInvoiceId] = useState("")
+  const [invoice, setInvoice] = useState<PickedInvoice | null>(null)
+  const invoiceId = invoice?.id
   const [reason, setReason] = useState("")
   const [lines, setLines] = useState<(Returnable & { quantity: string })[]>([])
   const [saving, setSaving] = useState(false)
-
-  useEffect(() => {
-    if (!open) return
-    const token = getToken()
-    fetch(`${apiBase}invoices?limit=100`, { headers: { Authorization: token ? `Bearer ${token}` : "" } })
-      .then((r) => r.json())
-      .then((result) => setInvoices(result.data || result.invoices || []))
-      .catch(() => {})
-  }, [open])
 
   useEffect(() => {
     setLines([])
@@ -91,13 +81,13 @@ function CreateDialog({ onCreated }: { onCreated: () => void }) {
       const res = await fetch(`${apiBase}credit-notes`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: token ? `Bearer ${token}` : "" },
-        body: JSON.stringify({ invoiceId: Number(invoiceId), reason, items }),
+        body: JSON.stringify({ invoiceId: invoiceId, reason, items }),
       })
       const result = await res.json()
       if (!res.ok || !result.ok) throw new Error(result?.message || "No se pudo crear la nota crédito")
       toast.success("Nota crédito creada: la mercancía volvió al inventario y la factura quedó ajustada")
       if (result.data.refundDue > 0) toast(`La factura ya estaba pagada: quedan ${money(result.data.refundDue)} a favor del cliente`, { duration: 9000 })
-      setInvoiceId(""); setReason(""); setLines([])
+      setInvoice(null); setReason(""); setLines([])
       setOpen(false)
       onCreated()
     } catch (err) {
@@ -119,21 +109,7 @@ function CreateDialog({ onCreated }: { onCreated: () => void }) {
           <DialogTitle>Nueva Nota Crédito</DialogTitle>
         </DialogHeader>
         <div className="space-y-4">
-          <div className="space-y-1.5">
-            <Label className="text-[11px] font-bold text-gray-500 uppercase tracking-widest">Factura</Label>
-            <Select value={invoiceId} onValueChange={setInvoiceId}>
-              <SelectTrigger className="h-11 w-full">
-                <SelectValue placeholder="Seleccionar factura" />
-              </SelectTrigger>
-              <SelectContent>
-                {invoices.filter((i) => i.status !== "CANCELLED").map((inv) => (
-                  <SelectItem key={inv.id} value={String(inv.id)}>
-                    {inv.orderPrefix}-{inv.orderId} · {inv.orderReceiverName} · {money(inv.orderTotalAmountDue)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+          <InvoicePicker value={invoice} onChange={setInvoice} />
 
           {invoiceId && lines.length > 0 && (
             <div className="space-y-2">

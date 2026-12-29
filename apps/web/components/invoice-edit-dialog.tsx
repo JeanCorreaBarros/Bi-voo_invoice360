@@ -1,6 +1,8 @@
 "use client"
 
 import { useState, useEffect, useRef } from "react"
+import { CustomerDialog } from "@/components/customer-dialog"
+import { WithholdingFields, WithholdingTotals } from "@/components/withholding-fields"
 // ...existing code...
 
 interface Product {
@@ -141,21 +143,6 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
     const [usersLoading, setUsersLoading] = useState(false)
     const [vendedor, setVendedor] = useState("")
     const [isNewClientOpen, setIsNewClientOpen] = useState(false)
-    const emptyNewClient = {
-        firstName: "",
-        lastName: "",
-        nit: "",
-        email: "",
-        phone: "",
-        address: "",
-        city: "",
-        postalCode: "",
-        birthDate: "",
-        gender: "",
-        howFound: "",
-        notes: "",
-    }
-    const [newClient, setNewClient] = useState<any>(emptyNewClient)
     const [showClientDropdown, setShowClientDropdown] = useState(false)
     const [logoImage, setLogoImage] = useState<File | null>(null)
     const [signatureImage, setSignatureImage] = useState<File | null>(null)
@@ -404,6 +391,11 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
             const paymentMethod = paymentMethodsOptions.find(m => m.value === invoice.paymentMethods);
             setMedioPago(paymentMethod?.label || "Efectivo")
             setVendedor(invoice.sellerId || "")
+            // Facturas viejas guardan textos como «RTE00»: cuentan como 0.
+            setRetencion(String(Number(invoice.retencion) || 0))
+            setReteica(String(Number(invoice.reteica) || 0))
+            setReteiva(String(Number(invoice.reteiva) || 0))
+            setAutoretencion(String(Number(invoice.autoretencion) || 0))
 
             // Mapear detalles a items
             const mappedItems = (invoice.details || invoice.items || []).map((detail: any, idx: number) => {
@@ -1617,6 +1609,7 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
                                 <span>Total</span>
                                 <span>{formatCurrency(total)}</span>
                             </div>
+                            <WithholdingTotals base={subtotal} tax={impuestos} total={total} percents={{ retencion, reteica, reteiva }} money={formatCurrency} />
                         </div>
                     </motion.div>
 
@@ -1705,157 +1698,20 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
 
 
                         {/* Create Client Modal */}
-                        <Dialog open={isNewClientOpen} onOpenChange={(open) => setIsNewClientOpen(open)}>
-                            <DialogContent className="w-[95vw] bg-white sm:max-w-[540px] max-h-[90vh] overflow-y-auto rounded-2xl p-6 shadow-xl border-0">
-                                <DialogHeader className="mb-2">
-                                    <DialogTitle className="text-xl font-bold text-gray-900">Crear Nuevo Cliente</DialogTitle>
-                                </DialogHeader>
-
-                                <div className="grid gap-4 py-4">
-                                    <div className="grid grid-cols-1 sm:grid-cols-1 gap-4">
-                                        <div className="grid gap-2">
-                                            <Label htmlFor="first_name">Nombre</Label>
-                                            <Input className="bg-[#F8F9FC] border border-gray-200 rounded-xl h-11 text-sm shadow-sm"
-                                                id="first_name" value={newClient.firstName} onChange={e => setNewClient({ ...newClient, firstName: e.target.value })} />
-                                        </div>
-                                        <div className=" hidden gap-2">
-                                            <Label htmlFor="last_name">Apellido</Label>
-                                            <Input className="bg-[#F8F9FC] border border-gray-200 rounded-xl h-11 text-sm shadow-sm"
-                                                id="last_name" value={newClient.lastName} onChange={e => setNewClient({ ...newClient, lastName: e.target.value })} />
-                                        </div>
-                                    </div>
-
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                        <div className="grid gap-2">
-                                            <Label htmlFor="email">Email</Label>
-                                            <Input
-                                                id="email"
-                                                className="bg-[#F8F9FC] border border-gray-200 rounded-xl h-11 text-sm shadow-sm"
-                                                type="email"
-                                                value={newClient.email}
-                                                onChange={e => setNewClient({ ...newClient, email: e.target.value })}
-                                            />
-                                        </div>
-                                        <div className="grid gap-2">
-                                            <Label htmlFor="phone">Teléfono</Label>
-                                            <Input className="bg-[#F8F9FC] border border-gray-200 rounded-xl h-11 text-sm shadow-sm"
-                                                id="phone" value={newClient.phone} onChange={e => setNewClient({ ...newClient, phone: e.target.value })} />
-                                        </div>
-                                    </div>
-
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                        <div className="grid gap-2">
-                                            <Label htmlFor="nit">NIT</Label>
-                                            <Input id="nit" className="bg-[#F8F9FC] border border-gray-200 rounded-xl h-11 text-sm shadow-sm"
-                                                value={newClient.nit} onChange={e => setNewClient({ ...newClient, nit: e.target.value })} />
-                                        </div>
-
-                                        <div className="grid gap-2">
-                                            <Label htmlFor="address">Dirección</Label>
-                                            <Input id="address" className="bg-[#F8F9FC] border border-gray-200 rounded-xl h-11 text-sm shadow-sm"
-                                                value={newClient.address} onChange={e => setNewClient({ ...newClient, address: e.target.value })} />
-                                        </div>
-                                    </div>
-
-
-
-                                    <div className=" grid-cols-1 hidden sm:grid-cols-2 gap-4">
-                                        <div className="grid gap-2">
-                                            <Label htmlFor="city">Ciudad</Label>
-                                            <Input id="city" value={newClient.city} onChange={e => setNewClient({ ...newClient, city: e.target.value })} />
-                                        </div>
-                                        <div className="grid gap-2">
-                                            <Label htmlFor="postal_code">Código Postal</Label>
-                                            <Input id="postal_code" value={newClient.postalCode} onChange={e => setNewClient({ ...newClient, postalCode: e.target.value })} />
-                                        </div>
-                                    </div>
-
-                                    <div className=" grid-cols-1 hidden sm:grid-cols-2 gap-4">
-                                        <div className="grid gap-2">
-                                            <Label htmlFor="birth_date">Fecha de Nacimiento</Label>
-                                            <Input id="birth_date" type="date" value={newClient.birthDate} onChange={e => setNewClient({ ...newClient, birthDate: e.target.value })} />
-                                        </div>
-                                        <div className="grid gap-2">
-                                            <Label htmlFor="gender">Género</Label>
-                                            <Select value={newClient.gender} onValueChange={(value) => setNewClient({ ...newClient, gender: value })}>
-                                                <SelectTrigger className="rounded-lg"><SelectValue placeholder="Seleccionar género" /></SelectTrigger>
-                                                <SelectContent>
-                                                    <SelectItem value="M">Masculino</SelectItem>
-                                                    <SelectItem value="F">Femenino</SelectItem>
-                                                    <SelectItem value="O">Otro</SelectItem>
-                                                </SelectContent>
-                                            </Select>
-                                        </div>
-                                    </div>
-
-                                    <div className="hidden gap-2">
-                                        <Label htmlFor="howFound">¿Cómo nos conoció?</Label>
-                                        <Select value={newClient.howFound} onValueChange={(value) => setNewClient({ ...newClient, howFound: value })}>
-                                            <SelectTrigger className="rounded-lg"><SelectValue placeholder="Seleccionar opción" /></SelectTrigger>
-                                            <SelectContent>
-                                                <SelectItem value="social_media">Redes Sociales</SelectItem>
-                                                <SelectItem value="referral">Recomendación</SelectItem>
-                                                <SelectItem value="search">Búsqueda en Internet</SelectItem>
-                                                <SelectItem value="other">Otro</SelectItem>
-                                            </SelectContent>
-                                        </Select>
-                                    </div>
-
-                                    <div className=" hidden gap-2">
-                                        <Label htmlFor="notes">Notas Adicionales</Label>
-                                        <Textarea id="notes" value={newClient.notes} onChange={e => setNewClient({ ...newClient, notes: e.target.value })} className="min-h-[100px]" />
-                                    </div>
-                                </div>
-
-                                <DialogFooter className="flex flex-col sm:flex-row gap-3 mt-6">
-                                    <Button variant="outline" onClick={() => { setIsNewClientOpen(false); setNewClient(emptyNewClient); }} className="w-full sm:w-auto h-11 px-8 rounded-xl font-semibold border-gray-200 text-gray-700 hover:bg-gray-50">Cancelar</Button>
-                                    <Button onClick={async () => {
-                                        // Crear cliente
-                                        const apiBase = process.env.NEXT_PUBLIC_API_URL || "https://plasticoslc.com/api/";
-                                        const token = getToken();
-                                        const payload = {
-                                            name: `${newClient.firstName} ${newClient.lastName}`.trim(),
-                                            nit: newClient.nit,
-                                            email: newClient.email,
-                                            phone: newClient.phone,
-                                            address: newClient.address
-                                        };
-
-                                        try {
-                                            const res = await fetch(apiBase.replace(/\/$/, "") + "/customers", {
-                                                method: "POST",
-                                                headers: {
-                                                    "Content-Type": "application/json",
-                                                    "Authorization": `Bearer ${token}`
-                                                },
-                                                body: JSON.stringify(payload),
-                                            })
-
-                                            if (!res.ok) {
-                                                const txt = await res.text().catch(() => "")
-                                                console.error("Error creating client:", res.status, txt)
-                                                toast.error((() => { try { return JSON.parse(txt).message } catch { return "" } })() || "No se pudo crear el cliente")
-                                                return
-                                            }
-
-                                            const created = await res.json().catch(() => null)
-                                            if (created) {
-                                                setClientsList((prev) => [created, ...prev])
-                                                setCliente(created.name || "")
-                                                setTelefono(created.phone || "")
-                                                setIdentificacion(created.nit || created.id || "")
-                                                setIsNewClientOpen(false)
-                                                setNewClient(emptyNewClient)
-                                                toast.success("Cliente creado exitosamente")
-                                            }
-                                        } catch (err) {
-                                            console.error("Error creating client:", err)
-                                            toast.error("No se pudo crear el cliente. Revisa tu conexión")
-                                        }
-                                    }} className="w-full sm:w-auto h-11 px-8 rounded-xl font-semibold bg-[hsl(209,79%,27%)] hover:bg-[hsl(209,79%,20%)] text-white shadow-md">Guardar</Button>
-                                </DialogFooter>
-                            </DialogContent>
-                        </Dialog>
+                        <CustomerDialog
+                            open={isNewClientOpen}
+                            onClose={() => setIsNewClientOpen(false)}
+                            onSaved={(created) => {
+                                setClientsList((prev: any[]) => [created, ...prev])
+                                setCliente(created.name)
+                                setIdentificacion(created.nit || "")
+                                setTelefono(created.phone || "")
+                                setEmail(created.email || "")
+                                setDireccion(created.address || "")
+                                setIsNewClientOpen(false)
+                                toast.success("Cliente creado")
+                            }}
+                        />
                     </motion.div>
 
                     {/* Payment Section */}
@@ -1924,53 +1780,10 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
 
                     {/* Retenciones */}
                     <motion.div variants={itemVariants} className={`mt-6 border-t pt-4 ${currentStep === 3 ? "" : "hidden md:block"}`}>
-                        <h3 className="font-semibold mb-4">Retenciones</h3>
-                        <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-                            <div>
-                                <Label htmlFor="retencion" className="text-sm text-gray-600 mb-1 block">Retención (%)</Label>
-                                <Input
-                                    id="retencion"
-                                    type="number"
-                                    placeholder="0"
-                                    value={retencion}
-                                    onChange={(e) => setRetencion(e.target.value)}
-                                    className="bg-white border rounded px-3 py-2"
-                                />
-                            </div>
-                            <div>
-                                <Label htmlFor="reteica" className="text-sm text-gray-600 mb-1 block">Rete ICA (%)</Label>
-                                <Input
-                                    id="reteica"
-                                    type="number"
-                                    placeholder="0"
-                                    value={reteica}
-                                    onChange={(e) => setReteica(e.target.value)}
-                                    className="bg-white border rounded px-3 py-2"
-                                />
-                            </div>
-                            <div>
-                                <Label htmlFor="reteiva" className="text-sm text-gray-600 mb-1 block">Rete IVA (%)</Label>
-                                <Input
-                                    id="reteiva"
-                                    type="number"
-                                    placeholder="0"
-                                    value={reteiva}
-                                    onChange={(e) => setReteiva(e.target.value)}
-                                    className="bg-white border rounded px-3 py-2"
-                                />
-                            </div>
-                            <div>
-                                <Label htmlFor="autoretencion" className="text-sm text-gray-600 mb-1 block">Autoretencion (%)</Label>
-                                <Input
-                                    id="autoretencion"
-                                    type="number"
-                                    placeholder="0"
-                                    value={autoretencion}
-                                    onChange={(e) => setAutoretencion(e.target.value)}
-                                    className="bg-white border rounded px-3 py-2"
-                                />
-                            </div>
-                        </div>
+                        <WithholdingFields
+                            value={{ retencion, reteica, reteiva, autoretencion }}
+                            onChange={(key, v) => ({ retencion: setRetencion, reteica: setReteica, reteiva: setReteiva, autoretencion: setAutoretencion })[key](v)}
+                        />
                     </motion.div>
 
                     {/* Notes */}

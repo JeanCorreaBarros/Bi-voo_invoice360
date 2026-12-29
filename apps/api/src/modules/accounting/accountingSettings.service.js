@@ -9,7 +9,10 @@ const FIELDS = [
   'bankAccountId',
   'depreciationExpenseAccountId',
   'accumulatedDepreciationAccountId',
-  'retainedEarningsAccountId'
+  'retainedEarningsAccountId',
+  'retefuenteAccountId',
+  'reteicaAccountId',
+  'reteivaAccountId'
 ]
 
 export async function getAccountingSettings(db) {

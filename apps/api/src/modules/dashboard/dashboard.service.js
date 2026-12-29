@@ -1,191 +1,40 @@
+import { isOverdue, openInvoices } from '../invoices/accountsReceivable.service.js'
+
+// Lo vendido: lo que debe el cliente más lo que retuvo.
+const soldValue = (invoice) => Number(invoice.orderTotalAmountDue || 0) + Number(invoice.withheldAmount || 0)
+
 export async function getDashboardInvoices(db) {
   const now = new Date()
+  const month = { gte: new Date(now.getFullYear(), now.getMonth(), 1), lt: new Date(now.getFullYear(), now.getMonth() + 1, 1) }
+  const valid = { status: { not: 'CANCELLED' } }
 
-  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1)
-  const endOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0)
-
-  const [
-    overdueAgg,
-    overdueList,
-    dueMonthAgg,
-    dueMonthList,
-    availableAgg,
-    availableList,
-    paidInvoices,
-    monthlySales,
-    monthlyCollected,
-    totalInvoices,
-    totalPaid,
-    topDebtors
-  ] = await Promise.all([
-
-    // 🔴 VENCIDAS (sin status específico, solo por fecha)
-    db.invoice.aggregate({
-      _sum: { orderTotalAmountDue: true },
-      _count: { _all: true },
-      where: {
-        dueDate: {
-          lt: now,
-          not: null
-        }
-      }
-    }),
-
-    db.invoice.findMany({
-      where: {
-        dueDate: {
-          lt: now,
-          not: null
-        }
-      },
-      orderBy: { dueDate: 'asc' },
-      take: 10
-    }),
-
-    // 🟡 VENCEN ESTE MES
-    db.invoice.aggregate({
-      _sum: { orderTotalAmountDue: true },
-      _count: { _all: true },
-      where: {
-        dueDate: {
-          gte: startOfMonth,
-          lte: endOfMonth
-        }
-      }
-    }),
-
-    db.invoice.findMany({
-      where: {
-        dueDate: {
-          gte: startOfMonth,
-          lte: endOfMonth
-        }
-      },
-      orderBy: { dueDate: 'asc' },
-      take: 10
-    }),
-
-    // 🟢 DISPONIBLES (todas las facturas con dueDate)
-    db.invoice.aggregate({
-      _sum: { orderTotalAmountDue: true },
-      _count: { _all: true },
-      where: {
-        dueDate: { not: null }
-      }
-    }),
-
-    db.invoice.findMany({
-      where: {
-        dueDate: { not: null }
-      },
-      orderBy: { dueDate: 'asc' },
-      take: 10
-    }),
-
-    // ⏱ PROMEDIO PAGO (facturas con paidAt)
-    db.invoice.findMany({
-      where: {
-        paidAt: { not: null }
-      },
-      select: {
-        orderDate: true,
-        paidAt: true
-      }
-    }),
-
-    // 📊 VENTAS DEL MES (los saldos iniciales son cartera, no ventas)
-    db.invoice.aggregate({
-      _sum: { orderTotalAfterTax: true },
-      where: {
-        openingBalanceId: null,
-        orderDate: {
-          gte: startOfMonth,
-          lte: endOfMonth
-        }
-      }
-    }),
-
-    // 💰 COBRADO DEL MES
-    db.invoice.aggregate({
-      _sum: { orderTotalAfterTax: true },
-      where: {
-        paidAt: {
-          gte: startOfMonth,
-          lte: endOfMonth
-        }
-      }
-    }),
-
-    // 📈 TOTAL FACTURAS
-    db.invoice.count(),
-
-    db.invoice.count({
-      where: {
-        paidAt: { not: null }
-      }
-    }),
-
-    // 🚨 TOP 5 CLIENTES CON MÁS DEUDA
-    db.invoice.groupBy({
-      by: ['orderReceiverName'],
-      _sum: {
-        orderTotalAmountDue: true
-      },
-      where: {
-        dueDate: { not: null }
-      },
-      orderBy: {
-        _sum: {
-          orderTotalAmountDue: 'desc'
-        }
-      },
-      take: 5
-    })
+  const [open, paidInvoices, sales, collected, totalInvoices, totalPaid] = await Promise.all([
+    openInvoices(db),
+    db.invoice.findMany({ where: { ...valid, paidAt: { not: null } }, select: { orderDate: true, paidAt: true } }),
+    // Los saldos iniciales son cartera, no ventas.
+    db.invoice.aggregate({ _sum: { orderTotalAfterTax: true }, where: { ...valid, openingBalanceId: null, orderDate: month } }),
+    db.payment.aggregate({ _sum: { amount: true }, where: { createdAt: month } }),
+    db.invoice.count({ where: valid }),
+    db.invoice.count({ where: { ...valid, paidAt: { not: null } } })
   ])
 
-  // ⏱ Promedio real de pago
-  let avgDays = 0
+  const withDueDate = open.filter((i) => i.dueDate).sort((a, b) => a.dueDate - b.dueDate)
+  const group = (items) => ({ total: items.reduce((sum, i) => sum + i.balance, 0), count: items.length, items: items.slice(0, 10) })
 
-  if (paidInvoices.length > 0) {
-    const totalDays = paidInvoices.reduce((acc, inv) => {
-      const diff =
-        (new Date(inv.paidAt) - new Date(inv.orderDate)) /
-        (1000 * 60 * 60 * 24)
-      return acc + diff
-    }, 0)
+  const debts = new Map()
+  for (const i of open) debts.set(i.orderReceiverName, (debts.get(i.orderReceiverName) ?? 0) + i.balance)
 
-    avgDays = Math.round(totalDays / paidInvoices.length)
-  }
-
-  const paidPercentage =
-    totalInvoices > 0
-      ? Math.round((totalPaid / totalInvoices) * 100)
-      : 0
+  const days = paidInvoices.reduce((sum, i) => sum + (i.paidAt - i.orderDate) / 86400000, 0)
 
   return {
-    overdue: {
-      total: Number(overdueAgg._sum.orderTotalAmountDue || 0),
-      count: overdueAgg._count._all,
-      items: overdueList
-    },
-    dueThisMonth: {
-      total: Number(dueMonthAgg._sum.orderTotalAmountDue || 0),
-      count: dueMonthAgg._count._all,
-      items: dueMonthList
-    },
-    availableForPayment: {
-      total: Number(availableAgg._sum.orderTotalAmountDue || 0),
-      count: availableAgg._count._all,
-      items: availableList
-    },
-    averagePaymentDays: avgDays,
-
-    monthlySales: Number(monthlySales._sum.orderTotalAfterTax || 0),
-    monthlyCollected: Number(monthlyCollected._sum.orderTotalAfterTax || 0),
-
-    paidPercentage,
-
-    topDebtors
+    overdue: group(withDueDate.filter(isOverdue)),
+    dueThisMonth: group(withDueDate.filter((i) => i.dueDate >= month.gte && i.dueDate < month.lt)),
+    availableForPayment: group(withDueDate),
+    averagePaymentDays: paidInvoices.length ? Math.round(days / paidInvoices.length) : 0,
+    monthlySales: Number(sales._sum.orderTotalAfterTax || 0),
+    monthlyCollected: Number(collected._sum.amount || 0),
+    paidPercentage: totalInvoices ? Math.round((totalPaid / totalInvoices) * 100) : 0,
+    topDebtors: [...debts].map(([customer, balance]) => ({ customer, balance })).sort((a, b) => b.balance - a.balance).slice(0, 5)
   }
 }
 
@@ -216,6 +65,7 @@ export async function getMonthlySalesChart(db) {
         _sum: { orderTotalAfterTax: true },
         where: {
           openingBalanceId: null,
+          status: { not: 'CANCELLED' },
           orderDate: {
             gte: month.start,
             lte: month.end
@@ -271,7 +121,7 @@ export async function getSalesToday(db) {
   })
 
   const total = invoices.reduce(
-    (sum, i) => sum + Number(i.orderTotalAmountDue),
+    (sum, i) => sum + soldValue(i),
     0
   )
 
@@ -304,7 +154,7 @@ export async function getSalesMonth(db) {
   })
 
   const total = invoices.reduce(
-    (sum, i) => sum + Number(i.orderTotalAmountDue),
+    (sum, i) => sum + soldValue(i),
     0
   )
 
@@ -319,38 +169,7 @@ export async function getSalesMonth(db) {
 // CARTERA TOTAL
 // -------------------------
 export async function getAccountsReceivable(db) {
-
-  const invoices = await db.invoice.findMany({
-    where: {
-      status: {
-        not: "CANCELLED"
-      }
-    },
-    include: {
-      payments: true
-    }
-  })
-
-  let total = 0
-
-  for (const inv of invoices) {
-
-    const paid = inv.payments.reduce(
-      (sum, p) => sum + Number(p.amount),
-      0
-    )
-
-    const balance = inv.orderTotalAmountDue - paid
-
-    if (balance > 0)
-      total += balance
-
-  }
-
-  return {
-    totalAccountsReceivable: total
-  }
-
+  return { totalAccountsReceivable: (await openInvoices(db)).reduce((sum, i) => sum + i.balance, 0) }
 }
 
 // -------------------------
@@ -450,7 +269,7 @@ export async function getFullDashboard(db) {
   )
 
   const salesToday = salesTodayInvoices.reduce(
-    (sum,i)=> sum + Number(i.orderTotalAmountDue || 0),
+    (sum,i)=> sum + soldValue(i),
     0
   )
 
@@ -463,7 +282,7 @@ export async function getFullDashboard(db) {
   )
 
   const salesMonth = salesMonthInvoices.reduce(
-    (sum,i)=> sum + Number(i.orderTotalAmountDue || 0),
+    (sum,i)=> sum + soldValue(i),
     0
   )
 
@@ -471,28 +290,9 @@ export async function getFullDashboard(db) {
   // CARTERA
   // =========================
 
-  let accountsReceivable = 0
-
-  for(const inv of invoices){
-
-    const paid = inv.payments.reduce(
-      (sum,p)=> sum + Number(p.amount),
-      0
-    )
-
-    const balance = Number(inv.orderTotalAmountDue || 0) - paid
-
-    if(balance > 0)
-      accountsReceivable += balance
-  }
-
-  // =========================
-  // FACTURAS VENCIDAS
-  // =========================
-
-  const overdueInvoices = invoices.filter(i =>
-    i.dueDate && new Date(i.dueDate) < now
-  ).length
+  const open = await openInvoices(db)
+  const accountsReceivable = open.reduce((sum, i) => sum + i.balance, 0)
+  const overdueInvoices = open.filter(isOverdue).length
 
   // =========================
   // TOP PRODUCTOS

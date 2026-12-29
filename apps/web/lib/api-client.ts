@@ -11,7 +11,7 @@ export async function api(path: string, options: RequestInit = {}) {
   })
   if (!res.ok) {
     const body = await res.json().catch(() => null)
-    throw new Error(body?.message || "No se pudo completar la operación")
+    throw Object.assign(new Error(body?.message || "No se pudo completar la operación"), { body })
   }
   return res
 }

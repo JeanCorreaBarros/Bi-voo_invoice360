@@ -47,6 +47,19 @@ export function partyData(body) {
   return data
 }
 
+const CUSTOMER_REQUIRED = [
+  ['nit', 'número de documento'], ['documentType', 'tipo de documento'], ['personType', 'tipo de persona'],
+  ['address', 'dirección'], ['municipalityCode', 'municipio'], ['email', 'correo']
+]
+// «222222222222» es el consumidor final de la DIAN: no tiene más datos.
+export const isFinalConsumer = (nit) => /^2{10,12}$/.test(splitNit(nit).number)
+
+/** Lo que le falta a un cliente para poder enviarle una factura electrónica. */
+export function missingCustomerData(customer) {
+  if (isFinalConsumer(customer.nit)) return []
+  return CUSTOMER_REQUIRED.filter(([key]) => !String(customer[key] ?? '').trim()).map(([, label]) => label)
+}
+
 /** Mensaje entendible cuando el documento ya existe. */
 export function partyError(error, label) {
   return error.code === 'P2002' ? `Ya existe un ${label} con ese documento` : error.message

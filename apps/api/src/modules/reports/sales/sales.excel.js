@@ -14,8 +14,12 @@ export const generateSalesExcel = async (res, data) => {
     { header: "Total", key: "orderTotalAfterTax", width: 15 }
   ]
 
+  sheet.getColumn("orderDate").numFmt = "dd/mm/yyyy"
+  sheet.getColumn("orderTotalAfterTax").numFmt = "#,##0.00"
+
+  // Los totales van como número para poder sumarlos en Excel.
   data.forEach(inv => {
-    sheet.addRow(inv)
+    sheet.addRow({ ...inv, orderTotalAfterTax: Number(inv.orderTotalAfterTax) })
   })
 
   res.setHeader(

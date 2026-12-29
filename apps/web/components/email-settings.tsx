@@ -45,7 +45,9 @@ export function EmailSettings() {
     } catch (err) {
       const message = errorText(err)
       setError(message)
-      if (message.includes("Mi correo usa otro servidor")) setManual(true)
+      const { server, needsServer } = (err as { body?: { server?: { host: string; port: number }; needsServer?: boolean } }).body ?? {}
+      if (server) setForm({ ...form, host: server.host, port: String(server.port), username: "" })
+      if (server || needsServer) setManual(true)
     } finally { setBusy(false) }
   }
 

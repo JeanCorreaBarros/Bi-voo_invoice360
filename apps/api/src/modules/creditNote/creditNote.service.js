@@ -2,6 +2,7 @@ import { returnStock } from '../../lib/stockConsumption.js'
 import { parseQuantity } from '../../lib/quantity.js'
 import { causeCreditNote } from '../../lib/accountingHooks.js'
 import { settledStatus } from '../invoices/invoiceStatus.js'
+import { withholdingAmounts, withholdingPercents } from '../../lib/withholdings.js'
 import { round2 } from '../accounting/journalEntry.service.js'
 
 // Lo vendido por producto en la factura, con su descuento e IVA reales. Los
@@ -29,6 +30,17 @@ const returnedOf = (invoice, productId) => round2(invoice.creditNotes
   .flatMap((n) => n.details)
   .filter((d) => d.productId === productId)
   .reduce((sum, d) => sum + Number(d.quantity), 0))
+
+const isEverythingReturned = (invoice, sold, requested) => [...sold.entries()]
+  .every(([productId, l]) => round2(returnedOf(invoice, productId) + (requested.get(productId) || 0)) >= round2(l.quantity))
+
+// Al devolver lo último, los centavos del redondeo se van con la nota.
+function capWithheld(amounts, remaining, last) {
+  const difference = round2(remaining - amounts.total)
+  if (difference === 0 || (difference > 0 && !last)) return amounts
+  const key = ['retefuente', 'reteica', 'reteiva'].find((k) => amounts[k] > 0 && amounts[k] + difference >= 0)
+  return key ? { ...amounts, [key]: round2(amounts[key] + difference), total: remaining } : amounts
+}
 
 const WITH_LINES = { details: { include: { product: true } }, creditNotes: { include: { details: true } } }
 
@@ -96,8 +108,13 @@ export async function createCreditNote(db, data, userId) {
     const subtotal = round2(lines.reduce((sum, l) => sum + l.net, 0))
     const tax = round2(lines.reduce((sum, l) => sum + l.tax, 0))
     const due = Number(invoice.orderTotalAmountDue ?? invoice.orderTotalAfterTax)
-    // Con retenciones, lo facturado puede superar lo que se cobra.
-    const amount = Math.min(round2(subtotal + tax), Math.max(0, due))
+    // Lo que el cliente había retenido por esta parte también se devuelve: la
+    // nota vale completa, pero la cartera solo baja lo que se le iba a cobrar.
+    const wasWithheld = Number(invoice.withheldAmount)
+    const withheld = wasWithheld > 0
+      ? capWithheld(withholdingAmounts(withholdingPercents(invoice), { base: subtotal, tax }), wasWithheld, isEverythingReturned(invoice, sold, requested))
+      : { total: 0 }
+    const amount = Math.min(round2(subtotal + tax), round2(Math.max(0, due) + withheld.total))
     if (amount <= 0) throw new Error('La factura ya no tiene valor por acreditar')
 
     const creditNote = await tx.creditNote.create({
@@ -149,14 +166,15 @@ export async function createCreditNote(db, data, userId) {
       userId,
       amount,
       tax: Math.min(tax, amount),
+      withheld,
       costShare: soldCost > 0 ? lines.reduce((sum, l) => sum + costOf(l.product, l.quantity), 0) / soldCost : 0
     })
 
-    const newDue = round2(due - amount)
+    const newDue = round2(due - (amount - withheld.total))
     const paid = round2(invoice.payments.reduce((sum, p) => sum + Number(p.amount), 0))
     await tx.invoice.update({
       where: { id: invoice.id },
-      data: { orderTotalAmountDue: newDue, status: settledStatus(invoice.status, newDue, paid) }
+      data: { orderTotalAmountDue: newDue, withheldAmount: round2(wasWithheld - withheld.total), status: settledStatus(invoice.status, newDue, paid) }
     })
 
     const full = await tx.creditNote.findUnique({ where: { id: creditNote.id }, include: { details: true, invoice: true } })

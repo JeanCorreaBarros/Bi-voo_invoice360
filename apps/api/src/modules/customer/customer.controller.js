@@ -3,7 +3,7 @@ import { partyData, partyError } from "../../lib/parties.js";
 
 export const create = async (req, res) => {
   try {
-    const customer = await customerService.create(req.db, partyData(req.body));
+    const customer = await customerService.create(req.db, partyData(req.body), { quick: req.body.quick === true });
     res.status(201).json(customer);
   } catch (error) {
     res.status(400).json({ message: partyError(error, "cliente") });
@@ -16,6 +16,14 @@ export const findAll = async (req, res) => {
     res.json(customers);
   } catch (error) {
     res.status(500).json({ message: "Error fetching customers", error });
+  }
+};
+
+export const requirements = async (req, res) => {
+  try {
+    res.json({ required: await customerService.requiresFullData(req.db) });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
   }
 };
 

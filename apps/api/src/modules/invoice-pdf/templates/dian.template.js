@@ -1,4 +1,4 @@
-import { dianFooter, formatDate, formatMoney, paymentBlock, percent } from "./shared.js"
+import { dianFooter, formatDate, formatMoney, paymentBlock, percent, withheldOf } from "./shared.js"
 
 export function dianTemplate(doc, invoice, logo, qrImage) {
 
@@ -225,13 +225,10 @@ export function dianTemplate(doc, invoice, logo, qrImage) {
 
   const totalConIva = subtotal - totalDescuentos + totalIva;
 
-  const retefuente = subtotal * (percent(invoice.retencion) / 100);
-  const reteica = subtotal * (percent(invoice.reteica) / 100);
-  const reteiva = totalIva * (percent(invoice.reteiva) / 100);
-  const autoret = subtotal * (percent(invoice.autoretencion) / 100);
+  const { retefuente, reteica, reteiva, autoret } = withheldOf(invoice, subtotal - totalDescuentos, totalIva);
 
-  const totalRetenciones =
-    retefuente + reteica + reteiva + autoret;
+  // La autorretención la paga la empresa: no baja lo que paga el cliente.
+  const totalRetenciones = retefuente + reteica + reteiva;
 
   const totalPagar =
     totalConIva - totalRetenciones;
@@ -267,11 +264,6 @@ export function dianTemplate(doc, invoice, logo, qrImage) {
     y += 15;
   }
 
-  if (autoret > 0) {
-    doc.text(`Autoretención (${percent(invoice.autoretencion)}%): -$${formatMoney(autoret)}`, pageWidth - 220, y);
-    y += 15;
-  }
-
   doc.moveTo(pageWidth - 230, y).lineTo(pageWidth - 40, y).stroke();
 
   y += 15;
@@ -283,6 +275,11 @@ export function dianTemplate(doc, invoice, logo, qrImage) {
     pageWidth - 220,
     y
   );
+
+  if (autoret > 0) {
+    doc.font("Helvetica").fontSize(8);
+    doc.text(`Autorretención (${percent(invoice.autoretencion)}%) a cargo de la empresa: $${formatMoney(autoret)}`, pageWidth - 220, y + 20, { width: 190 });
+  }
 
   /* =====================================
      QR + CUFE

@@ -354,10 +354,10 @@ export function InvoiceDetail({ invoice, onRefresh }: InvoiceDetailProps) {
                     {item.quantity ?? 1}
                   </td>
                   <td className="px-3 py-3 text-right text-gray-600 font-sans text-sm hidden sm:table-cell">
-                    ${(item.unitPrice ?? item.amount).toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                    ${(item.unitPrice ?? item.amount).toLocaleString("es-CO", { minimumFractionDigits: 2 })}
                   </td>
                   <td className="px-4 py-3 text-right font-bold text-[hsl(209,83%,23%)] font-sans text-sm">
-                    ${item.amount.toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                    ${item.amount.toLocaleString("es-CO", { minimumFractionDigits: 2 })}
                   </td>
                 </tr>
               ))}
@@ -371,19 +371,27 @@ export function InvoiceDetail({ invoice, onRefresh }: InvoiceDetailProps) {
             <div className="flex justify-between items-center px-4 py-2.5">
               <span className="text-xs text-gray-500 font-sans font-medium">Subtotal</span>
               <span className="text-sm font-semibold text-gray-700 font-sans">
-                ${invoice.subtotal.toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                ${invoice.subtotal.toLocaleString("es-CO", { minimumFractionDigits: 2 })}
               </span>
             </div>
             <div className="flex justify-between items-center px-4 py-2.5">
               <span className="text-xs text-gray-500 font-sans font-medium">Total</span>
               <span className="text-sm font-semibold text-gray-700 font-sans">
-                ${invoice.total.toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                ${invoice.total.toLocaleString("es-CO", { minimumFractionDigits: 2 })}
               </span>
             </div>
+            {Number(invoice.withheld) > 0 && (
+              <div className="flex justify-between items-center px-4 py-2.5">
+                <span className="text-xs text-gray-500 font-sans font-medium">Retenciones del cliente</span>
+                <span className="text-sm font-semibold text-gray-700 font-sans">
+                  -${Number(invoice.withheld).toLocaleString("es-CO", { minimumFractionDigits: 2 })}
+                </span>
+              </div>
+            )}
             <div className="flex justify-between items-center px-4 py-3 bg-blue-50">
-              <span className="text-sm text-blue-700 font-sans font-bold">Balance Pendiente</span>
+              <span className="text-sm text-blue-700 font-sans font-bold">Saldo pendiente</span>
               <span className="text-base font-extrabold text-blue-800 font-sans">
-                ${invoice.balanceDue.toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                ${invoice.balanceDue.toLocaleString("es-CO", { minimumFractionDigits: 2 })}
               </span>
             </div>
           </div>

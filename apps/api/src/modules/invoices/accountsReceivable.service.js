@@ -1,96 +1,42 @@
-export async function getAccountsReceivable(db) {
+import { toBusinessDay } from '../../lib/dates.js'
+import { round2 } from '../accounting/journalEntry.service.js'
 
+/** Facturas a las que todavía les falta plata por recibir, con su saldo. */
+export async function openInvoices(db) {
   const invoices = await db.invoice.findMany({
-    where: {
-      status: {
-        not: "CANCELLED"
-      }
-    },
-    include: {
-      payments: true
-    }
+    where: { status: { not: 'CANCELLED' } },
+    include: { payments: true },
+    orderBy: { id: 'desc' }
   })
-
-  return invoices.map(invoice => {
-
-    const totalPaid = invoice.payments.reduce(
-      (sum, p) => sum + Number(p.amount),
-      0
-    )
-
-    const balance = invoice.orderTotalAmountDue - totalPaid
-
-    return {
-      invoiceId: invoice.id,
-      orderPrefix: invoice.orderPrefix,
-      orderId: invoice.orderId,
-      customer: invoice.orderReceiverName,
-      total: invoice.orderTotalAmountDue,
-      paid: totalPaid,
-      balance
-    }
-
-  }).filter(i => i.balance > 0)
-
+  return invoices.map((invoice) => {
+    const paid = round2(invoice.payments.reduce((sum, p) => sum + Number(p.amount), 0))
+    return { ...invoice, paid, balance: round2(Number(invoice.orderTotalAmountDue ?? invoice.orderTotalAfterTax) - paid) }
+  }).filter((invoice) => invoice.balance > 0)
 }
 
+/** Vencida: el plazo terminó antes de hoy. La que vence hoy aún está a tiempo. */
+export const isOverdue = (invoice) => Boolean(invoice.dueDate) && toBusinessDay(invoice.dueDate) < toBusinessDay()
+
+export async function getAccountsReceivable(db) {
+  return (await openInvoices(db)).map((invoice) => ({
+    invoiceId: invoice.id,
+    orderPrefix: invoice.orderPrefix,
+    orderId: invoice.orderId,
+    customer: invoice.orderReceiverName,
+    total: invoice.orderTotalAmountDue,
+    paid: invoice.paid,
+    balance: invoice.balance
+  }))
+}
 
 export async function getOverdueInvoices(db) {
-
-  const today = new Date()
-
-  const invoices = await db.invoice.findMany({
-    where: {
-      dueDate: {
-        lt: today
-      },
-      status: {
-        not: "CANCELLED"
-      }
-    },
-    include: {
-      payments: true
-    }
-  })
-
-  return invoices
+  return (await openInvoices(db)).filter(isOverdue).sort((a, b) => a.dueDate - b.dueDate)
 }
 
-
 export async function getAccountsReceivableByCustomer(db) {
-
-  const invoices = await db.invoice.findMany({
-    where: {
-      status: { not: "CANCELLED" }
-    },
-    include: {
-      payments: true
-    }
-  })
-
-  const map = {}
-
-  for (const inv of invoices) {
-
-    const paid = inv.payments.reduce(
-      (sum, p) => sum + Number(p.amount),
-      0
-    )
-
-    const balance = inv.orderTotalAmountDue - paid
-
-    if (balance <= 0) continue
-
-    if (!map[inv.orderReceiverName]) {
-      map[inv.orderReceiverName] = 0
-    }
-
-    map[inv.orderReceiverName] += balance
+  const totals = new Map()
+  for (const { orderReceiverName: customer, balance } of await openInvoices(db)) {
+    totals.set(customer, round2((totals.get(customer) ?? 0) + balance))
   }
-
-  return Object.entries(map).map(([customer, balance]) => ({
-    customer,
-    balance
-  }))
-
+  return [...totals].map(([customer, balance]) => ({ customer, balance }))
 }

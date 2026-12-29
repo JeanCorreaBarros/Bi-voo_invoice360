@@ -68,6 +68,7 @@ interface FullInvoiceDetail {
     orderTotalTax: string
     orderSubtotalBeforeTax: string
     orderTotalAmountDue: string
+    withheldAmount?: string
     orderAmountPaid: string
     dueDate: string
     orderDate: string
@@ -610,8 +611,8 @@ export default function CarteraPage() {
                                                     <span className="font-bold font-sans">{formatCurrency(selectedInvoice.orderTotalTax)}</span>
                                                 </div>
                                                 <div className="flex justify-between items-center text-sm">
-                                                    <span className="text-white/40 font-medium font-sans">Otros Impuestos</span>
-                                                    <span className="font-bold font-sans">{formatCurrency(0)}</span>
+                                                    <span className="text-white/60 font-medium font-sans">Retenciones del cliente</span>
+                                                    <span className="font-bold font-sans">-{formatCurrency(selectedInvoice.withheldAmount || 0)}</span>
                                                 </div>
                                             </div>
 
@@ -624,7 +625,7 @@ export default function CarteraPage() {
                                                     <div className="mt-2 p-5 rounded-3xl bg-white/5 border border-white/10 flex flex-col gap-2">
                                                         <span className="text-[10px] font-black uppercase tracking-widest text-white/40">Saldo Pendiente</span>
                                                         <span className="text-2xl font-black text-white font-sans tracking-tight leading-none">
-                                                            {formatCurrency(selectedInvoice.orderTotalAmountDue)}
+                                                            {formatCurrency(Math.max(0, Number(selectedInvoice.orderTotalAmountDue) - Number(selectedInvoice.orderAmountPaid)))}
                                                         </span>
                                                     </div>
                                                 )}

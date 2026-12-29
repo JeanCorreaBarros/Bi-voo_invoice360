@@ -1,5 +1,5 @@
 import { encrypt } from '../../lib/crypto.js'
-import { verificationDigit } from '../../lib/parties.js'
+import { missingCustomerData, verificationDigit } from '../../lib/parties.js'
 import { toBusinessDay } from '../../lib/dates.js'
 import { certificateInfo, documentsOf } from '../dian/dian.service.js'
 
@@ -59,14 +59,15 @@ export async function saveSettings(db, body, userId) {
 async function buildChecklist(db, settings) {
   if (settings.mode === 'NONE') return []
 
-  const [company, resolutions, customers, incompleteCustomers] = await Promise.all([
+  const [company, resolutions, customers] = await Promise.all([
     db.companyProfile.findFirst(),
     db.resolution.findMany({ where: { active: true } }),
-    db.customer.count({ where: { active: true } }),
-    db.customer.count({
-      where: { active: true, OR: [{ nit: null }, { documentType: null }, { email: null }, { email: '' }, { municipalityCode: null }] }
+    db.customer.findMany({
+      where: { active: true },
+      select: { nit: true, documentType: true, personType: true, address: true, municipalityCode: true, email: true }
     })
   ])
+  const incomplete = customers.filter((c) => missingCustomerData(c).length > 0).length
   const today = toBusinessDay()
   const complete = resolutions.filter((r) => r.resolutionNumber && r.resolutionDate && r.validFrom && r.validTo)
   const usable = complete.filter((r) => toBusinessDay(r.validTo.toISOString()) >= today && r.currentNumber < r.toNumber)
@@ -80,8 +81,8 @@ async function buildChecklist(db, settings) {
     { label: 'Municipio de la empresa', ok: Boolean(company?.municipalityCode), tab: 'ubicacion' },
     { label: 'Numeración autorizada por la DIAN y vigente', ok: usable.length > 0, tab: 'resoluciones',
       hint: usable.length ? null : complete.length ? 'La que tienes está vencida o sin números disponibles' : 'Escribe el número, la fecha y la vigencia de la autorización' },
-    { label: 'Datos completos de los clientes', ok: customers > 0 && incompleteCustomers === 0, href: '/clientes',
-      hint: incompleteCustomers ? `A ${incompleteCustomers} de ${customers} les falta tipo de documento, municipio o correo` : customers ? null : 'Todavía no hay clientes' }
+    { label: 'Datos completos de los clientes', ok: customers.length > 0 && incomplete === 0, href: '/clientes?completar=1',
+      hint: incomplete ? `A ${incomplete} de ${customers.length} les faltan datos obligatorios` : customers.length ? null : 'Todavía no hay clientes' }
   ]
   if (settings.mode === 'OWN_SOFTWARE') {
     const certificate = certificateInfo(settings)
