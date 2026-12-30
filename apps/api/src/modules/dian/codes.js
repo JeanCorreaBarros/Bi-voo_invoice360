@@ -24,3 +24,15 @@ export const qrText = ({ number, date, time, net, iva, consumption = 0, total, s
   `ValFac: ${amount(net)}`, `ValIva: ${amount(iva)}`, `ValOtroIm: ${amount(consumption)}`, `ValTolFac: ${amount(total)}`,
   `${isNote ? 'CUDE' : 'CUFE'}: ${uuid}`, `QRCode: ${portalUrl(environment, uuid)}`
 ].join('\n')
+
+/** CUDS del documento soporte y su nota: primero el vendedor, después la empresa (numeral 14.1 del anexo). */
+export const supportCode = ({ number, date, time, net, iva, total, vendorId, companyId, pin, environment }) =>
+  sha384(`${number}${date}${time}${amount(net)}01${amount(iva)}${amount(total)}${vendorId}${companyId}${pin}${environmentCode(environment)}`)
+
+export const supportQrText = ({ number, date, time, net, iva, total, vendorId, companyId, uuid, environment, isNote }) => {
+  const kind = isNote ? 'NAS' : 'DS'
+  return [
+    `Num${kind}: ${number}`, `Fec${kind}: ${date}`, `Hor${kind}: ${time}`, `NumSNO: ${vendorId}`, `DocAdq: ${companyId}`,
+    `Val${kind}: ${amount(net)}`, `ValIva: ${amount(iva)}`, `ValTol${kind}: ${amount(total)}`, `CUDS: ${uuid}`, `QRCode: ${portalUrl(environment, uuid)}`
+  ].join('\n')
+}

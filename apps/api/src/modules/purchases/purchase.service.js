@@ -23,6 +23,19 @@ async function assertStockNotNegative(tx, productIds) {
   if (missing) throw new Error(`Ya se vendió o se usó parte de "${missing.name}": no hay existencias suficientes para devolver esta compra`)
 }
 
+// La compra no puede quedar distinta de lo que se le reportó a la DIAN.
+async function assertNoSupportDocument(tx, purchaseId) {
+  const doc = await tx.supportDocument.findFirst({
+    where: { purchaseId, status: { not: 'CANCELLED' } },
+    include: { adjustments: { where: { status: 'ACTIVE' }, select: { subtotal: true } } }
+  })
+  if (!doc || doc.subtotal - doc.adjustments.reduce((sum, a) => sum + a.subtotal, 0) < 0.01) return
+  const name = doc.number ? `${doc.prefix}-${doc.number}` : 'en borrador'
+  throw new Error(doc.dianStatus === 'ACCEPTED'
+    ? `La DIAN ya aceptó el documento soporte ${name} de esta compra: anúlalo primero con una nota de ajuste`
+    : `Esta compra tiene el documento soporte ${name}: anúlalo primero en Documento Soporte`)
+}
+
 const paidAmount = async (tx, purchaseId) =>
   Number((await tx.purchasePayment.aggregate({ where: { purchaseId }, _sum: { amount: true } }))._sum.amount || 0)
 
@@ -168,7 +181,8 @@ export const getPurchases = async (db, query) => {
     include: {
       details: {
         include: { product: true }
-      }
+      },
+      supportDocuments: { where: { status: { not: 'CANCELLED' } }, select: { id: true, prefix: true, number: true, dianStatus: true } }
     },
     skip: (page - 1) * Number(limit),
     take: Number(limit),
@@ -217,6 +231,8 @@ export const cancelPurchase = async (db, id, userId) => {
 
     if (await paidAmount(tx, id) > 0)
       throw new Error('La compra tiene pagos registrados: no se puede anular')
+
+    await assertNoSupportDocument(tx, id)
 
     // Condicionado: si dos personas anulan a la vez, solo una sigue.
     const { count } = await tx.purchase.updateMany({
@@ -283,6 +299,8 @@ export const updatePurchase = async (db, id, data, userId) => {
 
     if (!data.items?.length)
       throw new Error('Agrega al menos un producto')
+
+    await assertNoSupportDocument(tx, id)
 
     // 🔥 1. Revertir inventario anterior
     const defaultWarehouseUpdate = await tx.warehouse.findFirst({ where: { isDefault: true } })

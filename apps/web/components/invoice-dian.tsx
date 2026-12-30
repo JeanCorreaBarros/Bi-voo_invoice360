@@ -11,7 +11,7 @@ import { DianStatus, downloadXml, type DianDoc } from "@/components/dian-status"
 import type { Invoice } from "@/lib/invoice-data"
 
 type Doc = {
-  mode: string; environment: string; status: string; documentId: number | null; sent: DianDoc[]; registered: boolean; cufe: string | null; number: string | null; emailedAt: string | null; emailedTo: string | null
+  mode: string; ticket: boolean; environment: string; status: string; documentId: number | null; sent: DianDoc[]; registered: boolean; cufe: string | null; number: string | null; emailedAt: string | null; emailedTo: string | null
   history: { id: string; action: string; number: string | null; cufe: string | null; detail: string | null; user: string | null; createdAt: string }[]
 }
 const moment = (iso: string) => new Date(iso).toLocaleString("es-CO", { dateStyle: "short", timeStyle: "short" })
@@ -50,8 +50,8 @@ export function InvoiceDian({ invoice, version, onChanged }: { invoice: Invoice;
     setSaving(true)
     try {
       const { data } = await apiJson(`dian/invoices/${invoice.id}/send`, { method: "POST" })
-      if (data.status === "ACCEPTED") toast.success("La DIAN aceptó la factura")
-      else toast.error(data.status === "REJECTED" ? "La DIAN rechazó la factura: mira los motivos" : "La DIAN no contestó. Consulta de nuevo en unos minutos")
+      if (data.status === "ACCEPTED") toast.success(`La DIAN aceptó ${doc?.ticket ? "el tiquete" : "la factura"}`)
+      else toast.error(data.status === "REJECTED" ? `La DIAN rechazó ${doc?.ticket ? "el tiquete" : "la factura"}: mira los motivos` : "La DIAN no contestó. Consulta de nuevo en unos minutos")
       onChanged()
     } catch (err) { toast.error(err instanceof Error ? err.message : "No se pudo enviar", { duration: 9000 }) }
     finally {
@@ -74,8 +74,8 @@ export function InvoiceDian({ invoice, version, onChanged }: { invoice: Invoice;
       {showDian && (
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 flex-1 basis-56">
-            <p className="font-bold text-gray-900">{doc.registered ? `Factura electrónica ${doc.number}` : canSend ? "Sin validar por la DIAN" : "Sin factura electrónica de la DIAN"}</p>
-            {doc.registered && <p className="text-xs text-gray-600 break-all">CUFE {doc.cufe}</p>}
+            <p className="font-bold text-gray-900">{doc.registered ? `${doc.ticket ? "Tiquete POS electrónico" : "Factura electrónica"} ${doc.number}` : canSend ? "Sin validar por la DIAN" : doc.ticket ? "Tiquete POS sin enviar a la DIAN" : "Sin factura electrónica de la DIAN"}</p>
+            {doc.registered && <p className="text-xs text-gray-600 break-all">{doc.ticket ? "CUDE" : "CUFE"} {doc.cufe}</p>}
             {last && (last.status !== "ACCEPTED" || (last.errors?.length ?? 0) > 0) && <div className="mt-2"><DianStatus doc={last} /></div>}
           </div>
           {canRegister && <Button size="sm" variant="outline" onClick={() => open("add")}>Registrar CUFE</Button>}

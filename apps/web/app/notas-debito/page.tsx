@@ -1,6 +1,6 @@
 "use client"
 
-import { NoteActions, type NoteDian } from "@/components/note-actions"
+import { NoteActions, useNoteSending, type NoteDian } from "@/components/note-actions"
 import { InvoicePicker, type PickedInvoice } from "@/components/invoice-picker"
 import { useCan } from "@/lib/access"
 import { apiJson } from "@/lib/api-client"
@@ -167,10 +167,7 @@ export default function NotasDebitoPage() {
   }
 
   useEffect(() => { fetchNotes() }, [])
-  const [canSendDian, setCanSendDian] = useState(false)
-  useEffect(() => {
-    if (can("document.manage")) apiJson("dian/outbox").then((r) => setCanSendDian(r.data.mode === "OWN_SOFTWARE" && r.data.environment === "PRODUCTION")).catch(() => {})
-  }, [])
+  const canSendDian = useNoteSending()
 
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col">
@@ -213,7 +210,7 @@ export default function NotasDebitoPage() {
                       <td className="px-5 py-3 text-sm font-bold text-emerald-600 whitespace-nowrap">+{money(n.amount)}</td>
                       <td className="px-5 py-3 text-xs text-gray-400 whitespace-nowrap">{new Date(n.createdAt).toLocaleDateString("es-CO")}</td>
                       <td className="px-5 py-3 text-xs text-gray-500">{n.user?.name || "—"}</td>
-                      <td className="px-3 py-3"><NoteActions kind="debito" note={n} canSend={canSendDian} onChanged={fetchNotes} /></td>
+                      <td className="px-3 py-3"><NoteActions kind="debito" note={n} canSend={canSendDian(n.invoice.orderPrefix)} onChanged={fetchNotes} /></td>
                     </tr>
                   ))}
                 </tbody>

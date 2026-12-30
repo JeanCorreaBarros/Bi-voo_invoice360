@@ -14,7 +14,11 @@ const FIELDS = [
   'retainedEarningsAccountId',
   'retefuenteAccountId',
   'reteicaAccountId',
-  'reteivaAccountId'
+  'reteivaAccountId',
+  'supportExpenseAccountId',
+  'retefuentePayableAccountId',
+  'reteicaPayableAccountId',
+  'reteivaPayableAccountId'
 ]
 
 export async function getAccountingSettings(db) {

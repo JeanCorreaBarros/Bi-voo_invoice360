@@ -24,7 +24,7 @@ export async function sendInvoiceByEmail(req, res) {
     if (invoice.status === 'DRAFT') throw new Error('La factura es un borrador: cámbiale el estado antes de enviarla')
     const pdf = await renderInvoicePDF(invoice, req.body.style)
     // La factura electrónica viaja como la pide la DIAN: un .zip con el XML y el PDF.
-    const electronic = invoice.dian?.documentId && await deliveryPackage(req.db, invoice.dian.documentId, invoice.company, pdf)
+    const electronic = invoice.dian?.documentId && !invoice.dian.contingency && await deliveryPackage(req.db, invoice.dian.documentId, invoice.company, pdf)
     await sendInvoiceEmail(req.db, {
       to: email, invoice, subject: electronic?.subject,
       attachments: electronic?.attachments ?? [{ filename: `factura-${invoice.orderPrefix}-${invoice.orderId}.pdf`, content: pdf }]

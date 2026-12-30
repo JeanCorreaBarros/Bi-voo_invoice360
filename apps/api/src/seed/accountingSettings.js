@@ -18,7 +18,11 @@ const DEFAULT_CODES = {
   retainedEarningsAccountId: '360505', // Utilidad del Ejercicio
   retefuenteAccountId: '135515', // Anticipo de impuestos: retención en la fuente
   reteicaAccountId: '135520', // Anticipo de impuestos: industria y comercio
-  reteivaAccountId: '135517' // Anticipo de impuestos: IVA retenido
+  reteivaAccountId: '135517', // Anticipo de impuestos: IVA retenido
+  supportExpenseAccountId: '513595', // Otros servicios: gasto de los documentos soporte
+  retefuentePayableAccountId: '236595', // Retenciones que la empresa le hace al vendedor
+  reteicaPayableAccountId: '236805',
+  reteivaPayableAccountId: '236705'
 }
 
 // Idempotente: si ya existe una fila, solo rellena los campos que estén en

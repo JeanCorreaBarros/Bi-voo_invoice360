@@ -1,5 +1,6 @@
 import { aiuSummary, withholdingBase } from '../../../lib/aiu.js'
 import { formatDay } from '../../../lib/dates.js'
+import { taxQuality } from '../../../lib/parties.js'
 
 export const formatDate = formatDay
 
@@ -70,15 +71,47 @@ export function paymentBlock(doc, invoice, x, y, width) {
   return y
 }
 
+/** Título del documento según lo que sea ante la DIAN. */
+export const documentTitle = (invoice) => (!invoice.dian ? 'FACTURA DE VENTA' : invoice.dian.kind === 'POS_TICKET' ? 'TIQUETE POS ELECTRÓNICO' : 'FACTURA ELECTRÓNICA DE VENTA')
+
+/** La DIAN pide el nombre del programa y el nombre y NIT de quien lo desarrolla. */
+export const makerLine = (maker) => maker && `Software ${maker.softwareName}, desarrollado con el apoyo de ${maker.companyName}, NIT ${maker.nit}. Cada empresa responde por los documentos que expide.`
+
+/** Datos de la empresa que vende, centrados. Lo que no esté escrito en Configuración no deja espacio. */
+export function companyBlock(doc, company, x, y, width) {
+  const line = (text, size = 8.5, bold = false) => {
+    if (!text) return
+    doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(size).text(text, x, y, { width, align: 'center' })
+    y = doc.y + 0.5
+  }
+  if (!company) return
+  line(company.tradeName || company.businessName, 12, true)
+  if (company.tradeName && company.businessName !== company.tradeName) line(company.businessName, 9.5, true)
+  line(company.nit && `NIT: ${company.nit}${company.dv ? `-${company.dv}` : ''}`)
+  line(taxQuality(company))
+  line([company.address, company.city].filter(Boolean).join(', '))
+  line([company.phone && `Tel. ${company.phone}`, company.email].filter(Boolean).join(' · '))
+}
+
+/** «3,00 UND»: la norma pide la cantidad con su unidad de medida. */
+export const quantityText = (item) => `${Number(item.orderItemQuantity || 0).toLocaleString('es-CO', { maximumFractionDigits: 2 })}${item.product?.unit ? ` ${item.product.unit}` : ''}`
+
 /** Código QR, CUFE y autorización: solo cuando de verdad existe ante la DIAN. */
 export function dianFooter(doc, invoice, qrImage, pageWidth) {
+  const { dian } = invoice
   doc.font('Helvetica').fontSize(8)
-  if (invoice.resolutionInfo) doc.text(invoice.resolutionInfo, 40, 711, { width: pageWidth - 80, lineBreak: false })
-  if (invoice.dian) {
-    doc.image(qrImage, 40, 620, { width: 85 })
-    doc.text(`Factura electrónica DIAN No. ${invoice.dian.number}${invoice.dian.validated ? ` · Validada por la DIAN el ${invoice.dian.validated}` : ''}`, 40, 722, { width: pageWidth - 80 })
-    doc.text(`CUFE: ${invoice.dian.cufe}`, 40, 733, { width: pageWidth - 80, lineBreak: false })
+  if (dian) {
+    doc.image(qrImage, 40, 622, { width: 85 })
+    const ticket = dian.kind === 'POS_TICKET'
+    doc.text([
+      `${ticket ? 'Documento equivalente electrónico tiquete de máquina registradora con sistema P.O.S.' : 'Factura electrónica DIAN'} No. ${dian.number}`,
+      dian.issued && `${ticket ? 'Expedido' : 'Expedida'} el ${dian.issued}`,
+      dian.contingency ? 'Expedido en contingencia: se transmite a la DIAN cuando vuelva el servicio' : dian.validated && `${ticket ? 'Validado' : 'Validada'} por la DIAN el ${dian.validated}`,
+      makerLine(invoice.maker)
+    ].filter(Boolean).join('\n'), 135, 660, { width: pageWidth - 175 })
+    doc.text(`${ticket ? 'CUDE' : 'CUFE'}: ${dian.cufe}`, 40, 733, { width: pageWidth - 80, lineBreak: false })
   } else {
-    doc.text('Documento interno de cobro. No ha sido transmitido a la DIAN.', 40, 722, { width: pageWidth - 80, lineBreak: false })
+    doc.text('Documento interno de cobro. No ha sido transmitido a la DIAN.', 40, 733, { width: pageWidth - 80, lineBreak: false })
   }
+  if (invoice.resolutionInfo) doc.text(invoice.resolutionInfo, 40, 720, { width: pageWidth - 80, lineBreak: false })
 }

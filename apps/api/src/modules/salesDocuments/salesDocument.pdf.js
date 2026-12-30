@@ -1,5 +1,6 @@
 import PDFDocument from 'pdfkit'
 import { aiuSummary } from '../../lib/aiu.js'
+import { taxQuality } from '../../lib/parties.js'
 import { formatDate, formatMoney, paymentBlock, taxRows } from '../invoice-pdf/templates/shared.js'
 import { addWatermark, companyLogo } from '../invoice-pdf/invoice-pdf.service.js'
 import { TYPES } from './salesDocument.service.js'
@@ -7,7 +8,7 @@ import { TYPES } from './salesDocument.service.js'
 const BLUE = '#0E477B'
 const LEFT = 40
 const WIDTH = 532
-const BOTTOM = 720
+const PAGE_END = 720
 
 export const termText = (days) => (days ? `Crédito ${days} días` : 'Contado')
 
@@ -15,8 +16,11 @@ export const termText = (days) => (days ? `Crédito ${days} días` : 'Contado')
 const taxLabel = (line) => (line.taxKind === 'NONE' ? '—' : line.taxKind === 'INC' ? `Cons. ${line.taxPercent}%` : `IVA ${line.taxPercent}%`)
 
 /** `withPrices: false` es la remisión que se entrega en bodega, sin valores. */
-export async function renderDocumentPDF(document, company, accounts, { withPrices = true, title, dian } = {}) {
-  const doc = new PDFDocument({ size: 'LETTER', margin: LEFT })
+export async function renderDocumentPDF(document, company, accounts, { withPrices = true, title, dian, about, facts: moreFacts = [], partyTitle, withheld = [], netLabel } = {}) {
+  // En el documento soporte la DIAN pide el código QR en todas las hojas.
+  const everyPage = Boolean(dian?.everyPage)
+  const BOTTOM = everyPage ? 640 : PAGE_END
+  const doc = new PDFDocument({ size: 'LETTER', margin: LEFT, bufferPages: everyPage })
   const chunks = []
   const finished = new Promise((resolve, reject) => {
     doc.on('data', (c) => chunks.push(c)); doc.on('end', () => resolve(Buffer.concat(chunks))); doc.on('error', reject)
@@ -40,6 +44,7 @@ export async function renderDocumentPDF(document, company, accounts, { withPrice
   centered(company?.tradeName || company?.businessName, 12, true)
   if (company?.tradeName && company.businessName !== company.tradeName) centered(company.businessName, 10)
   centered(company?.nit && `NIT: ${company.nit}${company.dv ? `-${company.dv}` : ''}`)
+  centered(taxQuality(company))
   centered([company?.address, company?.city].filter(Boolean).join(', '))
   centered([company?.phone, company?.email].filter(Boolean).join(' · '))
 
@@ -49,11 +54,13 @@ export async function renderDocumentPDF(document, company, accounts, { withPrice
   if (withPrices && !title) facts.push(termText(document.paymentTermDays))
   if (document.source) facts.push(`Según ${document.source.code}`)
   if (document.seller) facts.push(`Vendedor: ${document.seller}`)
+  facts.push(...moreFacts)
   let fy = 84
   for (const fact of facts) { doc.text(fact, 430, fy, { width: 142, align: 'right' }); fy = doc.y + 2 }
 
   // Cliente
   y = Math.max(y, fy, 158) + 8
+  if (about) { doc.font('Helvetica-Bold').fontSize(9).text(about, LEFT, y, { width: WIDTH }); y = doc.y + 6 }
   const boxTop = y
   y += 9
   const row = (value, bold) => {
@@ -61,7 +68,7 @@ export async function renderDocumentPDF(document, company, accounts, { withPrice
     doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(bold ? 11 : 9.5).text(value, LEFT + 10, y, { width: WIDTH - 20 })
     y = doc.y + 2
   }
-  row(document.customerName, true)
+  row(partyTitle ? `${partyTitle}: ${document.customerName}` : document.customerName, true)
   row([document.customerNit && `NIT o cédula: ${document.customerNit}`, document.customerPhone && `Teléfono: ${document.customerPhone}`].filter(Boolean).join('   '))
   row([document.customerAddress && `Dirección: ${document.customerAddress}`, document.customerEmail].filter(Boolean).join('   '))
   if (isDelivery) {
@@ -115,6 +122,13 @@ export async function renderDocumentPDF(document, company, accounts, { withPrice
     if (Number(document.discount) > 0) total('Descuentos', document.discount, false, '-')
     for (const [label, value] of taxRows(document.lines, { moneyOf: (l) => Number(l.tax) }).rows) total(label, value)
     total('Total', document.total, true)
+    if (withheld.length) {
+      room(20 + withheld.length * 15)
+      for (const [label, value] of withheld) total(label, value, false, '-')
+      doc.font('Helvetica-Bold').fontSize(10).text(netLabel, 300, y, { width: 140 })
+        .text(`$${formatMoney(Number(document.total) - withheld.reduce((s, [, value]) => s + value, 0))}`, 440, y, { width: 124, align: 'right' })
+      y += 18
+    }
     y += 6
   }
   if (withPrices && document.aiu) {
@@ -125,7 +139,7 @@ export async function renderDocumentPDF(document, company, accounts, { withPrice
     doc.text(note, LEFT, y, { width: WIDTH })
     y = doc.y + 10
   }
-  if (dian) {
+  if (dian && !everyPage) {
     room(130)
     doc.image(dian.qr, LEFT, y, { width: 90 })
     doc.font('Helvetica').fontSize(8).text(dian.lines.join('\n'), LEFT + 105, y + 8, { width: WIDTH - 105 })
@@ -147,6 +161,18 @@ export async function renderDocumentPDF(document, company, accounts, { withPrice
     paymentBlock(doc, { company, paymentAccounts: accounts }, LEFT, y, WIDTH)
   }
 
+  if (everyPage) {
+    const { start, count } = doc.bufferedPageRange()
+    for (let page = start; page < start + count; page++) {
+      doc.switchToPage(page)
+      // Sin margen de abajo, para que el pie no abra otra hoja.
+      doc.page.margins.bottom = 0
+      doc.moveTo(LEFT, 652).lineTo(LEFT + WIDTH, 652).stroke('#e5e7eb')
+      doc.image(dian.qr, LEFT, 658, { width: 70 })
+      doc.font('Helvetica').fontSize(8).fillColor('black').text(dian.lines.join('\n'), LEFT + 82, 666, { width: WIDTH - 82 })
+      doc.text(`Hoja ${page - start + 1} de ${count}`, LEFT, 735, { width: WIDTH, align: 'right', lineBreak: false })
+    }
+  }
   doc.font('Helvetica').fontSize(8).fillColor('#4b5563')
   doc.text(dian ? '' : `${document.status === 'CANCELLED' ? 'ANULADA. ' : ''}${title ? 'Documento interno. No ha sido transmitido a la DIAN.' : 'Este documento no es una factura.'}`, LEFT, 735, { width: WIDTH, lineBreak: false })
   doc.end()

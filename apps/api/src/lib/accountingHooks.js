@@ -1,4 +1,5 @@
 import { createJournalEntryInTx, round2 } from '../modules/accounting/journalEntry.service.js'
+import { withholdingAmounts } from './withholdings.js'
 
 // Causación automática (Fase A): reglas contables deterministas, sin IA real
 // todavía. Se activan/desactivan con los mismos toggles de "Eventos de
@@ -26,10 +27,11 @@ async function getAccountingSettings(tx) {
 
 const WITHHELD = [['retefuente', 'Retención en la fuente'], ['reteica', 'ReteICA'], ['reteiva', 'ReteIVA']]
 
-// Una línea por cada retención, en su cuenta de anticipo de impuestos.
-function withheldLines(settings, withheld, side) {
+// Una línea por cada retención: en su anticipo de impuestos si nos la hacen, o
+// en su cuenta por pagar (`suffix`) si la hace la empresa.
+function withheldLines(settings, withheld, side, suffix = 'AccountId') {
   return WITHHELD.filter(([key]) => withheld?.[key] > 0).map(([key, description]) => {
-    const accountId = settings[`${key}AccountId`]
+    const accountId = settings[`${key}${suffix}`]
     if (!accountId) throw new Error(`Elige la cuenta de ${description} en Contabilidad → Configuración Contable`)
     return { accountId, debit: 0, credit: 0, [side]: round2(withheld[key]), description }
   })
@@ -212,6 +214,69 @@ export async function causePurchase(tx, { purchaseId, date, userId, subtotal, ta
   })
 }
 
+const PAYABLE = 'Proveedores'
+
+// Documento soporte: Débito Gasto (+ IVA descontable), Crédito retenciones por
+// pagar y, por lo que recibe el vendedor, Caja o Bancos si es de contado o
+// Proveedores si es a crédito.
+export async function causeSupportDocument(tx, { document, userId, replacing = false }) {
+  if (!replacing && !(await isEventEnabled(tx, 'cont_causacion_compras'))) return null
+
+  const settings = await getAccountingSettings(tx)
+  const expenseAccountId = document.expenseAccountId || settings?.supportExpenseAccountId
+  const paidFrom = document.isCredit ? settings?.accountsPayableAccountId : document.paymentMethod === '10' ? settings?.cashAccountId : settings?.bankAccountId
+  if (!expenseAccountId || !paidFrom) return null
+
+  const tax = settings.purchaseTaxToCost || !settings.salesTaxAccountId ? 0 : round2(document.tax)
+  const lines = [
+    { accountId: expenseAccountId, debit: round2(document.total - tax), credit: 0, description: document.concept.slice(0, 200) },
+    { accountId: settings.salesTaxAccountId, debit: tax, credit: 0, description: 'IVA descontable' },
+    ...withheldLines(settings, withholdingAmounts(document, { base: document.subtotal, tax: document.tax }), 'credit', 'PayableAccountId'),
+    { accountId: paidFrom, debit: 0, credit: round2(document.total - document.withheld), description: document.isCredit ? PAYABLE : 'Pago al vendedor' }
+  ].filter((l) => l.debit > 0 || l.credit > 0)
+
+  return createJournalEntryInTx(tx, {
+    type: 'DIARIO',
+    date: document.date,
+    description: 'Causación automática de documento soporte',
+    source: 'SUPPORT_DOCUMENT',
+    sourceId: String(document.id),
+    createdBy: userId,
+    lines: lines.map((l) => ({ ...l, supplierId: document.supplierId }))
+  })
+}
+
+// Nota de ajuste: lo contrario del documento, en las mismas cuentas. Solo si el
+// documento tiene comprobante.
+export async function causeSupportAdjustment(tx, { adjustment, document, userId }) {
+  const entry = await tx.journalEntry.findFirst({
+    where: { source: 'SUPPORT_DOCUMENT', sourceId: String(document.id), status: 'POSTED' },
+    include: { lines: { orderBy: { id: 'asc' } } }
+  })
+  if (!entry) return null
+
+  const settings = await getAccountingSettings(tx)
+  const taxLine = entry.lines.find((l) => l.description === 'IVA descontable')
+  const tax = taxLine ? round2(adjustment.tax) : 0
+  const withheld = round2(adjustment.retefuente + adjustment.reteica + adjustment.reteiva)
+  const lines = [
+    { accountId: entry.lines.at(-1).accountId, debit: round2(adjustment.total - withheld), credit: 0, description: entry.lines.at(-1).description },
+    ...withheldLines(settings, adjustment, 'debit', 'PayableAccountId'),
+    { accountId: entry.lines[0].accountId, debit: 0, credit: round2(adjustment.total - tax), description: adjustment.reason.slice(0, 200) },
+    { accountId: taxLine?.accountId, debit: 0, credit: tax, description: 'IVA descontable' }
+  ].filter((l) => l.debit > 0 || l.credit > 0)
+
+  return createJournalEntryInTx(tx, {
+    type: 'DIARIO',
+    date: new Date(),
+    description: 'Causación automática de nota de ajuste',
+    source: 'SUPPORT_ADJUSTMENT',
+    sourceId: String(adjustment.id),
+    createdBy: userId,
+    lines: lines.map((l) => ({ ...l, supplierId: document.supplierId }))
+  })
+}
+
 // Pago recibido de un cliente: Débito Caja/Bancos (según método), Crédito Cartera.
 export async function causeInvoicePayment(tx, { paymentId, date, userId, amount, method, bankLedgerAccountId }) {
   if (!(await isEventEnabled(tx, 'cont_causacion_pagos'))) return null
@@ -234,6 +299,25 @@ export async function causeInvoicePayment(tx, { paymentId, date, userId, amount,
     sourceId: String(paymentId),
     createdBy: userId,
     lines
+  })
+}
+
+// Dinero devuelto a un cliente en la caja: Débito Cartera, Crédito Caja.
+export async function causeCashRefund(tx, { paymentId, userId, amount }) {
+  if (!(await isEventEnabled(tx, 'cont_causacion_pagos'))) return null
+  const settings = await getAccountingSettings(tx)
+  if (!settings?.cashAccountId || !settings?.accountsReceivableAccountId) return null
+  return createJournalEntryInTx(tx, {
+    type: 'EGRESO',
+    date: new Date(),
+    description: 'Causación automática de devolución de dinero',
+    source: 'PAYMENT',
+    sourceId: String(paymentId),
+    createdBy: userId,
+    lines: [
+      { accountId: settings.accountsReceivableAccountId, debit: round2(amount), credit: 0, description: 'Cartera' },
+      { accountId: settings.cashAccountId, debit: 0, credit: round2(amount), description: 'Devolución de dinero' }
+    ]
   })
 }
 

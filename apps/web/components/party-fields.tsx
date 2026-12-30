@@ -114,13 +114,13 @@ export const partyFrom = (c: Partial<Record<keyof PartyExtra, string | null>>): 
   Object.fromEntries(Object.keys(emptyParty).map((k) => [k, c[k as keyof PartyExtra] ?? ""])) as PartyExtra
 
 /** Lo que la factura electrónica pide de un cliente o proveedor. */
-export function PartyFields({ nit, value, onChange, missing = [], required }: {
-  nit: string; value: PartyExtra; onChange: (v: PartyExtra) => void; missing?: string[]; required?: boolean
+export function PartyFields({ nit, value, onChange, missing = [], required, place, title = "Datos para factura electrónica" }: {
+  nit: string; value: PartyExtra; onChange: (v: PartyExtra) => void; missing?: string[]; required?: boolean; place?: React.ReactNode; title?: string
 }) {
   const set = (patch: Partial<PartyExtra>) => onChange({ ...value, ...patch })
   return (
     <fieldset className="rounded-2xl border border-gray-200 p-4 space-y-4">
-      <legend className="px-1.5 text-sm font-bold text-gray-900">Datos para factura electrónica</legend>
+      <legend className="px-1.5 text-sm font-bold text-gray-900">{title}</legend>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <SelectField label="Tipo de documento" required={required} invalid={missing.includes("tipo de documento")} value={value.documentType} options={DOCUMENT_TYPES}
           onChange={(documentType) => set({ documentType, personType: value.personType || (documentType === "31" ? "JURIDICA" : documentType ? "NATURAL" : "") })}
@@ -129,9 +129,72 @@ export function PartyFields({ nit, value, onChange, missing = [], required }: {
       </div>
       <SelectField label="Responsabilidad tributaria" value={value.taxResponsibility} options={RESPONSIBILITIES} onChange={(taxResponsibility) => set({ taxResponsibility })}
         hint="Está en el RUT. Si no aparece ninguna de la lista, elige «No aplica / otros»." />
-      <PlaceFields value={value} onChange={set} required={required} invalid={missing.includes("municipio")} />
+      {place ?? <PlaceFields value={value} onChange={set} required={required} invalid={missing.includes("municipio")} />}
     </fieldset>
   )
+}
+
+export type VendorExtra = PartyExtra & { postalCode: string; country: string }
+export const emptyVendor: VendorExtra = { ...emptyParty, postalCode: "", country: "" }
+export const vendorFrom = (s: Partial<Record<keyof VendorExtra, string | null>>): VendorExtra =>
+  ({ ...partyFrom(s), postalCode: s.postalCode ?? "", country: s.country ?? "" })
+
+/** Código postal del municipio, de la lista de la DIAN, y el país si vive afuera. */
+export function VendorFields({ nit, value, onChange, missing = [], required }: {
+  nit: string; value: VendorExtra; onChange: (v: VendorExtra) => void; missing?: string[]; required?: boolean
+}) {
+  const [codes, setCodes] = useState<Record<string, string> | null>(null)
+  const [countries, setCountries] = useState<string[][]>([])
+  const id = useId()
+  const abroad = Boolean(value.country)
+  const set = (patch: Partial<VendorExtra>) => onChange({ ...value, ...patch })
+
+  useEffect(() => { import("@/lib/codigos-postales").then((m) => setCodes(m.POSTAL_CODES)) }, [])
+  useEffect(() => {
+    import("@/lib/paises").then((m) => setCountries(Object.entries(m.COUNTRIES).filter(([code]) => code !== "CO").sort((a, b) => a[1].localeCompare(b[1]))))
+  }, [])
+  const [urban, rural] = (codes?.[value.municipalityCode] ?? "|").split("|").map((list) => list.split(" ").filter(Boolean))
+  const single = (code: string) => { const [u, r] = (codes?.[code] ?? "|").split("|").map((l) => l.split(" ").filter(Boolean)); return u.length + r.length === 1 ? (u[0] ?? r[0]) : "" }
+
+  const place = (
+    <>
+      <fieldset className="flex flex-wrap gap-x-5 gap-y-2 text-sm text-gray-800">
+        <legend className={LABEL}>¿Dónde vive o tiene su negocio?</legend>
+        {[[false, "En Colombia"], [true, "En otro país"]].map(([out, label]) => (
+          <label key={String(out)} className="flex items-center gap-2">
+            <input type="radio" name={`${id}-where`} className="h-4 w-4" checked={abroad === out}
+              onChange={() => set(out ? { country: "US", city: "", department: "", municipalityCode: "", postalCode: "" } : { country: "", city: "", postalCode: "" })} /> {label as string}
+          </label>
+        ))}
+      </fieldset>
+      {abroad ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <SelectField label="País" required value={value.country} options={countries} onChange={(country) => country && set({ country })} />
+          <div>
+            <label htmlFor={`${id}-city`} className={LABEL}>Ciudad{required && <Star />}</label>
+            <input id={`${id}-city`} value={value.city} onChange={(e) => set({ city: e.target.value })} aria-invalid={missing.includes("ciudad")} className={FIELD + (missing.includes("ciudad") ? INVALID : "")} />
+          </div>
+        </div>
+      ) : (
+        <>
+          <PlaceFields value={value} required={required} invalid={missing.includes("municipio")}
+            onChange={(p) => set({ ...p, ...(p.municipalityCode !== value.municipalityCode ? { postalCode: single(p.municipalityCode) } : {}) })} />
+          <div>
+            <label htmlFor={`${id}-postal`} className={LABEL}>Código postal{required && <Star />}</label>
+            <select id={`${id}-postal`} value={value.postalCode} disabled={!value.municipalityCode} onChange={(e) => set({ postalCode: e.target.value })}
+              aria-invalid={missing.includes("código postal")} className={FIELD + (missing.includes("código postal") ? INVALID : "")}>
+              <option value="">{value.municipalityCode ? "Elige el código postal" : "Primero el municipio"}</option>
+              {value.postalCode && ![...urban, ...rural].includes(value.postalCode) && <option>{value.postalCode}</option>}
+              {urban.length > 0 && <optgroup label="Zona urbana">{urban.map((c) => <option key={c}>{c}</option>)}</optgroup>}
+              {rural.length > 0 && <optgroup label="Zona rural">{rural.map((c) => <option key={c}>{c}</option>)}</optgroup>}
+            </select>
+            <p className="text-xs text-gray-500 mt-1">Lo pide la DIAN en el documento soporte. Si no sabes cuál es, míralo en codigopostal.gov.co con la dirección.</p>
+          </div>
+        </>
+      )}
+    </>
+  )
+  return <PartyFields nit={nit} value={value} onChange={(v) => onChange({ ...value, ...v })} missing={missing} required={required} place={place} title="Datos para la DIAN" />
 }
 
 /** Resumen para la ficha de solo lectura. */

@@ -56,7 +56,7 @@ export function buildEnvelope({ url, method, params, signer, now = new Date() })
 /** Sin respuesta: no se sabe si la DIAN lo recibió. */
 export class DianUnavailable extends Error {}
 
-async function call(environment, method, params, signer) {
+async function call(environment, method, params, signer, { timeout = 60000 } = {}) {
   const url = urlOf(environment)
   let text
   let status
@@ -65,7 +65,7 @@ async function call(environment, method, params, signer) {
       method: 'POST',
       headers: { 'Content-Type': `application/soap+xml;charset=UTF-8;action="http://wcf.dian.colombia/IWcfDianCustomerServices/${method}"` },
       body: buildEnvelope({ url, method, params, signer }),
-      signal: AbortSignal.timeout(60000)
+      signal: AbortSignal.timeout(timeout)
     })
     status = res.status
     text = await res.text()
@@ -99,8 +99,8 @@ function parseResponse(block) {
   }
 }
 
-export const sendBill = async (environment, { fileName, zip }, signer) =>
-  parseResponse(await call(environment, 'SendBillSync', { fileName, contentFile: zip.toString('base64') }, signer))
+export const sendBill = async (environment, { fileName, zip }, signer, options) =>
+  parseResponse(await call(environment, 'SendBillSync', { fileName, contentFile: zip.toString('base64') }, signer, options))
 
 export const getStatus = async (environment, uuid, signer) => parseResponse(await call(environment, 'GetStatus', { trackId: uuid }, signer))
 

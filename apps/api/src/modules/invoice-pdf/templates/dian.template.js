@@ -1,4 +1,4 @@
-import { dianFooter, formatDate, formatMoney, paymentBlock, percent, taxRows, withheldOf } from "./shared.js"
+import { companyBlock, documentTitle, dianFooter, formatDate, formatMoney, paymentBlock, percent, quantityText, taxRows, withheldOf } from "./shared.js"
 
 export function dianTemplate(doc, invoice, logo, qrImage) {
 
@@ -18,75 +18,14 @@ export function dianTemplate(doc, invoice, logo, qrImage) {
      EMPRESA
   ===================================== */
 
-  let companyY = yStart + 10;
-  // Columna centrada de verdad en la página (antes x=170/width=200 quedaba
-  // corrida a la izquierda del centro real de la página).
   const companyBoxWidth = 300;
-  const companyBoxX = (pageWidth - companyBoxWidth) / 2;
-
-  doc.font("Helvetica-Bold").fontSize(11);
-
-  if (invoice.company?.tradeName) {
-    doc.text(invoice.company.tradeName, companyBoxX, companyY, {
-      width: companyBoxWidth,
-      align: "center",
-    });
-    companyY += 12;
-  }
-
-  if (invoice.company?.businessName) {
-    doc.text(invoice.company.businessName, companyBoxX, companyY, {
-      width: companyBoxWidth,
-      align: "center",
-    });
-    companyY += 12;
-  }
-
-  doc.font("Helvetica").fontSize(9);
-
-  if (invoice.company?.nit) {
-
-    const dv = invoice.company.dv
-      ? `-${invoice.company.dv}`
-      : "";
-
-    doc.text(`NIT: ${invoice.company.nit}${dv}`, companyBoxX, companyY, {
-      width: companyBoxWidth,
-      align: "center",
-    });
-
-    companyY += 10;
-  }
-
-  if (invoice.company?.email) {
-    doc.text(`Email: ${invoice.company.email}`, companyBoxX, companyY, {
-      width: companyBoxWidth,
-      align: "center",
-    });
-    companyY += 10;
-  }
-
-  if (invoice.company?.phone) {
-    doc.text(`Teléfono: ${invoice.company.phone}`, companyBoxX, companyY, {
-      width: companyBoxWidth,
-      align: "center",
-    });
-    companyY += 10;
-  }
-
-  if (invoice.company?.address) {
-    doc.text(`Dirección: ${invoice.company.address}`, companyBoxX, companyY, {
-      width: companyBoxWidth,
-      align: "center",
-    });
-    companyY += 12;
-  }
-
+  companyBlock(doc, invoice.company, (pageWidth - companyBoxWidth) / 2, yStart, companyBoxWidth);
+  doc.font("Helvetica");
 
   doc
     .fontSize(16)
     .font("Helvetica-Bold")
-    .text(invoice.dian ? "FACTURA ELECTRÓNICA DE VENTA" : "FACTURA DE VENTA", 0, 110, { align: "center" });
+    .text(documentTitle(invoice), 0, 110, { align: "center", width: pageWidth });
 
   /* =====================================
      INFO FACTURA
@@ -171,7 +110,7 @@ export function dianTemplate(doc, invoice, logo, qrImage) {
   items.forEach(item => {
 
     // Una descripción larga no se parte entre dos hojas.
-    const height = doc.fontSize(10).heightOfString(item.itemName || "", { width: 200 });
+    const height = doc.fontSize(10).heightOfString(item.itemName || "", { width: 190 });
     if (y > 700 || y + height > 760) {
 
       doc.addPage();
@@ -199,14 +138,14 @@ export function dianTemplate(doc, invoice, logo, qrImage) {
       item.product?.name ||
       "";
 
-    doc.text(description, 40, y, { width: 200 });
-    doc.text(quantity.toFixed(2), 260, y, { width: 40, align: "right" });
+    doc.text(description, 40, y, { width: 190 });
+    doc.text(quantityText(item), 243, y, { width: 62, align: "right" });
     doc.text(formatMoney(price), 310, y, { width: 60, align: "right" });
     doc.text(formatMoney(discount), 380, y, { width: 60, align: "right" });
     doc.text(formatMoney(ivaItem), 450, y, { width: 60, align: "right" });
     doc.text(formatMoney(totalLinea), 510, y, { width: 60, align: "right" });
 
-    y += Math.max(18, doc.heightOfString(description, { width: 200 }) + 6);
+    y += Math.max(18, doc.heightOfString(description, { width: 190 }) + 6);
 
   });
 

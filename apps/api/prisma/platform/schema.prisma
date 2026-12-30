@@ -220,3 +220,17 @@ model Descarga {
 
   @@map("reportes_descargas")
 }
+
+// Fabricante del programa. Una sola fila: la DIAN lo exige en cada tiquete POS
+// electrónico y es el mismo para todas las empresas.
+model SoftwareMaker {
+  id           Int      @id @default(1)
+  personName   String   @db.VarChar(120)
+  companyName  String   @db.VarChar(160)
+  nit          String   @db.VarChar(20)
+  softwareName String   @db.VarChar(80)
+  updatedBy    String?
+  updatedAt    DateTime @updatedAt
+
+  @@map("software_maker")
+}

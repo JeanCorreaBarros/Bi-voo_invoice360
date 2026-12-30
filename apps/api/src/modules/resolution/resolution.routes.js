@@ -3,11 +3,11 @@ import { hasAnyPermission, hasPermission } from '../../middlewares/permission.mi
 import * as resolutionController from "./resolution.controller.js";
 import { auth } from "../../middlewares/auth.middleware.js";
 import { requireTenant } from "../../middlewares/tenant.middleware.js";
-import { requireModule } from "../../lib/subscription.js"
+import { requireAnyModule } from "../../lib/subscription.js"
 
 const router = express.Router();
 
-router.use(auth, requireTenant, requireModule("invoicing"));
+router.use(auth, requireTenant, requireAnyModule("invoicing", "pos"));
 
 router.post("/", hasPermission('resolution.manage'), resolutionController.create);
 router.get("/", hasAnyPermission('resolution.manage', 'invoice.create', 'pos.manage'), resolutionController.findAll);

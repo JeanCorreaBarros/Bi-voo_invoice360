@@ -25,8 +25,9 @@ export async function createInvoice(db, data) {
 
 // `alreadyDelivered`: la mercancía salió antes con remisiones, así que esta
 // factura no toca inventario. `savedAiu`: el AIU de la cotización que se factura.
+// `numbering`: el uso que debe tener la numeración (el POS también admite tiquetes).
 // Van aparte de `data` porque `data` llega del navegador.
-export async function createInvoiceCore(tx, data, { alreadyDelivered = false, savedAiu = null } = {}) {
+export async function createInvoiceCore(tx, data, { alreadyDelivered = false, savedAiu = null, numbering = 'INVOICE' } = {}) {
 
     // 0️⃣ VALIDAR USUARIO (la conexión ya está scopeada a esta empresa)
     const user = await tx.user.findUnique({
@@ -53,7 +54,7 @@ export async function createInvoiceCore(tx, data, { alreadyDelivered = false, sa
     // 2️⃣ GENERAR CONSECUTIVO
     // ===============================
 
-    const { number: nextNumber, resolution } = await takeNextNumber(tx, data.orderPrefix)
+    const { number: nextNumber, resolution } = await takeNextNumber(tx, data.orderPrefix, numbering)
 
     // ===============================
     // 3️⃣ CALCULAR FECHA VENCIMIENTO
@@ -507,7 +508,9 @@ export async function getInvoiceByNumber(db, prefix, orderId) {
 
 
 
-async function takeNextNumber(tx, prefix) {
+const NUMBERING_USE = { INVOICE: 'facturas', SUPPORT: 'documentos soporte', POS: 'tiquetes del punto de venta' }
+
+export async function takeNextNumber(tx, prefix, kind = 'INVOICE') {
 
   // Quien factura a la vez espera su turno: sin esto los dos tomaban el mismo número.
   await tx.$queryRaw`SELECT id FROM resolutions WHERE prefix = ${prefix} FOR UPDATE`
@@ -518,6 +521,9 @@ async function takeNextNumber(tx, prefix) {
 
   if (!resolution)
     throw new Error(`No existe resolución para prefijo ${prefix}`)
+
+  if (![].concat(kind).includes(resolution.kind))
+    throw new Error(`La numeración ${prefix} es de ${NUMBERING_USE[resolution.kind]}: elige otra`)
 
   if (!resolution.active)
     throw new Error(`La resolución ${prefix} está inactiva`)

@@ -6,16 +6,17 @@ import { Pencil, Plus } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { errorText } from "@/components/opening-balances"
-import { FIELD, LABEL } from "@/components/party-fields"
+import { FIELD, LABEL, SelectField } from "@/components/party-fields"
+import { useHasModule } from "@/lib/access"
 import { apiJson } from "@/lib/api-client"
 import { formatDay, today } from "@/lib/dates"
 
 type Resolution = {
-  id: number; prefix: string; currentNumber: number; fromNumber: number; toNumber: number; active: boolean
+  id: number; kind: string; prefix: string; currentNumber: number; fromNumber: number; toNumber: number; active: boolean
   resolutionNumber: string | null; resolutionDate: string | null; validFrom: string | null; validTo: string | null; technicalKey: string | null
 }
 
-const EMPTY = { prefix: "", fromNumber: "1", toNumber: "5000", resolutionNumber: "", resolutionDate: "", validFrom: "", validTo: "", technicalKey: "", active: true }
+const EMPTY = { kind: "INVOICE", prefix: "", fromNumber: "1", toNumber: "5000", resolutionNumber: "", resolutionDate: "", validFrom: "", validTo: "", technicalKey: "", active: true }
 const day = (iso: string | null) => iso?.slice(0, 10) ?? ""
 
 function warning(r: Resolution): string | null {
@@ -33,6 +34,9 @@ function warning(r: Resolution): string | null {
 
 /** Prefijos y autorizaciones de numeración de la DIAN. */
 export function ResolutionsSettings() {
+  const hasDocuments = useHasModule("documents")
+  const hasPos = useHasModule("pos")
+  const uses = [["INVOICE", "Facturas"], ...(hasPos ? [["POS", "Tiquetes POS electrónicos"]] : []), ...(hasDocuments ? [["SUPPORT", "Documentos soporte (compras a quien no factura)"]] : [])]
   const [items, setItems] = useState<Resolution[] | null>(null)
   const [error, setError] = useState("")
   const [editing, setEditing] = useState<Resolution | "new" | null>(null)
@@ -44,7 +48,7 @@ export function ResolutionsSettings() {
 
   const open = (r: Resolution | "new") => {
     setForm(r === "new" ? EMPTY : {
-      prefix: r.prefix, fromNumber: String(r.fromNumber), toNumber: String(r.toNumber), active: r.active,
+      kind: r.kind, prefix: r.prefix, fromNumber: String(r.fromNumber), toNumber: String(r.toNumber), active: r.active,
       resolutionNumber: r.resolutionNumber ?? "", technicalKey: r.technicalKey ?? "",
       resolutionDate: day(r.resolutionDate), validFrom: day(r.validFrom), validTo: day(r.validTo),
     })
@@ -65,7 +69,7 @@ export function ResolutionsSettings() {
     finally { setSaving(false) }
   }
 
-  const input = (key: Exclude<keyof typeof EMPTY, "active">, label: string, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
+  const input = (key: Exclude<keyof typeof EMPTY, "active" | "kind">, label: string, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
     <div>
       <label htmlFor={`res-${key}`} className={LABEL}>{label}</label>
       <input id={`res-${key}`} value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} className={FIELD} {...props} />
@@ -78,7 +82,7 @@ export function ResolutionsSettings() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-gray-600 max-w-xl">Con qué prefijo y números facturas. Copia los datos de la autorización de numeración que te entrega la DIAN.</p>
+        <p className="text-sm text-gray-600 max-w-xl">Con qué prefijo y números facturas{hasPos && ", haces tiquetes"}{hasDocuments && " y documentos soporte"}. Copia los datos de la autorización de numeración que te entrega la DIAN.</p>
         <Button onClick={() => open("new")} className="bg-[hsl(209,79%,27%)] hover:bg-[hsl(209,79%,32%)] text-white"><Plus className="h-4 w-4 mr-1.5" />Nueva numeración</Button>
       </div>
 
@@ -92,8 +96,10 @@ export function ResolutionsSettings() {
                 <div className="min-w-0">
                   <p className="font-bold text-gray-900">{r.prefix}
                     <span className={`ml-2 px-2 py-0.5 rounded-full text-xs font-semibold ${r.active ? "bg-emerald-100 text-emerald-700" : "bg-gray-100 text-gray-600"}`}>{r.active ? "Activa" : "Inactiva"}</span>
+                    {r.kind === "SUPPORT" && <span className="ml-2 px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-100 text-blue-800">Documento soporte</span>}
+                    {r.kind === "POS" && <span className="ml-2 px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-100 text-blue-800">Tiquetes POS</span>}
                   </p>
-                  <p className="text-sm text-gray-600 mt-1">Del {r.fromNumber} al {r.toNumber}. Sigue la {r.prefix}-{Math.max(r.currentNumber + 1, r.fromNumber)}.</p>
+                  <p className="text-sm text-gray-600 mt-1">Del {r.fromNumber} al {r.toNumber}. Sigue {r.kind === "INVOICE" ? "la" : "el"} {r.prefix}-{Math.max(r.currentNumber + 1, r.fromNumber)}.</p>
                   <p className="text-sm text-gray-600">
                     {r.resolutionNumber
                       ? <>Autorización {r.resolutionNumber}{r.resolutionDate && ` del ${formatDay(r.resolutionDate)}`}{r.validTo && `, vigente hasta ${formatDay(r.validTo)}`}</>
@@ -115,6 +121,7 @@ export function ResolutionsSettings() {
             <DialogDescription>El número, las fechas y la clave técnica están en la autorización de la DIAN. Si aún no la tienes, déjalos en blanco.</DialogDescription>
           </DialogHeader>
           <form onSubmit={save} className="space-y-4">
+            {(editing === "new" || (editing && editing.currentNumber < editing.fromNumber)) && uses.length > 1 && <SelectField label="¿Para qué es?" value={form.kind} options={uses} onChange={(kind) => setForm({ ...form, kind: kind || "INVOICE" })} />}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               {input("prefix", "Prefijo", { required: true, maxLength: 10, placeholder: "FV" })}
               {input("fromNumber", "Desde", { required: true, type: "number", min: 1 })}
@@ -126,11 +133,11 @@ export function ResolutionsSettings() {
               {input("validFrom", "Vigente desde", { type: "date" })}
               {input("validTo", "Vigente hasta", { type: "date" })}
             </div>
-            {input("technicalKey", "Clave técnica (opcional)", { autoComplete: "off" })}
+            {form.kind === "INVOICE" && input("technicalKey", "Clave técnica (opcional)", { autoComplete: "off" })}
             {editing !== "new" && (
               <label className="flex items-center gap-2 text-sm text-gray-800">
                 <input type="checkbox" checked={form.active} onChange={(e) => setForm({ ...form, active: e.target.checked })} className="h-4 w-4" />
-                Activa: se puede facturar con ella
+                Activa: se puede usar
               </label>
             )}
             <DialogFooter>

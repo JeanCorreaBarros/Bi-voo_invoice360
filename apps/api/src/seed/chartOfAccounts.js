@@ -77,6 +77,9 @@ const PUC = [
   { code: '23', name: 'Cuentas por Pagar', type: 'LIABILITY', nature: 'CREDIT', level: 2, parentCode: '2', allowsEntries: false },
   { code: '233595', name: 'Cuentas por Pagar Varias', type: 'LIABILITY', nature: 'CREDIT', level: 3, parentCode: '23', allowsEntries: true },
   { code: '236005', name: 'Costos y Gastos por Pagar', type: 'LIABILITY', nature: 'CREDIT', level: 3, parentCode: '23', allowsEntries: true },
+  { code: '236595', name: 'Retención en la Fuente por Pagar', type: 'LIABILITY', nature: 'CREDIT', level: 3, parentCode: '23', allowsEntries: true },
+  { code: '236705', name: 'IVA Retenido por Pagar (ReteIVA)', type: 'LIABILITY', nature: 'CREDIT', level: 3, parentCode: '23', allowsEntries: true },
+  { code: '236805', name: 'Industria y Comercio Retenido por Pagar (ReteICA)', type: 'LIABILITY', nature: 'CREDIT', level: 3, parentCode: '23', allowsEntries: true },
   { code: '237006', name: 'Retención y Aportes de Nómina', type: 'LIABILITY', nature: 'CREDIT', level: 3, parentCode: '23', allowsEntries: true },
 
   { code: '24', name: 'Impuestos, Gravámenes y Tasas', type: 'LIABILITY', nature: 'CREDIT', level: 2, parentCode: '2', allowsEntries: false },
@@ -145,6 +148,7 @@ const PUC = [
   { code: '511006', name: 'Aportes a EPS', type: 'EXPENSE', nature: 'DEBIT', level: 3, parentCode: '51', allowsEntries: true },
   { code: '512006', name: 'Aportes a Fondos de Pensiones y Cesantías', type: 'EXPENSE', nature: 'DEBIT', level: 3, parentCode: '51', allowsEntries: true },
   { code: '513506', name: 'Arrendamientos', type: 'EXPENSE', nature: 'DEBIT', level: 3, parentCode: '51', allowsEntries: true },
+  { code: '513595', name: 'Otros Servicios', type: 'EXPENSE', nature: 'DEBIT', level: 3, parentCode: '51', allowsEntries: true },
   { code: '514006', name: 'Contribuciones y Afiliaciones', type: 'EXPENSE', nature: 'DEBIT', level: 3, parentCode: '51', allowsEntries: true },
   { code: '515206', name: 'Depreciación de Propiedades, Planta y Equipo', type: 'EXPENSE', nature: 'DEBIT', level: 3, parentCode: '51', allowsEntries: true },
   { code: '516006', name: 'Diversos', type: 'EXPENSE', nature: 'DEBIT', level: 3, parentCode: '51', allowsEntries: true },

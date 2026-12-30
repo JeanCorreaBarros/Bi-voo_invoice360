@@ -2,11 +2,11 @@ import { Router } from 'express'
 import { auth } from '../../middlewares/auth.middleware.js'
 import { requireTenant } from '../../middlewares/tenant.middleware.js'
 import { hasAnyPermission, hasPermission } from '../../middlewares/permission.middleware.js'
-import { requireModule } from '../../lib/subscription.js'
+import { requireAnyModule } from '../../lib/subscription.js'
 import * as service from './electronicInvoicing.service.js'
 
 const router = Router()
-router.use(auth, requireTenant, requireModule('invoicing'))
+router.use(auth, requireTenant, requireAnyModule('invoicing', 'pos'))
 
 const handle = (action) => async (req, res) => {
   try {

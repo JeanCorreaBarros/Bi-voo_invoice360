@@ -1,6 +1,6 @@
 "use client"
 
-import { NoteActions, type NoteDian } from "@/components/note-actions"
+import { NoteActions, useNoteSending, type NoteDian } from "@/components/note-actions"
 import { InvoicePicker, type PickedInvoice } from "@/components/invoice-picker"
 import { useCan } from "@/lib/access"
 import { apiJson } from "@/lib/api-client"
@@ -50,14 +50,17 @@ function CreateDialog({ onCreated }: { onCreated: () => void }) {
   const invoiceId = invoice?.id
   const [reason, setReason] = useState("")
   const [lines, setLines] = useState<(Returnable & { quantity: string })[]>([])
+  // Solo en ventas del punto de venta: el dinero puede salir de la caja.
+  const [posSale, setPosSale] = useState<{ due: number; paid: number; shiftOpen: boolean } | null>(null)
+  const [refundCash, setRefundCash] = useState(false)
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
-    setLines([])
+    setLines([]); setPosSale(null); setRefundCash(false)
     if (!invoiceId) return
     let current = true
     apiJson(`credit-notes/invoice/${invoiceId}`)
-      .then((r) => current && setLines(r.data.map((l: Returnable) => ({ ...l, quantity: "" }))))
+      .then((r) => { if (current) { setLines(r.data.map((l: Returnable) => ({ ...l, quantity: "" }))); setPosSale(r.posSale) } })
       .catch((err) => toast.error(err.message))
     return () => { current = false }
   }, [invoiceId])
@@ -68,6 +71,8 @@ function CreateDialog({ onCreated }: { onCreated: () => void }) {
   const totals = sumLines(lines.map((l) => ({ net: share(l.net, l, Number(l.quantity) || 0), tax: share(l.tax, l, Number(l.quantity) || 0), taxKind: l.taxKind, taxPercent: 0 })))
   const available = (l: Returnable) => Math.round((l.sold - l.returned) * 100) / 100
   const overLimit = lines.some((l) => Number(l.quantity) > available(l))
+
+  const toRefund = posSale ? Math.max(0, Math.round((posSale.paid - (posSale.due - totals.total)) * 100) / 100) : 0
 
   const submit = async () => {
     const items = lines.filter((l) => Number(l.quantity) > 0).map((l) => ({ productId: l.productId, quantity: Number(l.quantity) }))
@@ -81,11 +86,12 @@ function CreateDialog({ onCreated }: { onCreated: () => void }) {
       const res = await fetch(`${apiBase}credit-notes`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: token ? `Bearer ${token}` : "" },
-        body: JSON.stringify({ invoiceId: invoiceId, reason, items }),
+        body: JSON.stringify({ invoiceId: invoiceId, reason, items, refundCash: refundCash && toRefund > 0 }),
       })
       const result = await res.json()
       if (!res.ok || !result.ok) throw new Error(result?.message || "No se pudo crear la nota crédito")
       toast.success("Nota crédito creada: la mercancía volvió al inventario y la factura quedó ajustada")
+      if (result.data.refunded > 0) toast(`Entrega ${money(result.data.refunded)} en efectivo al cliente: ya se descontó de la caja`, { duration: 9000 })
       if (result.data.refundDue > 0) toast(`La factura ya estaba pagada: quedan ${money(result.data.refundDue)} a favor del cliente`, { duration: 9000 })
       setInvoice(null); setReason(""); setLines([])
       setOpen(false)
@@ -145,6 +151,13 @@ function CreateDialog({ onCreated }: { onCreated: () => void }) {
             </div>
           )}
 
+          {toRefund > 0 && (posSale!.shiftOpen ? (
+            <label className="flex items-start gap-2.5 rounded-xl border border-gray-200 p-3 text-sm text-gray-800 cursor-pointer">
+              <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0" checked={refundCash} onChange={(e) => setRefundCash(e.target.checked)} />
+              <span>Devolver {money(toRefund)} en efectivo<span className="block text-xs text-gray-500">Sale de la caja del turno abierto. Si no lo marcas, queda a favor del cliente.</span></span>
+            </label>
+          ) : <p className="text-xs text-gray-600">Para devolver {money(toRefund)} en efectivo abre primero el turno de caja en el POS. Si sigues, queda a favor del cliente.</p>)}
+
           <div className="space-y-1.5">
             <Label className="text-[11px] font-bold text-gray-500 uppercase tracking-widest">Motivo</Label>
             <Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Ej: devolución por producto defectuoso" className="h-11" />
@@ -181,10 +194,7 @@ export default function NotasCreditoPage() {
   }
 
   useEffect(() => { fetchNotes() }, [])
-  const [canSendDian, setCanSendDian] = useState(false)
-  useEffect(() => {
-    if (can("document.manage")) apiJson("dian/outbox").then((r) => setCanSendDian(r.data.mode === "OWN_SOFTWARE" && r.data.environment === "PRODUCTION")).catch(() => {})
-  }, [])
+  const canSendDian = useNoteSending()
 
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col">
@@ -227,7 +237,7 @@ export default function NotasCreditoPage() {
                       <td className="px-5 py-3 text-sm font-bold text-red-600 whitespace-nowrap">-{money(n.amount)}</td>
                       <td className="px-5 py-3 text-xs text-gray-400 whitespace-nowrap">{new Date(n.createdAt).toLocaleDateString("es-CO")}</td>
                       <td className="px-5 py-3 text-xs text-gray-500">{n.user?.name || "—"}</td>
-                      <td className="px-3 py-3"><NoteActions kind="credito" note={n} canSend={canSendDian} onChanged={fetchNotes} /></td>
+                      <td className="px-3 py-3"><NoteActions kind="credito" note={n} canSend={canSendDian(n.invoice.orderPrefix)} onChanged={fetchNotes} /></td>
                     </tr>
                   ))}
                 </tbody>

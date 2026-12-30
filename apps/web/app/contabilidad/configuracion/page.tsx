@@ -41,6 +41,15 @@ const FIELD_GROUPS: { title: string; fields: { key: string; label: string }[] }[
     fields: [{ key: "accountsPayableAccountId", label: "Proveedores" }],
   },
   {
+    title: "Documento soporte y retenciones que le haces al vendedor",
+    fields: [
+      { key: "supportExpenseAccountId", label: "Gasto de los documentos soporte" },
+      { key: "retefuentePayableAccountId", label: "Retención en la fuente por pagar" },
+      { key: "reteicaPayableAccountId", label: "ReteICA por pagar" },
+      { key: "reteivaPayableAccountId", label: "ReteIVA por pagar" },
+    ],
+  },
+  {
     title: "Tesorería",
     fields: [
       { key: "cashAccountId", label: "Caja" },

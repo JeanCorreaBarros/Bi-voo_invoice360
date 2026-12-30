@@ -70,8 +70,13 @@ async function loadData(db, year) {
       select: { id: true, supplierNit: true, supplierName: true, date: true, subtotal: true, tax: true, consumptionTax: true, total: true, openingBalanceId: true, payments: { select: { amount: true, createdAt: true } } }
     }),
     db.supportDocument.findMany({
-      where: { status: { not: 'CANCELLED' }, date: { gte: from, ...upTo } },
-      select: { id: true, supplierNit: true, supplierName: true, date: true, subtotal: true, tax: true, details: { select: { product: { select: { type: true } } } } }
+      // El que respalda una compra no se cuenta otra vez.
+      where: { status: { not: 'CANCELLED' }, purchaseId: null, date: upTo },
+      select: {
+        id: true, supplierNit: true, supplierName: true, date: true, subtotal: true, tax: true, retefuente: true, reteica: true, reteiva: true, expenseAccountId: true,
+        details: { select: { product: { select: { type: true } } } },
+        adjustments: { where: { status: 'ACTIVE' }, select: { subtotal: true, tax: true, retefuente: true, reteiva: true, createdAt: true } }
+      }
     }),
     db.journalEntry.findMany({
       where: { status: 'POSTED', source: 'MANUAL', date: upTo },
@@ -106,7 +111,7 @@ async function loadData(db, year) {
       JOIN "JournalEntry" e ON e.id = l."journalEntryId" AND e.status = 'POSTED' AND e.source <> 'CLOSING'
       JOIN "Account" a ON a.id = l."accountId" AND a.code LIKE '4%'
       WHERE EXTRACT(YEAR FROM e.date AT TIME ZONE 'UTC')::int = ${year}::int`,
-    db.journalEntry.findMany({ where: { status: 'POSTED', source: { in: ['INVOICE', 'PURCHASE'] }, date: { gte: from, ...upTo } }, select: { source: true, sourceId: true } })
+    db.journalEntry.findMany({ where: { status: 'POSTED', source: { in: ['INVOICE', 'PURCHASE', 'SUPPORT_DOCUMENT'] }, date: { gte: from, ...upTo } }, select: { source: true, sourceId: true } })
   ])
   return { invoices, purchases, supports, entries, accounts: new Map(accounts.map((a) => [a.id, a])), settings, balances, ledgerIncome: income[0].value, posted: new Set(posted.map((p) => `${p.source} ${p.sourceId}`)), inYear, notAfter }
 }
@@ -196,6 +201,13 @@ function addCost(ledger, key, concept, { net, iva, consumption = 0 }, toCost) {
   if (iva > 0 && !toCost) ledger.add('1005', '', key, { iva, ivaReturns: 0 })
 }
 
+function addSupport(ledger, key, concept, { net, iva, retefuente, reteiva }, { toCost, abroad }) {
+  ledger.add('1001', concept.slice(0, 4), key, {
+    [concept.endsWith('N') ? 'nonDeductible' : 'deductible']: net, ivaCost: toCost ? iva : 0, withheldIncome: retefuente, [abroad ? 'withheldIvaForeign' : 'withheldIva']: reteiva
+  })
+  if (iva > 0 && !toCost) ledger.add('1005', '', key, { iva, ivaReturns: 0 })
+}
+
 function addPurchases(ledger, parties, data, review, manualExpenses) {
   const toCost = Boolean(data.settings?.purchaseTaxToCost)
   for (const purchase of data.purchases) {
@@ -211,13 +223,24 @@ function addPurchases(ledger, parties, data, review, manualExpenses) {
 
   let repeated = 0
   for (const doc of data.supports) {
-    if (!data.inYear(doc.date)) continue
+    const notes = doc.adjustments.filter((a) => data.inYear(a.createdAt))
+    const isThisYear = data.inYear(doc.date)
+    if (!isThisYear && !notes.length) continue
     const key = parties.see(doc.supplierNit, doc.supplierName)
-    // Un documento soporte no crea comprobante: si alguien lo hizo a mano, ya está contado.
-    const same = manualExpenses.findIndex((e) => e.key === key && key && [n(doc.subtotal), n(doc.subtotal) + n(doc.tax)].some((value) => Math.abs(value - e.value) <= 1))
+    // Sin comprobante propio, alguien pudo hacerlo a mano: entonces ya está contado.
+    const same = !isThisYear || data.posted.has(`SUPPORT_DOCUMENT ${doc.id}`) ? -1 : manualExpenses.findIndex((e) => e.key === key && key && [n(doc.subtotal), n(doc.subtotal) + n(doc.tax)].some((value) => Math.abs(value - e.value) <= 1))
     if (same >= 0) { manualExpenses.splice(same, 1); repeated++; continue }
     const goods = doc.details.length > 0 && doc.details.every((d) => d.product && d.product.type !== 'SERVICE')
-    addCost(ledger, key, goods ? '5007' : '5004', { net: n(doc.subtotal), iva: n(doc.tax) }, toCost)
+    const chosen = doc.expenseAccountId && data.accounts.get(doc.expenseAccountId)
+    const own = chosen && conceptOf(chosen)
+    const concept = own && own !== 'NONE' && formatOf(own.slice(0, 4)) === '1001' ? own : goods ? '5007' : '5004'
+    const how = { toCost, abroad: Boolean(key) && parties.livesAbroad(key) }
+    if (isThisYear) addSupport(ledger, key, concept, { net: n(doc.subtotal), iva: n(doc.tax), ...withholdingAmounts(doc, { base: n(doc.subtotal), tax: n(doc.tax) }) }, how)
+    // La nota del mismo año baja la compra; el IVA que se devuelve se reporta aparte.
+    for (const note of notes) {
+      addSupport(ledger, key, concept, { net: -n(note.subtotal), iva: toCost ? -n(note.tax) : 0, retefuente: -n(note.retefuente), reteiva: -n(note.reteiva) }, how)
+      if (!toCost && n(note.tax) > 0) ledger.add('1006', '', key, { iva: 0, ivaReturns: n(note.tax), consumption: 0 })
+    }
   }
   if (repeated) review.push({ level: 'info', title: 'Documentos soporte que ya tenían comprobante', detail: `${repeated === 1 ? 'Uno coincide' : `${repeated} coinciden`} en tercero y valor con un comprobante manual. Cada pago se cuenta una sola vez.`, href: '/documento-soporte' })
 }
@@ -321,7 +344,8 @@ function addEntries(ledger, entries, data, manual, loose) {
 function addBalances(ledger, parties, data, balances, loose) {
   for (const row of data.balances) {
     const account = data.accounts.get(row.accountId)
-    const key = parties.see(row.nit, row.name)
+    // Lo retenido en un documento soporte lleva al vendedor, pero se le debe a la DIAN.
+    const key = isWithheldIncome(account) || isWithheldIva(account) ? null : parties.see(row.nit, row.name)
     const id = `${account.id}|${key ?? NONE}`
     balances.set(id, { account, key, value: round2((balances.get(id)?.value ?? 0) + row.value) })
   }
@@ -440,7 +464,7 @@ export async function buildExogena(db, options) {
   const declared = round2(income.income - income.returns)
   const accounted = round2(data.ledgerIncome)
   if (year !== FORMAT_YEAR) review.unshift({ level: 'warning', title: `Los formatos son los del año gravable ${FORMAT_YEAR}`, detail: `Confirma con tu contador si las versiones y los conceptos de ${year} son los mismos.` })
-  if (people.foreign.length) review.push({ level: 'warning', title: 'Terceros del exterior', detail: `Bi360 no guarda su país: corrígelo en el archivo. ${people.foreign.slice(0, 8).join(', ')}.` })
+  if (people.foreign.length) review.push({ level: 'warning', title: 'Terceros del exterior', detail: `El código de su país no sale en el archivo: escríbelo antes de cargarlo. ${people.foreign.slice(0, 8).join(', ')}.` })
   if (people.persons) review.push({ level: 'info', title: 'Nombres y apellidos', detail: `Hay ${people.persons === 1 ? 'una persona natural' : `${people.persons} personas naturales`}. Bi360 separa el nombre tomando las dos últimas palabras como apellidos: revísalo en el archivo.` })
   if (formats.find((f) => f.code === '1003').rows.some((r) => r.base === 0)) review.push({ level: 'warning', title: 'Retenciones sin base', detail: 'Las que registraste en un comprobante no dicen sobre qué valor se calcularon. Escribe la base con el certificado del cliente.', href: '/contabilidad/comprobantes' })
 

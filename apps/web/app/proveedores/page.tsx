@@ -8,9 +8,9 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
 import toast from "react-hot-toast"
 import { MobileBottomNav } from "@/components/mobile-bottom-nav"
-import { PartyFields, emptyParty, partyFrom, type PartyExtra } from "@/components/party-fields"
+import { VendorFields, emptyVendor, vendorFrom, type VendorExtra } from "@/components/party-fields"
 
-interface Supplier extends Partial<PartyExtra> {
+interface Supplier extends Partial<VendorExtra> {
   id: string
   name: string
   nit: string
@@ -22,7 +22,7 @@ interface Supplier extends Partial<PartyExtra> {
   updatedAt: string
 }
 
-interface CreateModalState extends PartyExtra {
+interface CreateModalState extends VendorExtra {
   name: string
   nit: string
   email: string
@@ -41,7 +41,7 @@ function CreateSupplierModal({ isOpen, onClose, onSupplierCreated }: { isOpen: b
     email: "",
     phone: "",
     address: "",
-    ...emptyParty,
+    ...emptyVendor,
   })
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -67,7 +67,7 @@ function CreateSupplierModal({ isOpen, onClose, onSupplierCreated }: { isOpen: b
       toast.success("Proveedor creado exitosamente")
       onSupplierCreated()
       onClose()
-      setForm({ name: "", nit: "", email: "", phone: "", address: "", ...emptyParty })
+      setForm({ name: "", nit: "", email: "", phone: "", address: "", ...emptyVendor })
     } catch (err: any) {
       toast.error(err.message || "Error al crear proveedor")
     } finally {
@@ -168,7 +168,7 @@ function CreateSupplierModal({ isOpen, onClose, onSupplierCreated }: { isOpen: b
                 </div>
               </div>
               <div className="md:col-span-2">
-                <PartyFields nit={form.nit} value={form} onChange={(v) => setForm({ ...form, ...v })} />
+                <VendorFields nit={form.nit} value={form} onChange={(v) => setForm({ ...form, ...v })} />
               </div>
             </div>
           </div>
@@ -195,7 +195,7 @@ function EditSupplierModal({ isOpen, supplier, onClose, onSupplierUpdated }: { i
     email: "",
     phone: "",
     address: "",
-    ...emptyParty,
+    ...emptyVendor,
   })
 
   useEffect(() => {
@@ -206,7 +206,7 @@ function EditSupplierModal({ isOpen, supplier, onClose, onSupplierUpdated }: { i
         email: supplier.email ?? "",
         phone: supplier.phone ?? "",
         address: supplier.address ?? "",
-        ...partyFrom(supplier),
+        ...vendorFrom(supplier),
       })
     }
   }, [supplier])
@@ -335,7 +335,7 @@ function EditSupplierModal({ isOpen, supplier, onClose, onSupplierUpdated }: { i
                 </div>
               </div>
               <div className="md:col-span-2">
-                <PartyFields nit={form.nit} value={form} onChange={(v) => setForm({ ...form, ...v })} />
+                <VendorFields nit={form.nit} value={form} onChange={(v) => setForm({ ...form, ...v })} />
               </div>
             </div>
           </div>

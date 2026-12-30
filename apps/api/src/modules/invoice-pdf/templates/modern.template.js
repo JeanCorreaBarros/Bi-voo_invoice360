@@ -1,4 +1,4 @@
-import { dianFooter, formatDate, formatMoney, paymentBlock, percent, taxRows, withheldOf } from "./shared.js"
+import { companyBlock, documentTitle, dianFooter, formatDate, formatMoney, paymentBlock, percent, quantityText, taxRows, withheldOf } from "./shared.js"
 
 export function modernTemplate(doc, invoice, logo, qrImage) {
 
@@ -14,7 +14,7 @@ export function modernTemplate(doc, invoice, logo, qrImage) {
 
   doc.fillColor('white')
   doc.fontSize(18)
-  doc.text(invoice.dian ? 'FACTURA ELECTRÓNICA DE VENTA' : 'FACTURA DE VENTA', 40, 25)
+  doc.text(documentTitle(invoice), 40, 25)
   doc.fillColor('black')
 
   /* =====================================================
@@ -32,71 +32,9 @@ export function modernTemplate(doc, invoice, logo, qrImage) {
      corrida a la izquierda del centro real)
   ===================================================== */
 
-  let companyY = 85
-  const companyBoxWidth = 320
-  const companyBoxX = (pageWidth - companyBoxWidth) / 2
-
-  doc.font('Helvetica-Bold')
-
-  if (invoice.company?.tradeName) {
-    doc.fontSize(12)
-    doc.text(invoice.company.tradeName, companyBoxX, companyY, {
-      width: companyBoxWidth,
-      align: "center"
-    })
-    companyY += 14
-  }
-
-  if (invoice.company?.businessName) {
-    doc.fontSize(10)
-    doc.text(invoice.company.businessName, companyBoxX, companyY, {
-      width: companyBoxWidth,
-      align: "center"
-    })
-    companyY += 12
-  }
-
+  const companyBoxWidth = 310
+  companyBlock(doc, invoice.company, (pageWidth - companyBoxWidth) / 2, 78, companyBoxWidth)
   doc.font('Helvetica')
-  doc.fontSize(9)
-
-  if (invoice.company?.nit) {
-
-    const dv = invoice.company.dv
-      ? `-${invoice.company.dv}`
-      : ''
-
-    doc.text(`NIT: ${invoice.company.nit}${dv}`, companyBoxX, companyY, {
-      width: companyBoxWidth,
-      align: "center"
-    })
-
-    companyY += 10
-  }
-
-  if (invoice.company?.email) {
-    doc.text(`Email: ${invoice.company.email}`, companyBoxX, companyY, {
-      width: companyBoxWidth,
-      align: "center"
-    })
-    companyY += 10
-  }
-
-  if (invoice.company?.phone) {
-    doc.text(`Teléfono: ${invoice.company.phone}`, companyBoxX, companyY, {
-      width: companyBoxWidth,
-      align: "center"
-    })
-    companyY += 10
-  }
-
-  if (invoice.company?.address) {
-    doc.text(`Dirección: ${invoice.company.address}`, companyBoxX, companyY, {
-      width: companyBoxWidth,
-      align: "center"
-    })
-    companyY += 12
-  }
-
 
   /* =====================================================
      INFO FACTURA
@@ -164,7 +102,7 @@ export function modernTemplate(doc, invoice, logo, qrImage) {
   invoice.details.forEach(item => {
 
     // Una descripción larga no se parte entre dos hojas.
-    const height = doc.fontSize(9).heightOfString(item.itemName || '', { width: 200 })
+    const height = doc.fontSize(9).heightOfString(item.itemName || '', { width: 190 })
     if (y > 700 || y + height > 760) {
 
       doc.addPage()
@@ -194,14 +132,14 @@ export function modernTemplate(doc, invoice, logo, qrImage) {
 
     doc.fontSize(9)
 
-    doc.text(description, 50, y, { width: 200 })
-    doc.text(quantity.toFixed(2), 260, y, { width: 40, align: 'right' })
+    doc.text(description, 50, y, { width: 190 })
+    doc.text(quantityText(item), 243, y, { width: 62, align: 'right' })
     doc.text(formatMoney(price), 310, y, { width: 60, align: 'right' })
     doc.text(formatMoney(discount), 380, y, { width: 60, align: 'right' })
     doc.text(formatMoney(ivaItem), 450, y, { width: 60, align: 'right' })
     doc.text(formatMoney(totalLinea), 510, y, { width: 60, align: 'right' })
 
-    y += Math.max(22, doc.heightOfString(description, { width: 200 }) + 8)
+    y += Math.max(22, doc.heightOfString(description, { width: 190 }) + 8)
 
   })
 

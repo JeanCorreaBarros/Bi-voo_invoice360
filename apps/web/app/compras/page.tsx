@@ -1,7 +1,8 @@
 "use client"
 
+import Link from "next/link"
 import { formatDay } from "@/lib/dates"
-import { useCan } from "@/lib/access"
+import { useCan, useHasModule } from "@/lib/access"
 import { apiJson } from "@/lib/api-client"
 import { DEFAULT_TAX_CODE, readTax, sumLines, taxCode, taxLabel, taxRows, type TaxKind } from "@/lib/tax"
 import { TaxSelect } from "@/components/tax-fields"
@@ -88,6 +89,7 @@ interface Purchase {
   total: string | number
   status: string
   openingBalanceId?: number | null
+  supportDocuments?: { id: number; prefix: string | null; number: number | null }[]
   createdAt: string
   date?: string
 }
@@ -107,6 +109,20 @@ interface CreateModalState {
 const CancelledBadge = () => <span className="px-2 py-0.5 bg-red-100 text-red-700 rounded-full text-xs font-semibold">Anulada</span>
 
 const canCancel = (p: Purchase) => p.status !== "CANCELLED" && !p.openingBalanceId
+/** Compra a quien no factura: enlaza su documento soporte, o deja hacerlo. */
+function SupportLink({ purchase, className = "" }: { purchase: Purchase; className?: string }) {
+  const can = useCan()
+  const hasDocuments = useHasModule("documents")
+  if (!can("document.read") || !hasDocuments || purchase.status === "CANCELLED" || purchase.openingBalanceId) return null
+  const doc = purchase.supportDocuments?.[0]
+  if (!doc && !can("document.manage")) return null
+  return (
+    <Link href={doc ? `/documento-soporte?ver=${doc.id}` : `/documento-soporte?compra=${purchase.id}`} title={doc ? undefined : "Si el proveedor no está obligado a facturar"}
+      className={`flex items-center gap-1 text-sm font-medium text-gray-700 hover:text-gray-900 ${className}`}>
+      <FileText className="h-4 w-4 shrink-0" /> {doc ? `Soporte ${doc.number ? `${doc.prefix}-${doc.number}` : "en borrador"}` : "Documento soporte"}
+    </Link>
+  )
+}
 const isEditable = (p: Purchase) => p.status === "DRAFT" && !p.openingBalanceId
 
 // Componente de tarjeta para mobile
@@ -158,6 +174,7 @@ function PurchaseCard({ purchase, onEdit, onCancel }: { purchase: Purchase; onEd
         </div>
       </div>
 
+      <SupportLink purchase={purchase} className="py-1" />
       {can("purchase.manage") && canCancel(purchase) && <div className="pt-2 border-t flex gap-2">
         {isEditable(purchase) && <button
           onClick={() => onEdit(purchase)}
@@ -1079,6 +1096,7 @@ export default function ComprasPage() {
                           </td>
                           <td className="px-6 py-4">
                             {purchase.status === "CANCELLED" && <CancelledBadge />}
+                            <SupportLink purchase={purchase} className="mb-2 whitespace-nowrap" />
                             {can("purchase.manage") && canCancel(purchase) && <div className="flex items-center gap-4">
                               {isEditable(purchase) && <button onClick={() => { setSelectedPurchase(purchase); setIsEditModalOpen(true) }} className="text-blue-600 hover:text-blue-800 flex items-center gap-1 font-medium">
                                 <Edit2 className="h-4 w-4" />Editar

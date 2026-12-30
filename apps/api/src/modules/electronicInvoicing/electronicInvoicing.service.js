@@ -1,7 +1,8 @@
 import { encrypt } from '../../lib/crypto.js'
 import { missingCustomerData, verificationDigit } from '../../lib/parties.js'
 import { toBusinessDay } from '../../lib/dates.js'
-import { certificateInfo, documentsOf } from '../dian/dian.service.js'
+import { POS_TEST_NUMBERING, softwareMaker } from '../dian/posSource.js'
+import { certificateInfo, documentsOf, isTicket, SUPPORT_TEST_NUMBERING } from '../dian/dian.service.js'
 
 // Un CUFE real son 96 caracteres hexadecimales (SHA-384).
 export const isCufe = (value) => /^[0-9a-f]{96}$/i.test(value ?? '')
@@ -27,8 +28,29 @@ export async function getSettings(db) {
     testApprovedAt: s.testApprovedAt ?? null,
     productionAt: s.productionAt ?? null,
     updatedAt: s.updatedAt ?? null,
+    support: {
+      environment: s.supportEnvironment ?? 'TEST', softwareId: s.supportSoftwareId ?? null, hasPin: Boolean(s.supportPinCiphertext), testSetId: s.supportTestSetId ?? null,
+      numbering: s.supportTestNumbering ?? SUPPORT_TEST_NUMBERING, testApprovedAt: s.supportTestApprovedAt ?? null
+    },
+    pos: {
+      environment: s.posEnvironment ?? 'TEST', softwareId: s.posSoftwareId ?? null, hasPin: Boolean(s.posPinCiphertext), testSetId: s.posTestSetId ?? null,
+      numbering: s.posTestNumbering ?? POS_TEST_NUMBERING, testApprovedAt: s.posTestApprovedAt ?? null, makerReady: Boolean(await softwareMaker())
+    },
     checklist: await buildChecklist(db, s)
   }
+}
+
+function testNumbering(value) {
+  const day = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v ?? '') ? v : null)
+  const numbering = {
+    number: String(value?.number ?? '').trim(), prefix: String(value?.prefix ?? '').trim().toUpperCase(),
+    first: Number(value?.first), last: Number(value?.last), from: day(value?.from), to: day(value?.to)
+  }
+  if (!/^\d{5,20}$/.test(numbering.number) || !/^[A-Z0-9]{1,10}$/.test(numbering.prefix) || !Number.isInteger(numbering.first) || numbering.first < 1
+    || !Number.isInteger(numbering.last) || numbering.last <= numbering.first || !numbering.from || !numbering.to || numbering.to < numbering.from) {
+    throw new Error('Revisa la numeración de pruebas: copia los datos que muestra el portal de la DIAN')
+  }
+  return numbering
 }
 
 export async function saveSettings(db, body, userId) {
@@ -37,18 +59,30 @@ export async function saveSettings(db, body, userId) {
     if (!MODES.includes(body.mode)) throw new Error('Elige cómo factura electrónicamente la empresa')
     data.mode = body.mode
   }
-  for (const [key, label] of [['softwareId', 'identificador del software'], ['testSetId', 'identificador del set de pruebas']]) {
+  for (const [key, label] of [
+    ['softwareId', 'identificador del software'], ['testSetId', 'identificador del set de pruebas'],
+    ['supportSoftwareId', 'identificador del software'], ['supportTestSetId', 'identificador del set de pruebas'],
+    ['posSoftwareId', 'identificador del software'], ['posTestSetId', 'identificador del set de pruebas']
+  ]) {
     if (body[key] === undefined) continue
     const value = String(body[key] ?? '').trim() || null
     if (value && !UUID.test(value)) throw new Error(`El ${label} no tiene el formato que entrega la DIAN`)
     data[key] = value
   }
   // El PIN solo se cambia si escriben uno nuevo.
-  const pin = String(body.pin ?? '').trim()
-  if (pin) {
+  for (const field of ['pin', 'supportPin', 'posPin']) {
+    const pin = String(body[field] ?? '').trim()
+    if (!pin) continue
     if (!/^\w{4,20}$/.test(pin)) throw new Error('El PIN del software no es válido: son los números que escribiste al registrarlo en la DIAN')
     const secret = encrypt(pin)
-    Object.assign(data, { pinCiphertext: secret.ciphertext, pinIv: secret.iv, pinAuthTag: secret.authTag })
+    Object.assign(data, { [`${field}Ciphertext`]: secret.ciphertext, [`${field}Iv`]: secret.iv, [`${field}AuthTag`]: secret.authTag })
+  }
+  // Sin software propio, el documento soporte y el tiquete usan el de facturas con su PIN.
+  for (const scope of ['support', 'pos']) {
+    const [id, pin, numbering] = [`${scope}SoftwareId`, `${scope}Pin`, `${scope}TestNumbering`]
+    if (data[id] === null) Object.assign(data, { [`${pin}Ciphertext`]: null, [`${pin}Iv`]: null, [`${pin}AuthTag`]: null })
+    else if (data[id] && !data[`${pin}Ciphertext`] && !(await loadSettings(db))[`${pin}Ciphertext`]) throw new Error('Escribe el PIN de ese software')
+    if (body[numbering] !== undefined) data[numbering] = testNumbering(body[numbering])
   }
   await db.electronicInvoiceSettings.upsert({ where: { id: 1 }, create: { id: 1, ...data }, update: data })
   return getSettings(db)
@@ -61,7 +95,7 @@ async function buildChecklist(db, settings) {
 
   const [company, resolutions, customers] = await Promise.all([
     db.companyProfile.findFirst(),
-    db.resolution.findMany({ where: { active: true } }),
+    db.resolution.findMany({ where: { active: true, kind: 'INVOICE' } }),
     db.customer.findMany({
       where: { active: true },
       select: { nit: true, documentType: true, personType: true, address: true, municipalityCode: true, email: true }
@@ -145,18 +179,20 @@ export async function removeCufe(db, invoiceId, { reason }, userId) {
 export async function getInvoiceDocument(db, invoiceId) {
   const [settings, invoice, history, sent] = await Promise.all([
     loadSettings(db),
-    db.invoice.findUnique({ where: { id: invoiceId }, select: { cufe: true, dianStatus: true, emailedAt: true, emailedTo: true } }),
+    db.invoice.findUnique({ where: { id: invoiceId }, select: { orderPrefix: true, cufe: true, dianStatus: true, emailedAt: true, emailedTo: true } }),
     db.electronicDocument.findMany({ where: { invoiceId }, orderBy: { createdAt: 'desc' } }),
     documentsOf(db, { invoiceId })
   ])
   if (!invoice) throw new Error('Factura no encontrada')
   const users = await db.user.findMany({ where: { id: { in: history.map((h) => h.userId).filter(Boolean) } }, select: { id: true, name: true } })
   const names = new Map(users.map((u) => [u.id, u.name]))
+  const ticket = await isTicket(db, invoice.orderPrefix)
   const accepted = invoice.dianStatus === 'ACCEPTED' ? sent.find((d) => d.status === 'ACCEPTED') : null
   const registered = invoice.dianStatus === 'REGISTERED' || Boolean(accepted)
   return {
     mode: settings.mode,
-    environment: settings.environment,
+    environment: ticket ? settings.posEnvironment : settings.environment,
+    ticket,
     status: invoice.dianStatus,
     registered,
     documentId: accepted?.id ?? null,

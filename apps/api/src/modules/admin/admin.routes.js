@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs'
 import { platformDb } from '../../lib/db.js'
 import { auth } from '../../middlewares/auth.middleware.js'
 import { hasPermission, requirePlatformAccount } from '../../middlewares/permission.middleware.js'
+import { splitNit, verificationDigit } from '../../lib/parties.js'
 import { MODULES, normalizeModules } from '../../lib/modules.js'
 import { invalidateCompanyModules } from '../../lib/subscription.js'
 import { getPlatformMetrics } from './metrics.service.js'
@@ -24,6 +25,33 @@ router.get('/metrics', hasPermission('platform.companies.read'), async (req, res
     res.json({ ok: true, data: await getPlatformMetrics() })
   } catch (error) {
     res.status(500).json({ ok: false, message: error.message })
+  }
+})
+
+/* ── Fabricante del programa: la DIAN lo exige en cada tiquete POS electrónico ── */
+
+router.get('/software-maker', hasPermission('platform.companies.manage'), async (req, res) => {
+  res.json({ ok: true, data: await platformDb.softwareMaker.findUnique({ where: { id: 1 } }) })
+})
+
+router.put('/software-maker', hasPermission('platform.companies.manage'), async (req, res) => {
+  const data = {}
+  for (const [key, label, max] of [['personName', 'el nombre y apellido', 120], ['companyName', 'la razón social', 160], ['nit', 'el NIT', 20], ['softwareName', 'el nombre del programa', 80]]) {
+    data[key] = String(req.body?.[key] ?? '').trim()
+    if (!data[key] || data[key].length > max) return res.status(400).json({ ok: false, message: `Escribe ${label}` })
+  }
+  const { number, dv } = splitNit(data.nit.replace(/[.\s]/g, ''))
+  const expected = verificationDigit(number)
+  if (number.length < 6 || !expected || (dv && dv !== expected)) {
+    return res.status(400).json({ ok: false, message: dv && expected ? `El dígito de verificación debería ser ${expected}. Revisa el NIT` : 'El NIT no es válido' })
+  }
+  data.nit = `${number}-${expected}`
+  data.updatedBy = req.user.id
+  try {
+    res.json({ ok: true, data: await platformDb.softwareMaker.upsert({ where: { id: 1 }, create: { id: 1, ...data }, update: data }) })
+  } catch (error) {
+    console.error('[admin] software-maker', error)
+    res.status(400).json({ ok: false, message: 'No se pudo guardar' })
   }
 })
 

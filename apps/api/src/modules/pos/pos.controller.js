@@ -1,4 +1,5 @@
 import * as service from './pos.service.js'
+import { getTicket, sendTicket } from './posTicket.service.js'
 
 export async function searchProducts(req, res) {
   try {
@@ -39,8 +40,8 @@ export async function updateSettings(req, res) {
 export async function getCurrentSession(req, res) {
   try {
     const session = await service.getCurrentSession(req.db)
-    const { resolutionId } = await service.getPosSettings(req.db)
-    res.json({ ok: true, session, configured: Boolean(resolutionId) })
+    const { resolutionId, resolution, invoiceResolutionId } = await service.getPosSettings(req.db)
+    res.json({ ok: true, session, configured: Boolean(resolutionId), tickets: resolution?.kind === 'POS', canInvoice: Boolean(invoiceResolutionId) })
   } catch (error) {
     res.status(400).json({ ok: false, message: error.message })
   }
@@ -97,3 +98,14 @@ export async function createSale(req, res) {
     res.status(400).json({ ok: false, message: error.message })
   }
 }
+
+// Enviar a la DIAN nunca deshace la venta: si algo falla, el motivo va en la respuesta.
+const ticket = (action) => async (req, res) => {
+  try {
+    res.json({ ok: true, ticket: await action(req.db, Number(req.params.id), req.user.id) })
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message })
+  }
+}
+export const sendSale = ticket(sendTicket)
+export const getSaleTicket = ticket(getTicket)

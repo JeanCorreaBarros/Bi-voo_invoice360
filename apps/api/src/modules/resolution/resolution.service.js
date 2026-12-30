@@ -1,5 +1,6 @@
 import { formatDay } from "../../lib/dates.js";
 
+const KINDS = ["INVOICE", "SUPPORT", "POS"];
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 function resolutionData(body) {
@@ -53,6 +54,7 @@ export const create = async (db, body) => {
   const data = resolutionData(body);
   if (!data.prefix || !data.fromNumber || !data.toNumber) throw new Error("Escribe el prefijo y el rango de numeración");
   data.currentNumber = data.fromNumber - 1; // la primera factura usa el número inicial
+  if (KINDS.includes(body.kind)) data.kind = body.kind;
   assertCoherent(data);
   try {
     return await db.resolution.create({ data });
@@ -78,7 +80,12 @@ export const update = async (db, id, body) => {
   const { prefix, ...rest } = body;
   const data = resolutionData(prefix === current.prefix ? rest : body);
   if (data.prefix && data.prefix !== current.prefix && current.currentNumber > 0) {
-    throw new Error("Ya hay facturas con ese prefijo: crea una numeración nueva");
+    throw new Error("Ya hay documentos con ese prefijo: crea una numeración nueva");
+  }
+  if (KINDS.includes(body.kind) && body.kind !== current.kind) {
+    // Con números ya usados, cambiarle el uso dejaría documentos de dos clases con el mismo prefijo.
+    if (current.currentNumber >= current.fromNumber) throw new Error("Ya hay documentos con esa numeración: no se le puede cambiar el uso");
+    data.kind = body.kind;
   }
   assertCoherent({ ...current, ...data });
   try {

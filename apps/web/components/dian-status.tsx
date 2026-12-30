@@ -8,7 +8,7 @@ export type DianDoc = {
   createdAt: string; total: number; emailedTo?: string | null
 }
 
-async function download(path: string, name: string) {
+export async function download(path: string, name: string) {
   try {
     const url = URL.createObjectURL(await (await api(path)).blob())
     const link = document.createElement("a")

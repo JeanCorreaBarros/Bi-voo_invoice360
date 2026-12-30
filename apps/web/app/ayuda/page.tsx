@@ -76,7 +76,7 @@ const FAQS = [
   },
   {
     q: "¿Bi360 envía mis facturas a la DIAN?",
-    a: "Sí, las facturas y las notas, cuando tu empresa asocia su certificado digital y la DIAN aprueba sus pruebas. Se hace en Configuración > Factura electrónica. Si usas la facturación gratuita de la DIAN, puedes registrar en cada factura su número y su CUFE.",
+    a: "Sí, las facturas, los tiquetes POS, los documentos soporte y sus notas, cuando tu empresa asocia su certificado digital y la DIAN aprueba sus pruebas. Se hace en Configuración > Factura electrónica. Si usas la facturación gratuita de la DIAN, puedes registrar en cada factura su número y su CUFE.",
   },
   {
     q: "¿Cómo hago para que el cliente vea a qué cuenta pagarme?",

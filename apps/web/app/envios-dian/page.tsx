@@ -12,11 +12,15 @@ import { useCan } from "@/lib/access"
 import { apiJson } from "@/lib/api-client"
 import { pesos } from "@/lib/sales-documents"
 
-type Pending = { kind: string; id: number; number: string; customer: string; total: number; createdAt: string; about?: string; last: Pick<DianDoc, "status" | "message" | "errors"> | null }
-type Outbox = { mode: string; environment: string; certificate: { daysLeft: number } | null; pending: Pending[]; morePending: number; documents: (DianDoc & { user: string | null })[] }
+type Pending = { kind: string; id: number; number: string; customer: string; total: number; createdAt: string; about?: string; ticket?: boolean; last: Pick<DianDoc, "status" | "message" | "errors"> | null }
+type Outbox = { mode: string; environment: string; supportEnvironment: string; posEnvironment: string; certificate: { daysLeft: number } | null; pending: Pending[]; morePending: number; documents: (DianDoc & { user: string | null })[] }
 
-const KIND: Record<string, string> = { INVOICE: "Factura", CREDIT_NOTE: "Nota crédito", DEBIT_NOTE: "Nota débito" }
-const PATH: Record<string, string> = { INVOICE: "invoices", CREDIT_NOTE: "notes/credito", DEBIT_NOTE: "notes/debito" }
+const KIND: Record<string, string> = { INVOICE: "Factura", CREDIT_NOTE: "Nota crédito", DEBIT_NOTE: "Nota débito", SUPPORT_DOCUMENT: "Documento soporte", SUPPORT_ADJUSTMENT: "Nota de ajuste", POS_TICKET: "Tiquete POS", POS_CREDIT: "Nota de ajuste", POS_DEBIT: "Nota de ajuste" }
+const nameOf = (p: Pending) => (!p.ticket ? KIND[p.kind] : p.kind === "INVOICE" ? "Tiquete POS" : "Nota de ajuste")
+const PATH: Record<string, string> = {
+  INVOICE: "dian/invoices", CREDIT_NOTE: "dian/notes/credito", DEBIT_NOTE: "dian/notes/debito", SUPPORT_DOCUMENT: "support-documents", SUPPORT_ADJUSTMENT: "support-documents/adjustments",
+}
+const isNote = (p: { kind: string }) => p.kind !== "INVOICE" && p.kind !== "SUPPORT_DOCUMENT"
 const CARD = "bg-white rounded-2xl border border-gray-200"
 const keyOf = (p: Pending) => `${p.kind}-${p.id}`
 const moment = (iso: string) => new Date(iso).toLocaleString("es-CO", { dateStyle: "short", timeStyle: "short" })
@@ -38,9 +42,9 @@ export default function DianOutboxPage() {
   const rows = data?.pending.filter(allowed) ?? []
   const chosen = rows.filter((p) => selected.has(keyOf(p)))
 
-  // De a uno y en orden: primero las facturas viejas, luego las notas.
+  // De a uno y en orden: primero facturas y documentos soporte, luego sus notas.
   const send = async () => {
-    const queue = [...chosen].sort((a, b) => Number(a.kind !== "INVOICE") - Number(b.kind !== "INVOICE") || a.id - b.id)
+    const queue = [...chosen].sort((a, b) => Number(isNote(a)) - Number(isNote(b)) || a.id - b.id)
     const count = { ACCEPTED: 0, REJECTED: 0, PENDING: 0 } as Record<string, number>
     let failed = ""
     stop.current = false
@@ -48,10 +52,14 @@ export default function DianOutboxPage() {
       if (stop.current) break
       setProgress(`Enviando ${i + 1} de ${queue.length}...`)
       try {
-        const { data: sent } = await apiJson(`dian/${PATH[p.kind]}/${p.id}/send`, { method: "POST" })
+        const { data: sent } = await apiJson(`${PATH[p.kind]}/${p.id}/send`, { method: "POST" })
         count[sent.status]++
         if (sent.status === "PENDING") break // la DIAN no responde: no insistir con las demás
-      } catch (e) { failed = `${p.number}: ${errorText(e)}`; break }
+      } catch (e) {
+        failed = `${p.number}: ${errorText(e)}`
+        // Un documento soporte que pide confirmar la fecha no detiene a los demás.
+        if (!(e as { body?: { late?: boolean } }).body?.late) break
+      }
     }
     setProgress("")
     setSelected(new Set())
@@ -62,7 +70,7 @@ export default function DianOutboxPage() {
     load()
   }
   const toggle = (key: string) => setSelected((s) => { const n = new Set(s); if (!n.delete(key)) n.add(key); return n })
-  const ready = data?.mode === "OWN_SOFTWARE" && data.environment === "PRODUCTION"
+  const ready = data?.mode === "OWN_SOFTWARE" && (data.environment === "PRODUCTION" || data.supportEnvironment === "PRODUCTION" || data.posEnvironment === "PRODUCTION")
 
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col">
@@ -72,7 +80,7 @@ export default function DianOutboxPage() {
         <div className="max-w-5xl mx-auto space-y-6">
           <div>
             <h1 className="text-xl sm:text-2xl font-bold text-gray-900">Envíos a la DIAN</h1>
-            <p className="text-sm text-gray-600">Facturas y notas por enviar, y lo que respondió la DIAN.</p>
+            <p className="text-sm text-gray-600">Facturas, tiquetes, documentos soporte y notas por enviar, y lo que respondió la DIAN.{data?.posEnvironment === "PRODUCTION" && " Los tiquetes salen solos al vender; si uno falla, Bi360 lo intenta de nuevo cada pocos minutos."}</p>
           </div>
           {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
           {!data && !error && <p className="text-sm text-gray-500">Cargando...</p>}
@@ -112,8 +120,8 @@ export default function DianOutboxPage() {
                       <label className="flex items-start gap-3 p-4 cursor-pointer">
                         <input type="checkbox" className="mt-1 h-4 w-4 shrink-0" disabled={!!progress} checked={selected.has(keyOf(p))} onChange={() => toggle(keyOf(p))} />
                         <span className="min-w-0 flex-1 text-sm">
-                          <span className="flex flex-wrap justify-between gap-x-4"><b className="text-gray-900">{KIND[p.kind]} {p.number}</b><b className="text-gray-900">{pesos(p.total)}</b></span>
-                          <span className="block text-gray-600 break-words">{p.customer}{p.about && ` · de la ${p.about}`} · {moment(p.createdAt)}</span>
+                          <span className="flex flex-wrap justify-between gap-x-4"><b className="text-gray-900">{nameOf(p)} {p.number}</b><b className="text-gray-900">{pesos(p.total)}</b></span>
+                          <span className="block text-gray-600 break-words">{p.customer}{p.about && ` · de ${p.kind === "SUPPORT_ADJUSTMENT" || p.ticket ? "" : "la "}${p.about}`} · {moment(p.createdAt)}</span>
                           {p.last && <span className="mt-1 block"><DianStatus doc={p.last} /></span>}
                         </span>
                       </label>

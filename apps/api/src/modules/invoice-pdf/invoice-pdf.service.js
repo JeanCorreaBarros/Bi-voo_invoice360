@@ -6,6 +6,7 @@ import { modernTemplate } from './templates/modern.template.js'
 import { dianTemplate } from './templates/dian.template.js'
 import { listInvoiceAccounts } from '../treasury/bankAccount.service.js'
 import { resolutionText } from '../resolution/resolution.service.js'
+import { softwareMaker } from '../dian/posSource.js'
 import { loadRepresentation } from '../dian/representation.js'
 import { getInvoiceDocument } from '../electronicInvoicing/electronicInvoicing.service.js'
 
@@ -35,15 +36,19 @@ export async function loadInvoiceForDocument(db, invoiceId) {
   })
   if (!invoice) throw new Error('Factura no encontrada')
 
-  const [company, accounts, resolution, document] = await Promise.all([
+  const [company, accounts, resolution, document, contingency] = await Promise.all([
     db.companyProfile.findFirst(),
     listInvoiceAccounts(db),
     db.resolution.findFirst({ where: { prefix: invoice.orderPrefix } }),
-    getInvoiceDocument(db, id)
+    getInvoiceDocument(db, id),
+    db.dianDocument.findFirst({ where: { invoiceId: id, isTest: false, isContingency: true, status: 'PENDING' }, select: { id: true } })
   ])
   invoice.company = company
   invoice.paymentAccounts = ['PAID', 'CANCELLED'].includes(invoice.status) ? [] : accounts
   invoice.dian = document.registered ? { cufe: document.cufe, number: document.number, ...(document.documentId ? await loadRepresentation(db, document.documentId) : {}) } : null
+  // El tiquete en contingencia vale con su CUDE aunque la DIAN todavía no haya contestado.
+  if (!invoice.dian && contingency) invoice.dian = await loadRepresentation(db, contingency.id)
+  if (invoice.dian) invoice.maker = await softwareMaker()
   // Facturas hechas antes de escribir la autorización: vale la actual si las cubre.
   if (!invoice.resolutionInfo && resolution && !invoice.openingBalanceId
     && invoice.orderId >= resolution.fromNumber && invoice.orderId <= resolution.toNumber) {

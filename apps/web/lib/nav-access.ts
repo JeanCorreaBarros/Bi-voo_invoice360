@@ -30,6 +30,8 @@ export interface NavItem {
   masterPermission?: string
   /** Código del módulo contratable al que pertenece (ver api/src/lib/modules.js). */
   module?: string
+  /** Basta con tener uno de estos. */
+  anyModule?: string[]
 }
 
 /** Espejo del catálogo del backend, para etiquetas en el panel de plataforma. */
@@ -68,7 +70,7 @@ export function moduleName(code: string): string {
 // Por etiqueta y no por href porque las dos listas de navegación
 // (dashboard-header y mobile-bottom-nav) comparten etiquetas pero han
 // divergido en rutas.
-const MASTER_LABELS = new Set(["Panel", "Empresas", "Planes", "Soporte", "Configuración", "Usuarios"])
+const MASTER_LABELS = new Set(["Panel", "Empresas", "Planes", "Fabricante", "Soporte", "Configuración", "Usuarios"])
 
 // Una cuenta master no pertenece a ninguna empresa: companyId llega null
 // desde el login. No se decide por un permiso puntual porque un rol de
@@ -100,6 +102,7 @@ export function visibleNavItems<T extends NavItem>(items: T[], user: NavUser | n
     // no se oculta nada: el backend sigue siendo quien bloquea de verdad, y es
     // preferible mostrar de más que dejar a alguien sin menú tras un despliegue.
     if (item.module && user?.modules && !user.modules.includes(item.module)) return false
+    if (item.anyModule && user?.modules && !item.anyModule.some((m) => user.modules!.includes(m))) return false
 
     return true
   })

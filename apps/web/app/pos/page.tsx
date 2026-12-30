@@ -24,7 +24,7 @@ import {
 import { PosOpenShiftDialog, PosCloseShiftDialog } from "./pos-shift-dialogs"
 import { PosPaymentDialog, type PosPaymentPayload } from "./pos-payment-dialog"
 import { PosTicketDialog } from "./pos-ticket-dialog"
-import type { CartLine, PosCompanyInfo, PosCustomer, PosProduct, PosSession, SaleResult } from "./pos-types"
+import type { CartLine, PosCompanyInfo, PosCustomer, PosProduct, PosSession, PosTicket, SaleResult } from "./pos-types"
 import { money } from "./pos-types"
 
 const apiBase = process.env.NEXT_PUBLIC_API_URL || "https://plasticoslc.com/api/"
@@ -62,6 +62,7 @@ export default function PosPage() {
   const [openShiftDialog, setOpenShiftDialog] = useState(false)
   const [closeShiftDialog, setCloseShiftDialog] = useState(false)
   const [configured, setConfigured] = useState(true)
+  const [documents, setDocuments] = useState({ tickets: false, canInvoice: false })
   const can = useCan()
 
   const [products, setProducts] = useState<PosProduct[]>([])
@@ -75,6 +76,24 @@ export default function PosPage() {
   const [paymentOpen, setPaymentOpen] = useState(false)
   const [saleLoading, setSaleLoading] = useState(false)
   const [lastSale, setLastSale] = useState<SaleResult | null>(null)
+  const [ticket, setTicket] = useState<PosTicket | null>(null)
+  const [sending, setSending] = useState(false)
+  // Si ya se está en otra venta, la respuesta de la anterior no se muestra.
+  const shown = useRef<number | null>(null)
+
+  // La venta ya quedó hecha: esto solo la envía a la DIAN y trae lo que se imprime.
+  const sendSale = async (invoiceId: number) => {
+    shown.current = invoiceId
+    setSending(true)
+    try {
+      const data = await authFetch(`pos/sales/${invoiceId}/send`, { method: "POST" })
+      if (shown.current === invoiceId) setTicket(data.ticket)
+    } catch (err: any) {
+      if (shown.current === invoiceId && (documents.tickets || documents.canInvoice)) toast.error(err.message || "No se pudo enviar a la DIAN")
+    } finally {
+      if (shown.current === invoiceId) setSending(false)
+    }
+  }
 
   // ── Carga inicial: turno actual + clientes ──
   const loadSession = useCallback(async () => {
@@ -83,6 +102,7 @@ export default function PosPage() {
       const data = await authFetch("pos/shifts/current")
       setSession(data.session)
       setConfigured(data.configured)
+      setDocuments({ tickets: Boolean(data.tickets), canInvoice: Boolean(data.canInvoice) })
     } catch (err: any) {
       toast.error(err.message || "No se pudo cargar el turno de caja")
     } finally {
@@ -223,9 +243,12 @@ export default function PosPage() {
           payments: payload.payments,
           note: payload.note,
           customer: payload.customer,
+          asInvoice: payload.asInvoice,
         }),
       })
+      setTicket(null)
       setLastSale(data)
+      sendSale(data.invoice.id)
       setCart([])
       setPaymentOpen(false)
       runSearch(search)
@@ -438,6 +461,8 @@ export default function PosPage() {
         cart={cart}
         customers={customers}
         loading={saleLoading}
+        tickets={documents.tickets}
+        canInvoice={documents.canInvoice}
         onConfirm={handleConfirmSale}
         onCreateCustomer={handleCreateCustomer}
       />
@@ -447,7 +472,10 @@ export default function PosPage() {
         sale={lastSale}
         company={company}
         cashierName={user?.name || null}
-        onClose={() => setLastSale(null)}
+        ticket={ticket}
+        sending={sending}
+        onRetry={() => lastSale && sendSale(lastSale.invoice.id)}
+        onClose={() => { shown.current = null; setSending(false); setLastSale(null) }}
       />
     </div>
   )

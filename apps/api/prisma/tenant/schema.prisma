@@ -467,7 +467,11 @@ model Resolution {
   validTo          DateTime? @db.Date
   technicalKey     String?   @db.VarChar(120)
 
-  posSettings PosSettings[]
+  // INVOICE | SUPPORT (documento soporte: la DIAN no le da clave técnica) | POS (tiquete electrónico)
+  kind String @default("INVOICE") @db.VarChar(10)
+
+  posSettings        PosSettings[] @relation("PosSales")
+  posInvoiceSettings PosSettings[] @relation("PosInvoices")
 
   @@map("resolutions")
 }
@@ -608,8 +612,9 @@ model Purchase {
 
   createdAt DateTime @default(now())
 
-  details  PurchaseDetail[]
-  payments PurchasePayment[]
+  details          PurchaseDetail[]
+  payments         PurchasePayment[]
+  supportDocuments SupportDocument[]
 
   dueDate DateTime?
 
@@ -652,7 +657,12 @@ model Supplier {
   department        String?
   municipalityCode  String? @db.VarChar(5)
 
+  // Para el documento soporte. Sin país, vive en Colombia.
+  postalCode String? @db.VarChar(10)
+  country    String? @db.VarChar(2)
+
   journalEntryLines JournalEntryLine[]
+  supportDocuments  SupportDocument[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -818,10 +828,19 @@ model PosSettings {
   id Int @id @default(1)
 
   resolutionId Int?
-  resolution   Resolution? @relation(fields: [resolutionId], references: [id])
+  resolution   Resolution? @relation("PosSales", fields: [resolutionId], references: [id])
+
+  // Con cuál sale la venta cuando el cliente pide factura en vez de tiquete.
+  invoiceResolutionId Int?
+  invoiceResolution   Resolution? @relation("PosInvoices", fields: [invoiceResolutionId], references: [id])
 
   warehouseId String?
   warehouse   Warehouse? @relation(fields: [warehouseId], references: [id])
+
+  // Datos de la caja que la DIAN exige en el tiquete electrónico.
+  registerPlate    String? @db.VarChar(40)
+  registerLocation String? @db.VarChar(120)
+  registerType     String? @db.VarChar(60)
 
   updatedAt DateTime @updatedAt
 }
@@ -945,34 +964,65 @@ model DebitNoteDetail {
   taxKind     String @default("IVA") @db.VarChar(10)
 }
 
-// Documento soporte: lo emite la EMPRESA (no el proveedor) cuando compra
-// bienes/servicios a alguien no obligado a facturar (persona natural del
-// régimen simplificado, etc.) — Resolución DIAN 000167 de 2021. El envío
-// real a la DIAN vive en la Fase B (integración DIAN); esto deja el
-// registro y el documento interno listos para cuando esa fase conecte.
+// Documento soporte: lo emite la EMPRESA (no el vendedor) cuando le compra a
+// alguien no obligado a facturar. Resolución DIAN 000167 de 2021.
 model SupportDocument {
   id Int @id @default(autoincrement())
 
+  // Los datos del vendedor como estaban al crearlo. Sin `supplierId`: se hizo
+  // antes de que los documentos se unieran con Proveedores.
   supplierName   String
   supplierNit    String?
-  supplierIdType String? @default("CC") // CC, CE, NIT...
+  supplierIdType String?   @default("CC") // CC, CE, NIT...
+  supplierId     String?
+  supplier       Supplier? @relation(fields: [supplierId], references: [id])
 
-  date    DateTime @default(now())
+  // Si respalda una compra, el inventario y la contabilidad son de la compra.
+  purchaseId Int?
+  purchase   Purchase? @relation(fields: [purchaseId], references: [id])
+
+  // Numeración autorizada por la DIAN. Sin ella queda como borrador.
+  prefix         String? @db.VarChar(10)
+  number         Int?
+  resolutionInfo String?
+
+  date    DateTime @default(now()) // día de la compra
   concept String
+  note    String?
+
+  isCredit      Boolean   @default(false)
+  paymentMethod String    @default("10") @db.VarChar(3) // código de la DIAN
+  dueDate       DateTime? @db.Date
 
   subtotal Float
   tax      Float @default(0)
   total    Float
 
-  status String @default("DRAFT") // DRAFT | ISSUED | CANCELLED
+  // Porcentajes que la empresa le retiene al vendedor, y su valor en pesos.
+  retefuente Float @default(0)
+  reteica    Float @default(0)
+  reteiva    Float @default(0)
+  withheld   Float @default(0)
 
-  details SupportDocumentDetail[]
+  expenseAccountId String? // cuenta del gasto; vacía, la de Configuración Contable
+
+  status     String  @default("DRAFT") // DRAFT | ISSUED (aceptado por la DIAN) | CANCELLED
+  dianStatus String  @default("NOT_SENT") @db.VarChar(12) // NOT_SENT | PENDING | ACCEPTED | REJECTED
+  cuds       String? @db.VarChar(100)
+
+  details       SupportDocumentDetail[]
+  adjustments   SupportAdjustment[]
+  dianDocuments DianDocument[]
 
   userId String?
   user   User?   @relation(fields: [userId], references: [id])
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@unique([prefix, number])
+  @@index([supplierId])
+  @@index([purchaseId])
 }
 
 model SupportDocumentDetail {
@@ -987,7 +1037,60 @@ model SupportDocumentDetail {
   description String
   quantity    Float  @default(1)
   price       Float
-  total       Float
+  total       Float // sin IVA
+
+  // Vacíos en los documentos de antes, que llevaban un solo IVA para todo.
+  taxKind    String? @db.VarChar(10) // IVA | NONE
+  taxPercent Float?
+  tax        Float?
+
+  adjustments SupportAdjustmentDetail[]
+}
+
+// Nota de ajuste: corrige o anula un documento soporte que la DIAN ya aceptó.
+model SupportAdjustment {
+  id Int @id @default(autoincrement())
+
+  supportDocumentId Int
+  supportDocument   SupportDocument @relation(fields: [supportDocumentId], references: [id])
+
+  reasonCode String @db.VarChar(2) // tabla 16.2.4 de la DIAN
+  reason     String
+
+  // Lo que se le quita al documento, y a cada retención, en pesos.
+  subtotal   Float
+  tax        Float @default(0)
+  total      Float
+  retefuente Float @default(0)
+  reteica    Float @default(0)
+  reteiva    Float @default(0)
+
+  status String @default("ACTIVE") @db.VarChar(12) // ACTIVE | CANCELLED
+
+  details       SupportAdjustmentDetail[]
+  dianDocuments DianDocument[]
+
+  userId    String?
+  createdAt DateTime @default(now())
+
+  @@index([supportDocumentId])
+}
+
+model SupportAdjustmentDetail {
+  id Int @id @default(autoincrement())
+
+  adjustmentId Int
+  adjustment   SupportAdjustment @relation(fields: [adjustmentId], references: [id], onDelete: Cascade)
+
+  detailId Int
+  detail   SupportDocumentDetail @relation(fields: [detailId], references: [id])
+
+  quantity Float
+  price    Float
+  total    Float
+  tax      Float @default(0)
+
+  @@index([adjustmentId])
 }
 
 model ProductPriceHistory {
@@ -1093,6 +1196,8 @@ enum JournalEntrySource {
   OPENING
   CREDIT_NOTE
   DEBIT_NOTE
+  SUPPORT_DOCUMENT
+  SUPPORT_ADJUSTMENT
 }
 
 model JournalEntry {
@@ -1220,6 +1325,10 @@ model AccountingSettings {
   retefuenteAccountId              String? // Retención en la fuente que nos practican (débito en venta)
   reteicaAccountId                 String? // ReteICA que nos practican (débito en venta)
   reteivaAccountId                 String? // ReteIVA que nos practican (débito en venta)
+  supportExpenseAccountId          String? // Gasto de los documentos soporte (débito)
+  retefuentePayableAccountId       String? // Retención que le hacemos al vendedor (crédito en documento soporte)
+  reteicaPayableAccountId          String?
+  reteivaPayableAccountId          String?
 
   updatedAt DateTime @updatedAt
 }
@@ -1473,6 +1582,29 @@ model ElectronicInvoiceSettings {
   testApprovedAt DateTime?
   productionAt   DateTime?
 
+  // El documento soporte se habilita aparte en la DIAN: su propio set de
+  // pruebas y su paso a producción. Sin software propio usa el de facturas.
+  supportEnvironment    String    @default("TEST") @db.VarChar(12)
+  supportSoftwareId     String?   @db.VarChar(60)
+  supportPinCiphertext  String?
+  supportPinIv          String?
+  supportPinAuthTag     String?
+  supportTestSetId      String?   @db.VarChar(60)
+  supportTestNumbering  Json? // numeración que muestra el portal para las pruebas
+  supportTestApprovedAt DateTime?
+  supportProductionAt   DateTime?
+
+  // El tiquete POS también se habilita aparte.
+  posEnvironment    String    @default("TEST") @db.VarChar(12)
+  posSoftwareId     String?   @db.VarChar(60)
+  posPinCiphertext  String?
+  posPinIv          String?
+  posPinAuthTag     String?
+  posTestSetId      String?   @db.VarChar(60)
+  posTestNumbering  Json?
+  posTestApprovedAt DateTime?
+  posProductionAt   DateTime?
+
   updatedBy String?
   updatedAt DateTime @updatedAt
 
@@ -1525,8 +1657,11 @@ model DianDocument {
   id Int @id @default(autoincrement())
 
   environment String  @db.VarChar(12) // TEST | PRODUCTION
-  kind        String  @db.VarChar(12) // INVOICE | CREDIT_NOTE | DEBIT_NOTE
+  kind        String  @db.VarChar(20) // INVOICE | CREDIT_NOTE | DEBIT_NOTE | SUPPORT_DOCUMENT | SUPPORT_ADJUSTMENT | POS_TICKET | POS_CREDIT | POS_DEBIT
   isTest      Boolean @default(false) // del set de pruebas: no es una venta
+
+  // Tiquete entregado sin validación porque la DIAN no respondía (tipo 08): se envía cuando vuelva.
+  isContingency Boolean @default(false)
 
   invoiceId    Int?
   invoice      Invoice?    @relation(fields: [invoiceId], references: [id])
@@ -1535,8 +1670,13 @@ model DianDocument {
   debitNoteId  Int?
   debitNote    DebitNote?  @relation(fields: [debitNoteId], references: [id])
 
+  supportDocumentId   Int?
+  supportDocument     SupportDocument?   @relation(fields: [supportDocumentId], references: [id])
+  supportAdjustmentId Int?
+  supportAdjustment   SupportAdjustment? @relation(fields: [supportAdjustmentId], references: [id])
+
   number   String   @db.VarChar(40)
-  uuid     String   @db.VarChar(100) // CUFE o CUDE
+  uuid     String   @db.VarChar(100) // CUFE, CUDE o CUDS
   issuedAt DateTime // fecha y hora con la que se firmó
   total    Decimal  @db.Decimal(14, 2)
 
@@ -1563,6 +1703,8 @@ model DianDocument {
   @@index([invoiceId])
   @@index([creditNoteId])
   @@index([debitNoteId])
+  @@index([supportDocumentId])
+  @@index([supportAdjustmentId])
   @@index([isTest, createdAt])
   @@index([uuid])
   @@map("dian_documents")

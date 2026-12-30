@@ -3,7 +3,7 @@ import multer from 'multer'
 import { auth } from '../../middlewares/auth.middleware.js'
 import { requireTenant } from '../../middlewares/tenant.middleware.js'
 import { hasAnyPermission, hasPermission } from '../../middlewares/permission.middleware.js'
-import { requireModule } from '../../lib/subscription.js'
+import { requireAnyModule } from '../../lib/subscription.js'
 import { formatMoney } from '../invoice-pdf/templates/shared.js'
 import { parseEmail, sendDocumentEmail } from '../email/email.service.js'
 import { getSettings } from '../electronicInvoicing/electronicInvoicing.service.js'
@@ -11,7 +11,7 @@ import * as service from './dian.service.js'
 import { deliveryPackage, markEmailed, renderNote } from './representation.js'
 
 const router = Router()
-router.use(auth, requireTenant, requireModule('invoicing'))
+router.use(auth, requireTenant, requireAnyModule('invoicing', 'pos'))
 
 const run = (action) => async (req, res) => {
   try { await action(req, res) } catch (error) {
@@ -44,12 +44,12 @@ const receiveFile = (req, res, next) => memory(req, res, (error) => (error
 const withSettings = (action) => handle(async (req) => { const result = await action(req); return { ...(await getSettings(req.db)), result } })
 router.post('/certificate', MANAGE, receiveFile, withSettings((req) => service.saveCertificate(req.db, req.file?.buffer, req.body?.password, req.user.id)))
 router.delete('/certificate', MANAGE, withSettings((req) => service.removeCertificate(req.db, req.user.id)))
-router.put('/environment', MANAGE, withSettings((req) => service.setEnvironment(req.db, req.body?.environment, req.user.id)))
-router.post('/numbering', MANAGE, withSettings((req) => service.importNumbering(req.db)))
+router.put('/environment', MANAGE, withSettings((req) => service.setEnvironment(req.db, req.body?.environment, req.user.id, service.scopeOf(req.body?.scope))))
+router.post('/numbering', MANAGE, withSettings((req) => service.importNumbering(req.db, service.scopeOf(req.body?.scope), req.body?.prefix ? String(req.body.prefix) : null)))
 
-router.get('/tests', MANAGE, handle((req) => service.listTests(req.db)))
+router.get('/tests', MANAGE, handle((req) => service.listTests(req.db, service.scopeOf(req.query.scope))))
 router.post('/tests', MANAGE, handle((req) => service.sendTest(req.db, req.body?.kind, req.user.id)))
-router.post('/tests/refresh', MANAGE, handle((req) => service.refreshTests(req.db)))
+router.post('/tests/refresh', MANAGE, handle((req) => service.refreshTests(req.db, service.scopeOf(req.body?.scope))))
 
 router.get('/outbox', hasAnyPermission('invoice.update', 'document.manage'), handle((req) => service.outbox(req.db)))
 router.post('/invoices/:id/send', hasPermission('invoice.update'), handle((req) => service.sendInvoice(req.db, idOf(req), req.user.id)))

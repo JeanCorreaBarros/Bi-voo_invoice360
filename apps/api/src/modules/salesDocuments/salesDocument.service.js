@@ -140,7 +140,7 @@ export async function getOptions(db) {
   const [warehouses, sellers, resolutions] = await Promise.all([
     db.warehouse.findMany({ where: { active: true }, select: { id: true, name: true, isDefault: true }, orderBy: [{ isDefault: 'desc' }, { name: 'asc' }] }),
     db.user.findMany({ where: { active: true }, select: { id: true, name: true }, orderBy: { name: 'asc' } }),
-    db.resolution.findMany({ where: { active: true }, select: { prefix: true }, orderBy: { id: 'asc' } })
+    db.resolution.findMany({ where: { active: true, kind: 'INVOICE' }, select: { prefix: true }, orderBy: { id: 'asc' } })
   ])
   // FV es la numeración de las facturas de venta: va primero para que salga elegida.
   const prefixes = resolutions.map((r) => r.prefix).sort((a, b) => (b === 'FV') - (a === 'FV'))

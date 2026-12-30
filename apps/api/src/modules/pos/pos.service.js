@@ -1,3 +1,4 @@
+import { taxQuality } from '../../lib/parties.js'
 import { createInvoiceCore } from '../invoices/invoice.service.js'
 import { VISIBLE } from '../products/product.service.js'
 import { createPaymentCore } from '../payments/payment.service.js'
@@ -28,34 +29,58 @@ export async function getCompanyInfo(db) {
     dv: profile.dv,
     address: profile.address,
     city: profile.city,
-    phone: profile.phone
+    phone: profile.phone,
+    email: profile.email,
+    taxQuality: taxQuality(profile)
   }
 }
+
+const SETTINGS_INCLUDE = { resolution: true, invoiceResolution: true, warehouse: true }
 
 export async function getPosSettings(db) {
   const settings = await db.posSettings.findUnique({
     where: { id: 1 },
-    include: { resolution: true, warehouse: true }
+    include: SETTINGS_INCLUDE
   })
 
-  return settings || { id: 1, resolutionId: null, resolution: null, warehouseId: null, warehouse: null }
+  return settings || { id: 1, resolutionId: null, resolution: null, invoiceResolutionId: null, invoiceResolution: null, warehouseId: null, warehouse: null }
 }
 
 // Lo que se puede elegir en la configuración, sin exigir además los permisos
 // de facturación e inventario.
 export async function getPosSettingsOptions(db) {
   const [resolutions, warehouses] = await Promise.all([
-    db.resolution.findMany({ where: { active: true }, orderBy: { prefix: 'asc' } }),
+    db.resolution.findMany({ where: { active: true, kind: { in: ['INVOICE', 'POS'] } }, orderBy: { prefix: 'asc' } }),
     db.warehouse.findMany({ where: { active: true }, orderBy: [{ isDefault: 'desc' }, { name: 'asc' }] })
   ])
-  return { resolutions, warehouses }
+  const settings = await db.electronicInvoiceSettings.findFirst({ select: { mode: true, posEnvironment: true } })
+  return { resolutions, warehouses, electronicTickets: settings?.mode === 'OWN_SOFTWARE' && settings.posEnvironment === 'PRODUCTION' }
 }
 
-export async function updatePosSettings(db, { resolutionId, warehouseId }) {
+const text = (value, max) => String(value ?? '').trim().slice(0, max) || null
+
+export async function updatePosSettings(db, body) {
+  const { resolutionId, invoiceResolutionId, warehouseId } = body
+  const find = async (id) => {
+    const resolution = await db.resolution.findUnique({ where: { id: Number(id) } })
+    if (!resolution) throw new Error('La numeración seleccionada no existe')
+    if (!resolution.active) throw new Error(`La numeración ${resolution.prefix} está inactiva`)
+    if (resolution.kind === 'SUPPORT') throw new Error(`La numeración ${resolution.prefix} es de documentos soporte: elige otra`)
+    return resolution
+  }
   if (resolutionId) {
-    const resolution = await db.resolution.findUnique({ where: { id: Number(resolutionId) } })
-    if (!resolution) throw new Error('La resolución seleccionada no existe')
-    if (!resolution.active) throw new Error('La resolución seleccionada está inactiva')
+    const resolution = await find(resolutionId)
+    if (resolution.kind === 'POS') {
+      const settings = await db.electronicInvoiceSettings.findFirst()
+      if (settings?.mode !== 'OWN_SOFTWARE' || settings.posEnvironment !== 'PRODUCTION') {
+        throw new Error('Esa numeración es de tiquetes electrónicos: primero termina de habilitarlos en Configuración → Factura electrónica')
+      }
+      if (!resolution.resolutionNumber || !resolution.validFrom || !resolution.validTo) throw new Error(`A la numeración ${resolution.prefix} le falta el número o la vigencia de la autorización`)
+    }
+  }
+  if (invoiceResolutionId) {
+    if ((await find(invoiceResolutionId)).kind !== 'INVOICE') throw new Error('Para las ventas con factura elige una numeración de facturas')
+    if (Number(invoiceResolutionId) === Number(resolutionId)) throw new Error('La numeración de las facturas debe ser distinta a la de las ventas')
   }
 
   if (warehouseId) {
@@ -64,19 +89,16 @@ export async function updatePosSettings(db, { resolutionId, warehouseId }) {
     if (!warehouse.active) throw new Error('La bodega seleccionada está inactiva')
   }
 
-  return db.posSettings.upsert({
-    where: { id: 1 },
-    update: {
-      resolutionId: resolutionId ? Number(resolutionId) : null,
-      warehouseId: warehouseId || null
-    },
-    create: {
-      id: 1,
-      resolutionId: resolutionId ? Number(resolutionId) : null,
-      warehouseId: warehouseId || null
-    },
-    include: { resolution: true, warehouse: true }
-  })
+  const data = {
+    resolutionId: resolutionId ? Number(resolutionId) : null,
+    warehouseId: warehouseId || null,
+    // Lo que no viene en la petición se queda como está.
+    ...(invoiceResolutionId !== undefined ? { invoiceResolutionId: invoiceResolutionId ? Number(invoiceResolutionId) : null } : {}),
+    ...(body.registerPlate !== undefined ? { registerPlate: text(body.registerPlate, 40) } : {}),
+    ...(body.registerLocation !== undefined ? { registerLocation: text(body.registerLocation, 120) } : {}),
+    ...(body.registerType !== undefined ? { registerType: text(body.registerType, 60) } : {})
+  }
+  return db.posSettings.upsert({ where: { id: 1 }, update: data, create: { id: 1, ...data }, include: SETTINGS_INCLUDE })
 }
 
 // ===================================================
@@ -249,6 +271,7 @@ export async function closeSession(db, { sessionId, userId, countedCashAmount, n
 
 // `data.items`: [{ productId, quantity, price?, discount? }]
 // `data.payments`: [{ method, amount, reference?, note? }]
+// `data.asInvoice`: el cliente pidió factura; sale con la numeración de facturas.
 // `data.customer`: { name?, nit?, address?, phone?, email? } (opcional, si no se manda se usa Consumidor Final)
 export async function createSale(db, data, userId) {
   const session = await getCurrentSession(db)
@@ -261,6 +284,10 @@ export async function createSale(db, data, userId) {
     throw new Error('Falta elegir la numeración del POS en Configuración → Punto de venta')
   }
 
+  if (data.asInvoice && !settings.invoiceResolution) {
+    throw new Error('Falta elegir con qué numeración salen las facturas en Configuración → Punto de venta')
+  }
+  const resolution = data.asInvoice ? settings.invoiceResolution : settings.resolution
   if (!Array.isArray(data.items) || data.items.length === 0) {
     throw new Error('El carrito está vacío')
   }
@@ -280,7 +307,7 @@ export async function createSale(db, data, userId) {
   return db.$transaction(async (tx) => {
     const invoice = await createInvoiceCore(tx, {
       userId,
-      orderPrefix: settings.resolution.prefix,
+      orderPrefix: resolution.prefix,
       orderReceiverName: customer.name,
       orderReceiverNit: customer.nit,
       orderReceiverAddress: customer.address,
@@ -290,7 +317,7 @@ export async function createSale(db, data, userId) {
       items: invoiceItems,
       posSessionId: session.id,
       warehouseId: settings.warehouseId || undefined
-    })
+    }, { numbering: ['INVOICE', 'POS'] })
 
     // Total a cubrir por los pagos: lo que la factura recién creada
     // determinó que se debe (ya con descuentos/retenciones aplicados).

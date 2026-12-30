@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -29,7 +29,10 @@ export type PosPaymentPayload = {
   payments: { method: string; amount: number; reference?: string; note?: string }[]
   note: string
   customer: { name: string; nit: string }
+  asInvoice: boolean
 }
+
+const FINAL_CONSUMER = "222222222222"
 
 export function PosPaymentDialog({
   open,
@@ -37,6 +40,8 @@ export function PosPaymentDialog({
   cart,
   customers,
   loading,
+  tickets,
+  canInvoice,
   onConfirm,
   onCreateCustomer,
 }: {
@@ -45,6 +50,9 @@ export function PosPaymentDialog({
   cart: CartLine[]
   customers: PosCustomer[]
   loading: boolean
+  /** La numeración de la caja es de tiquetes electrónicos. */
+  tickets: boolean
+  canInvoice: boolean
   onConfirm: (payload: PosPaymentPayload) => void
   onCreateCustomer: (data: { name: string; nit: string; phone?: string }) => Promise<PosCustomer>
 }) {
@@ -65,6 +73,7 @@ export function PosPaymentDialog({
   const [onlineRows, setOnlineRows] = useState<OnlineRow[]>([])
   const [otherRows, setOtherRows] = useState<OtherRow[]>([])
   const [note, setNote] = useState("")
+  const [asInvoice, setAsInvoice] = useState(false)
 
   const totals = useMemo(() => {
     const productsCount = cart.reduce((s, l) => s + l.quantity, 0)
@@ -86,6 +95,7 @@ export function PosPaymentDialog({
     setOnlineRows([])
     setOtherRows([])
     setNote("")
+    setAsInvoice(false)
     setCustomerId("__cf__")
     setCustomerName("Consumidor Final")
     setCustomerNit("222222222222")
@@ -94,6 +104,9 @@ export function PosPaymentDialog({
     setNewCustomerNit("")
     setNewCustomerPhone("")
   }
+
+  // Cada cobro empieza limpio: ni el dinero ni el cliente de la venta anterior.
+  useEffect(() => { if (!open) resetForm() }, [open])
 
   const handleClose = (v: boolean) => {
     if (!v) resetForm()
@@ -155,10 +168,12 @@ export function PosPaymentDialog({
       payments,
       note,
       customer: { name: customerName || "Consumidor Final", nit: customerNit || "222222222222" },
+      asInvoice,
     })
   }
 
-  const canConfirm = totals.total > 0 && restante <= 0.01 && !loading
+  const needsCustomer = asInvoice && customerNit === FINAL_CONSUMER
+  const canConfirm = totals.total > 0 && restante <= 0.01 && !loading && !needsCustomer
 
   return (
     <Dialog open={open} onOpenChange={handleClose}>
@@ -376,6 +391,21 @@ export function PosPaymentDialog({
             <div className="border border-gray-200 rounded-xl p-4 space-y-3 lg:h-full">
               <p className="font-semibold text-sm text-gray-700 mb-1">Información de pago</p>
 
+              {canInvoice && (
+                <fieldset className="space-y-1.5">
+                  <legend className="text-xs text-gray-500 mb-1.5">¿Qué le entregas al cliente?</legend>
+                  <div className="grid grid-cols-2 gap-2">
+                    {[false, true].map((value) => (
+                      <label key={String(value)} className={`flex items-center justify-center gap-2 h-10 rounded-lg border text-sm font-medium cursor-pointer ${asInvoice === value ? "border-[hsl(209,79%,35%)] bg-[hsl(209,79%,35%,0.08)] text-[hsl(209,79%,27%)]" : "border-gray-200 text-gray-600"}`}>
+                        <input type="radio" name="pos-document" className="sr-only" checked={asInvoice === value} onChange={() => setAsInvoice(value)} />
+                        {value ? "Factura" : tickets ? "Tiquete" : "Tirilla de siempre"}
+                      </label>
+                    ))}
+                  </div>
+                  {needsCustomer && <p className="text-xs text-amber-800">Para la factura escoge o crea el cliente que la pide.</p>}
+                </fieldset>
+              )}
+
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
                   <Label htmlFor="pos-customer-name" className="text-xs text-gray-500">Cliente</Label>
@@ -498,7 +528,7 @@ export function PosPaymentDialog({
                 disabled={!canConfirm}
                 onClick={handleConfirm}
               >
-                {loading ? "Guardando..." : "Guardar y facturar"}
+                {loading ? "Guardando..." : (tickets && !asInvoice ? "Guardar y hacer tiquete" : "Guardar y facturar")}
               </Button>
             </div>
           </div>

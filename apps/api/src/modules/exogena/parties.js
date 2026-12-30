@@ -1,4 +1,4 @@
-import { isFinalConsumer, splitNit, verificationDigit } from '../../lib/parties.js'
+import { isFinalConsumer, isForeign, splitNit, verificationDigit } from '../../lib/parties.js'
 
 // Quién es cada tercero: junta clientes y proveedores por su número de
 // documento, y si no tiene ficha, lo que diga el documento o el comprobante.
@@ -29,7 +29,7 @@ function splitName(name) {
 export async function loadParties(db) {
   const select = { id: true, name: true, nit: true, documentType: true, personType: true, address: true, municipalityCode: true }
   const [customers, suppliers, company] = await Promise.all([
-    db.customer.findMany({ select }), db.supplier.findMany({ select }), db.companyProfile.findFirst()
+    db.customer.findMany({ select }), db.supplier.findMany({ select: { ...select, country: true } }), db.companyProfile.findFirst()
   ])
   const saved = new Map()
   const records = [...customers.map((c) => ({ ...c, kind: 'customer' })), ...suppliers.map((s) => ({ ...s, kind: 'supplier' }))]
@@ -37,7 +37,7 @@ export async function loadParties(db) {
     const key = documentKey(record.nit)
     if (isUnknown(key)) continue
     const current = saved.get(key) ?? { kind: record.kind, recordId: record.id }
-    for (const field of ['name', 'documentType', 'personType', 'address', 'municipalityCode']) current[field] ||= record[field]
+    for (const field of ['name', 'documentType', 'personType', 'address', 'municipalityCode', 'country']) current[field] ||= record[field]
     saved.set(key, current)
   }
   const names = new Map([[DIAN, 'Dirección de Impuestos y Aduanas Nacionales']])
@@ -57,19 +57,24 @@ export async function loadParties(db) {
       const name = record.name || names.get(key) || ''
       const documentType = record.documentType || (/^[89]\d{8}$/.test(key) ? '31' : '13')
       const isPerson = record.personType ? record.personType === 'NATURAL' : documentType !== '31'
+      const foreign = isForeign(record) || ['42', '50'].includes(documentType)
       const missing = [
         !record.documentType && 'tipo de documento', !record.personType && 'tipo de persona',
-        !record.address?.trim() && 'dirección', !record.municipalityCode && 'municipio'
+        !record.address?.trim() && 'dirección', !record.municipalityCode && !isForeign(record) && 'municipio'
       ].filter(Boolean)
       return {
-        name, missing, kind: record.kind ?? null, recordId: record.recordId ?? null, isPerson, isForeign: ['42', '50'].includes(documentType),
+        name, missing, kind: record.kind ?? null, recordId: record.recordId ?? null, isPerson, isForeign: foreign,
         fields: {
           documentType, id: key, dv: documentType === '31' ? verificationDigit(key) : '',
           ...(isPerson ? { lastName1: '', lastName2: '', otherNames: '', company: '', ...splitName(name) } : { lastName1: '', lastName2: '', firstName: '', otherNames: '', company: name }),
-          address: record.address ?? '', department: record.municipalityCode?.slice(0, 2) ?? '', municipality: record.municipalityCode?.slice(2) ?? '', country: COLOMBIA
+          address: record.address ?? '', department: record.municipalityCode?.slice(0, 2) ?? '', municipality: record.municipalityCode?.slice(2) ?? '',
+          // La exógena usa otra tabla de países: el del exterior se escribe en el archivo.
+          country: isForeign(record) ? '' : COLOMBIA
         }
       }
     },
+
+    livesAbroad: (key) => isForeign(saved.get(key) ?? {}),
 
     /** Un solo renglón para lo que no llega al tope o no se sabe de quién es. */
     grouped(company_ = company, label = 'CUANTÍAS MENORES') {

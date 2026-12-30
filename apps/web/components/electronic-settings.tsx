@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { DianStatus, type DianDoc } from "@/components/dian-status"
 import { errorText } from "@/components/opening-balances"
 import { FIELD, LABEL } from "@/components/party-fields"
+import { useHasModule } from "@/lib/access"
 import { api, apiJson } from "@/lib/api-client"
 
 type Check = { label: string; ok: boolean; hint?: string | null; tab?: string; href?: string }
@@ -17,7 +18,29 @@ type Certificate = {
 type Settings = {
   mode: string; environment: string; softwareId: string | null; testSetId: string | null; hasPin: boolean
   certificate: Certificate | null; testApprovedAt: string | null; checklist: Check[]
+  support: Extra
+  pos: Extra & { makerReady: boolean }
 }
+type Extra = { environment: string; softwareId: string | null; hasPin: boolean; testSetId: string | null; numbering: TestNumbering; testApprovedAt: string | null }
+type TestNumbering = { number: string; prefix: string; first: number; last: number; from: string; to: string }
+// El documento soporte y el tiquete POS se habilitan aparte: otro set de pruebas y otro paso a producción.
+type Scope = "invoice" | "support" | "pos"
+type Choice = { prefix: string; from: number; to: number; number: string; current: boolean }
+const TEXTS = {
+  invoice: {
+    set: "testSetId", approved: "Sigue con el paso 4.", invented: "no son ventas ni quedan en tus facturas.", real: "facturas reales", each: "factura o todas juntas",
+    portal: "En el portal de la DIAN: pasa el software a producción, solicita la numeración de facturación electrónica y asóciale el prefijo a este software. Luego tráela aquí con su clave técnica.",
+  },
+  support: {
+    set: "supportTestSetId", approved: "Ya puedes traer la numeración y empezar a enviar.", invented: "no son compras ni quedan en tus documentos.", real: "documentos soporte reales", each: "documento o todos juntos",
+    portal: "En el portal de la DIAN: solicita la numeración de documento soporte (es distinta a la de facturas) y asóciale el prefijo a tu software. Luego tráela aquí.",
+  },
+  pos: {
+    set: "posTestSetId", approved: "Ya puedes traer la numeración y empezar a enviar.", invented: "no son ventas ni quedan en tu caja.", real: "tiquetes reales", each: "",
+    portal: "En el portal de la DIAN: solicita la numeración de documento equivalente electrónico para el POS y asóciale el prefijo a tu software. Luego tráela aquí y escoge cuál es.",
+  },
+}
+const extraOf = (s: Settings, scope: Scope) => (scope === "support" ? s.support : scope === "pos" ? s.pos : s)
 
 const MODES = [
   { value: "NONE", title: "Todavía no facturo electrónicamente", text: "Las facturas de Bi360 son un documento interno de cobro." },
@@ -122,17 +145,23 @@ function CertificateStep({ current, onChanged }: { current: Certificate | null; 
   )
 }
 
-const TESTS = [["INVOICE", "Facturas"], ["DEBIT_NOTE", "Notas débito"], ["CREDIT_NOTE", "Notas crédito"]] as const
+const TESTS: Record<Scope, [string, string][]> = {
+  invoice: [["INVOICE", "Facturas"], ["DEBIT_NOTE", "Notas débito"], ["CREDIT_NOTE", "Notas crédito"]],
+  support: [["SUPPORT_DOCUMENT", "Documentos soporte"], ["SUPPORT_ADJUSTMENT", "Notas de ajuste"]],
+  pos: [["POS_TICKET", "Tiquetes"], ["POS_DEBIT", "Notas débito"], ["POS_CREDIT", "Notas crédito"]],
+}
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
-function TestsStep({ settings, onChanged }: { settings: Settings; onChanged: (s: Settings) => void }) {
-  const [testSetId, setTestSetId] = useState(settings.testSetId ?? "")
-  const [amounts, setAmounts] = useState<Record<string, string>>({ INVOICE: "8", DEBIT_NOTE: "1", CREDIT_NOTE: "1" })
+function TestsStep({ settings, onChanged, scope = "invoice" }: { settings: Settings; onChanged: (s: Settings) => void; scope?: Scope }) {
+  const texts = TEXTS[scope]
+  const { testSetId: savedSet, testApprovedAt } = extraOf(settings, scope)
+  const [testSetId, setTestSetId] = useState(savedSet ?? "")
+  const [amounts, setAmounts] = useState<Record<string, string>>({ INVOICE: "8", DEBIT_NOTE: "1", CREDIT_NOTE: "1", SUPPORT_DOCUMENT: "1", SUPPORT_ADJUSTMENT: "1", POS_TICKET: "1", POS_DEBIT: "1", POS_CREDIT: "1" })
   const [docs, setDocs] = useState<DianDoc[]>([])
   const [progress, setProgress] = useState("")
   const [error, setError] = useState("")
 
-  useEffect(() => { apiJson("dian/tests").then((r) => setDocs(r.data)).catch(() => {}) }, [])
+  useEffect(() => { apiJson(`dian/tests?scope=${scope}`).then((r) => setDocs(r.data)).catch(() => {}) }, [scope])
   const waiting = docs.filter((d) => d.status === "PENDING" && d.trackId).length
   const accepted = docs.filter((d) => d.status === "ACCEPTED").length
   const reload = async () => onChanged((await apiJson("electronic-invoicing/settings")).data)
@@ -141,7 +170,7 @@ function TestsStep({ settings, onChanged }: { settings: Settings; onChanged: (s:
     let list: DianDoc[] = []
     for (let i = 0; i < times; i++) {
       setProgress("Consultando la respuesta de la DIAN...")
-      list = (await apiJson("dian/tests/refresh", { method: "POST" })).data
+      list = (await apiJson("dian/tests/refresh", { method: "POST", body: JSON.stringify({ scope }) })).data
       setDocs(list)
       if (!list.some((d) => d.status === "PENDING" && d.trackId)) break
       if (i < times - 1) await pause(4000)
@@ -150,16 +179,16 @@ function TestsStep({ settings, onChanged }: { settings: Settings; onChanged: (s:
   const run = async (action: () => Promise<void>) => {
     setError("")
     try { await action(); await reload() }
-    catch (err) { setError(errorText(err)); setDocs((await apiJson("dian/tests").catch(() => ({ data: docs }))).data) }
+    catch (err) { setError(errorText(err)); setDocs((await apiJson(`dian/tests?scope=${scope}`).catch(() => ({ data: docs }))).data) }
     finally { setProgress("") }
   }
   const start = (e: React.FormEvent) => {
     e.preventDefault()
     // Primero las facturas: las notas se apoyan en ellas.
-    const queue = TESTS.flatMap(([kind]) => Array<string>(Number(amounts[kind]) || 0).fill(kind))
+    const queue = TESTS[scope].flatMap(([kind]) => Array<string>(Number(amounts[kind]) || 0).fill(kind))
     if (!queue.length) return setError("Escribe cuántos documentos te pide la DIAN")
     run(async () => {
-      if (testSetId.trim() !== settings.testSetId) await apiJson("electronic-invoicing/settings", { method: "PUT", body: JSON.stringify({ testSetId }) })
+      if (testSetId.trim() !== savedSet) await apiJson("electronic-invoicing/settings", { method: "PUT", body: JSON.stringify({ [texts.set]: testSetId }) })
       for (const [i, kind] of queue.entries()) {
         setProgress(`Enviando ${i + 1} de ${queue.length}...`)
         const { data } = await apiJson("dian/tests", { method: "POST", body: JSON.stringify({ kind }) })
@@ -173,15 +202,15 @@ function TestsStep({ settings, onChanged }: { settings: Settings; onChanged: (s:
 
   return (
     <>
-      {settings.testApprovedAt && <p className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 text-sm text-emerald-900"><b>La DIAN aprobó tu set de pruebas.</b> Sigue con el paso 4.</p>}
+      {testApprovedAt && <p className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 text-sm text-emerald-900"><b>La DIAN aprobó tu set de pruebas.</b> {texts.approved}</p>}
       <form onSubmit={start} className="space-y-4">
         <div>
-          <label htmlFor="dian-test" className={LABEL}>Identificador del set de pruebas</label>
-          <input id="dian-test" required value={testSetId} onChange={(e) => setTestSetId(e.target.value)} className={FIELD} autoComplete="off" />
+          <label htmlFor={`dian-test-${scope}`} className={LABEL}>Identificador del set de pruebas</label>
+          <input id={`dian-test-${scope}`} required value={testSetId} onChange={(e) => setTestSetId(e.target.value)} className={FIELD} autoComplete="off" />
           <p className="text-xs text-gray-500 mt-1">Está en el portal de habilitación de la DIAN, en el detalle de tu software. Allí mismo dice cuántos documentos te piden.</p>
         </div>
-        <div className="grid grid-cols-3 gap-3">
-          {TESTS.map(([kind, label]) => (
+        <div className={`grid gap-3 ${TESTS[scope].length === 2 ? "grid-cols-2" : "grid-cols-3"}`}>
+          {TESTS[scope].map(([kind, label]) => (
             <div key={kind}>
               <label htmlFor={`test-${kind}`} className={LABEL}>{label}</label>
               <input id={`test-${kind}`} type="number" min={0} max={30} value={amounts[kind]} onChange={(e) => setAmounts({ ...amounts, [kind]: e.target.value })} className={FIELD} />
@@ -193,7 +222,7 @@ function TestsStep({ settings, onChanged }: { settings: Settings; onChanged: (s:
           <Button type="submit" disabled={!!progress} className={PRIMARY}>{progress || "Enviar pruebas"}</Button>
           {waiting > 0 && !progress && <Button type="button" variant="outline" onClick={() => run(() => consult(3))}>Consultar respuesta</Button>}
         </div>
-        <p className="text-xs text-gray-500">Son documentos inventados con la numeración de prueba de la DIAN: no son ventas ni quedan en tus facturas.</p>
+        <p className="text-xs text-gray-500">Son documentos inventados con la numeración de prueba de la DIAN: {texts.invented}</p>
       </form>
       {docs.length > 0 && (
         <div>
@@ -207,11 +236,15 @@ function TestsStep({ settings, onChanged }: { settings: Settings; onChanged: (s:
   )
 }
 
-function ProductionStep({ settings, onChanged }: { settings: Settings; onChanged: (s: Settings) => void }) {
+function ProductionStep({ settings, onChanged, scope = "invoice", onGoTo }: { settings: Settings; onChanged: (s: Settings) => void; scope?: Scope; onGoTo?: (tab: string) => void }) {
+  const texts = TEXTS[scope]
+  const { environment, testApprovedAt } = extraOf(settings, scope)
+  // La DIAN no dice cuál numeración es la del POS: la escoge quien la solicitó.
+  const [choices, setChoices] = useState<Choice[] | null>(null)
   const [busy, setBusy] = useState("")
   const [error, setError] = useState("")
   const [skipped, setSkipped] = useState<string[]>([])
-  const live = settings.environment === "PRODUCTION"
+  const live = environment === "PRODUCTION"
 
   const act = async (name: string, path: string, options: RequestInit) => {
     setBusy(name)
@@ -223,33 +256,115 @@ function ProductionStep({ settings, onChanged }: { settings: Settings; onChanged
     } catch (err) { setError(errorText(err)) }
     finally { setBusy("") }
   }
-  const numbering = async () => {
-    const data = await act("numbering", "dian/numbering", { method: "POST" })
+  const numbering = async (prefix?: string) => {
+    const data = await act("numbering", "dian/numbering", { method: "POST", body: JSON.stringify({ scope, prefix }) })
     if (!data) return
+    if (data.result.choices) return setChoices(data.result.choices)
+    setChoices(null)
     setSkipped(data.result.skipped)
     if (data.result.saved.length) toast.success(`Numeración lista: ${data.result.saved.join(", ")}`)
   }
   const production = () => {
-    if (!settings.testApprovedAt && !window.confirm("Todavía no vemos aprobado el set de pruebas. ¿Tu software ya aparece habilitado y en producción en el portal de la DIAN?")) return
-    act("environment", "dian/environment", { method: "PUT", body: JSON.stringify({ environment: "PRODUCTION" }) })
+    if (!testApprovedAt && !window.confirm("Todavía no vemos aprobado el set de pruebas. ¿Tu software ya aparece habilitado y en producción en el portal de la DIAN?")) return
+    act("environment", "dian/environment", { method: "PUT", body: JSON.stringify({ environment: "PRODUCTION", scope }) })
   }
 
   return (
     <>
-      <p className="text-sm text-gray-700">En el portal de la DIAN: pasa el software a producción, solicita la numeración de facturación electrónica y asóciale el prefijo a este software. Luego tráela aquí con su clave técnica.</p>
+      <p className="text-sm text-gray-700">{texts.portal}</p>
       <div className="flex flex-wrap gap-3">
-        <Button type="button" variant="outline" onClick={numbering} disabled={!!busy}>{busy === "numbering" ? "Consultando..." : "Traer numeración de la DIAN"}</Button>
-        {!live && <Button type="button" onClick={production} disabled={!!busy} className={PRIMARY}>{busy === "environment" ? "Guardando..." : "Empezar a enviar facturas reales"}</Button>}
+        <Button type="button" variant="outline" onClick={() => numbering()} disabled={!!busy}>{busy === "numbering" ? "Consultando..." : "Traer numeración de la DIAN"}</Button>
+        {!live && <Button type="button" onClick={production} disabled={!!busy} className={PRIMARY}>{busy === "environment" ? "Guardando..." : `Empezar a enviar ${texts.real}`}</Button>}
       </div>
+      {choices && (
+        <div className="rounded-2xl border border-gray-200 p-4 text-sm">
+          <p className="font-semibold text-gray-900">{choices.length ? "¿Cuál solicitaste para el POS?" : "La DIAN no muestra numeraciones asociadas a este software."}</p>
+          <ul className="mt-2 divide-y divide-gray-100">
+            {choices.map((c) => (
+              <li key={c.prefix} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                <span className="text-gray-700"><b className="text-gray-900">{c.prefix}</b> del {c.from} al {c.to} · autorización {c.number}</span>
+                <Button type="button" size="sm" variant="outline" disabled={!!busy} onClick={() => numbering(c.prefix)}>Usar para tiquetes</Button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {skipped.length > 0 && <p className="text-sm text-amber-800">No se guardó: {skipped.join("; ")}.</p>}
       {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
-      {live && <p className="text-sm text-emerald-800"><b>Estás en producción.</b> Envía desde cada factura o todas juntas en <Link href="/envios-dian" className="font-semibold underline">Envíos a la DIAN</Link>.</p>}
+      {live && scope === "pos" && <p className="text-sm text-emerald-800"><b>Los tiquetes ya se pueden enviar.</b> Falta elegir su numeración en <button type="button" onClick={() => onGoTo?.("pos")} className="font-semibold underline">Punto de venta</button>, si todavía no lo has hecho. Desde ahí cada venta sale sola.</p>}
+      {live && scope !== "pos" && <p className="text-sm text-emerald-800"><b>Estás en producción.</b> Envía desde cada {texts.each} en <Link href="/envios-dian" className="font-semibold underline">Envíos a la DIAN</Link>.</p>}
+    </>
+  )
+}
+
+/** Habilitar el documento soporte o el tiquete POS: usa el certificado y, si no tiene otro, el software de las facturas. */
+function ExtraStep({ scope, intro, settings, onChanged, save, onGoTo }: { scope: "support" | "pos"; intro: string; settings: Settings; onChanged: (s: Settings) => void; save: (body: object) => Promise<void>; onGoTo: (tab: string) => void }) {
+  const s = settings[scope]
+  const id = scope === "pos" ? "tpos" : "sup"
+  const [own, setOwn] = useState(Boolean(s.softwareId))
+  const [software, setSoftware] = useState({ softwareId: s.softwareId ?? "", pin: "" })
+  const [numbering, setNumbering] = useState(() => Object.fromEntries(Object.entries(s.numbering).map(([k, v]) => [k, String(v)])) as Record<keyof TestNumbering, string>)
+  const live = s.environment === "PRODUCTION"
+  const field = (key: keyof TestNumbering, label: string, type = "text") => (
+    <div>
+      <label htmlFor={`${id}-${key}`} className={LABEL}>{label}</label>
+      <input id={`${id}-${key}`} required type={type} value={numbering[key]} onChange={(e) => setNumbering({ ...numbering, [key]: e.target.value })} className={FIELD} />
+    </div>
+  )
+
+  return (
+    <>
+      <p className="text-sm text-gray-700">{intro}</p>
+      <fieldset className="space-y-2 text-sm text-gray-800">
+        <legend className={LABEL}>¿Con qué software lo registraste?</legend>
+        <label className="flex items-center gap-2"><input type="radio" className="h-4 w-4" checked={!own} onChange={() => { setOwn(false); if (s.softwareId) save({ [`${scope}SoftwareId`]: "" }) }} /> Con el mismo de las facturas</label>
+        <label className="flex items-center gap-2"><input type="radio" className="h-4 w-4" checked={own} onChange={() => setOwn(true)} /> Con otro</label>
+      </fieldset>
+      {own && (
+        <form onSubmit={(e) => { e.preventDefault(); save({ [`${scope}SoftwareId`]: software.softwareId, [`${scope}Pin`]: software.pin }) }} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label htmlFor={`${id}-software`} className={LABEL}>Identificador del software</label>
+              <input id={`${id}-software`} required value={software.softwareId} onChange={(e) => setSoftware({ ...software, softwareId: e.target.value })} className={FIELD} autoComplete="off" />
+            </div>
+            <div>
+              <label htmlFor={`${id}-pin`} className={LABEL}>PIN del software</label>
+              <input id={`${id}-pin`} type="password" required={!s.hasPin} value={software.pin} onChange={(e) => setSoftware({ ...software, pin: e.target.value })} className={FIELD} autoComplete="new-password" placeholder={s.hasPin ? "Guardado. Escribe otro para cambiarlo" : ""} />
+            </div>
+          </div>
+          <Button type="submit" variant="outline">Guardar software</Button>
+        </form>
+      )}
+      {!live && (
+        <div className="border-t border-gray-100 pt-4 space-y-4">
+          <h4 className="text-sm font-bold text-gray-900">Set de pruebas</h4>
+          <TestsStep settings={settings} onChanged={onChanged} scope={scope} />
+          <details className="rounded-2xl border border-gray-200 p-4 text-sm">
+            <summary className="cursor-pointer font-semibold text-gray-800">Numeración de las pruebas: {s.numbering.prefix} {s.numbering.first} a {s.numbering.last}</summary>
+            <form onSubmit={(e) => { e.preventDefault(); save({ [`${scope}TestNumbering`]: { ...numbering, first: Number(numbering.first), last: Number(numbering.last) } }) }} className="mt-3 space-y-4">
+              <p className="text-gray-600">Compárala con la que muestra el portal en el detalle del set de pruebas. Si es distinta, cópiala aquí: con otra numeración la DIAN rechaza las pruebas.</p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {field("number", "Número de autorización")}{field("prefix", "Prefijo")}
+                {field("first", "Desde", "number")}{field("last", "Hasta", "number")}
+                {field("from", "Vigente desde", "date")}{field("to", "Vigente hasta", "date")}
+              </div>
+              <Button type="submit" variant="outline">Guardar numeración</Button>
+            </form>
+          </details>
+        </div>
+      )}
+      <div className="border-t border-gray-100 pt-4 space-y-4">
+        <h4 className="text-sm font-bold text-gray-900">Producción</h4>
+        <ProductionStep settings={settings} onChanged={onChanged} scope={scope} onGoTo={onGoTo} />
+      </div>
     </>
   )
 }
 
 /** Cómo factura la empresa ante la DIAN y qué le falta para hacerlo. */
 export function ElectronicSettings({ onGoTo }: { onGoTo: (tab: string) => void }) {
+  const hasDocuments = useHasModule("documents")
+  const hasPos = useHasModule("pos")
   const [data, setData] = useState<Settings | null>(null)
   const [form, setForm] = useState({ softwareId: "", pin: "" })
   const [error, setError] = useState("")
@@ -322,6 +437,22 @@ export function ElectronicSettings({ onGoTo }: { onGoTo: (tab: string) => void }
               ? <ProductionStep settings={data} onChanged={apply} />
               : <p className="text-sm text-gray-500">Primero completa los pasos 1 y 2.</p>}
           </Step>
+          {hasDocuments && <Step number={5} title="Documento soporte (opcional)" done={data.support.environment === "PRODUCTION"}>
+            {hasSoftware && data.certificate
+              ? <ExtraStep scope="support" intro="Es para las compras a personas que no están obligadas a facturar. La DIAN lo habilita aparte: en el portal entra a Registro y habilitación → Documentos electrónicos → Documento soporte y registra el modo de operación «Software propio»." onGoTo={onGoTo} key={JSON.stringify(data.support.numbering) + data.support.softwareId} settings={data} onChanged={apply} save={save} />
+              : <p className="text-sm text-gray-500">Primero completa los pasos 1 y 2.</p>}
+          </Step>}
+          {hasPos && <Step number={hasDocuments ? 6 : 5} title="Tiquete POS (opcional)" done={data.pos.environment === "PRODUCTION"}>
+            {!hasSoftware || !data.certificate
+              ? <p className="text-sm text-gray-500">Primero completa los pasos 1 y 2.</p>
+              : (
+                <>
+                  {!data.pos.makerReady && <p className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">Falta que el administrador de Bi360 registre los datos del fabricante del programa: la DIAN los pide en cada tiquete. Escríbenos por Soporte.</p>}
+                  <ExtraStep scope="pos" intro="Es para que las ventas del punto de venta salgan como tiquete electrónico. La DIAN lo habilita aparte: en el portal entra a Registro y habilitación → Documentos electrónicos → Documento equivalente electrónico, escoge el tiquete POS y registra el modo de operación «Software propio»." onGoTo={onGoTo}
+                    key={JSON.stringify(data.pos.numbering) + data.pos.softwareId} settings={data} onChanged={apply} save={save} />
+                </>
+              )}
+          </Step>}
         </>
       )}
 

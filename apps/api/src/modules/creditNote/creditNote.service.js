@@ -1,6 +1,6 @@
 import { returnStock } from '../../lib/stockConsumption.js'
 import { parseQuantity } from '../../lib/quantity.js'
-import { causeCreditNote } from '../../lib/accountingHooks.js'
+import { causeCashRefund, causeCreditNote } from '../../lib/accountingHooks.js'
 import { settledStatus } from '../invoices/invoiceStatus.js'
 import { withholdingAmounts, withholdingPercents } from '../../lib/withholdings.js'
 import { consumptionOf } from '../../lib/tax.js'
@@ -64,6 +64,17 @@ export async function getReturnable(db, invoiceId) {
     taxKind: l.taxKind ?? 'IVA',
     aiu: Boolean(l.product.aiuConcept)
   }))
+}
+
+/** Para ofrecer la devolución en efectivo: solo en ventas del punto de venta. */
+export async function getPosSale(db, invoiceId) {
+  const invoice = await db.invoice.findUnique({ where: { id: invoiceId }, select: { posSessionId: true, orderTotalAmountDue: true, orderTotalAfterTax: true, payments: { select: { amount: true } } } })
+  if (!invoice?.posSessionId) return null
+  return {
+    due: Number(invoice.orderTotalAmountDue ?? invoice.orderTotalAfterTax),
+    paid: round2(invoice.payments.reduce((sum, p) => sum + Number(p.amount), 0)),
+    shiftOpen: await db.posSession.count({ where: { status: 'OPEN' } }) > 0
+  }
 }
 
 // `db` debe ser el TenantPrismaClient de la empresa (req.db).
@@ -186,14 +197,30 @@ export async function createCreditNote(db, data, userId) {
 
     const newDue = round2(due - (amount - withheld.total))
     const paid = round2(invoice.payments.reduce((sum, p) => sum + Number(p.amount), 0))
+    // Dinero ya recibido por encima del nuevo valor: se devuelve de la caja o queda a favor.
+    const refundDue = Math.max(0, round2(paid - newDue))
+    const refunded = data.refundCash && refundDue > 0 ? refundDue : 0
+    if (refunded) {
+      if (!invoice.posSessionId) throw new Error('Solo se devuelve efectivo de la caja en ventas del punto de venta')
+      const session = await tx.posSession.findFirst({ where: { status: 'OPEN' }, orderBy: { openedAt: 'desc' } })
+      if (!session) throw new Error('Abre el turno de caja en el POS para poder devolver el dinero')
+      // Un pago en negativo baja lo esperado en la caja de este turno y lo pagado de la venta.
+      const payment = await tx.payment.create({
+        data: { invoiceId: invoice.id, amount: -refunded, method: 'CASH', reference: `NC${creditNote.id}`, note: 'Devolución de dinero al cliente', createdBy: userId || null, posSessionId: session.id }
+      })
+      await causeCashRefund(tx, { paymentId: payment.id, userId, amount: refunded })
+    }
+    const kept = round2(paid - refunded)
     await tx.invoice.update({
       where: { id: invoice.id },
-      data: { orderTotalAmountDue: newDue, withheldAmount: round2(wasWithheld - withheld.total), status: settledStatus(invoice.status, newDue, paid) }
+      data: {
+        orderTotalAmountDue: newDue, withheldAmount: round2(wasWithheld - withheld.total), status: settledStatus(invoice.status, newDue, kept),
+        ...(refunded ? { orderAmountPaid: kept } : {})
+      }
     })
 
     const full = await tx.creditNote.findUnique({ where: { id: creditNote.id }, include: { details: true, invoice: true } })
-    // Dinero ya recibido por encima del nuevo valor: hay que devolverlo.
-    return { ...full, refundDue: Math.max(0, round2(paid - newDue)) }
+    return { ...full, refundDue: round2(refundDue - refunded), refunded }
   })
 }
 

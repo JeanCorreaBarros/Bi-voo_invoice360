@@ -23,5 +23,7 @@ router.post('/shifts/:id/close', hasPermission('pos.shift.manage'), audit({ acti
 router.post('/shifts/:id/movements', hasPermission('pos.shift.manage'), audit({ action: 'CREATE', module: 'POS_CASH_MOVEMENT' }), controller.addCashMovement)
 
 router.post('/sales', hasPermission('pos.sell'), audit({ action: 'CREATE', module: 'POS_SALE' }), controller.createSale)
+router.post('/sales/:id/send', hasPermission('pos.sell'), controller.sendSale)
+router.get('/sales/:id/ticket', hasPermission('pos.sell'), controller.getSaleTicket)
 
 export default router

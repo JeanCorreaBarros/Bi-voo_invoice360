@@ -47,7 +47,7 @@ async function readTemplate(db, body, current) {
   const customer = await db.customer.findUnique({ where: { id: String(body.customerId ?? '') } })
   if (!customer) throw new Error('Elige el cliente')
   if (!customer.nit || !customer.address) throw new Error(`A ${customer.name} le falta el documento o la dirección. Complétalo en Clientes`)
-  const resolution = await db.resolution.findFirst({ where: { prefix: String(body.orderPrefix ?? ''), active: true } })
+  const resolution = await db.resolution.findFirst({ where: { prefix: String(body.orderPrefix ?? ''), active: true, kind: 'INVOICE' } })
   if (!resolution) throw new Error('Elige la numeración de la factura')
   if (body.sellerId && !await db.user.findUnique({ where: { id: String(body.sellerId) } })) throw new Error('El vendedor no existe')
 

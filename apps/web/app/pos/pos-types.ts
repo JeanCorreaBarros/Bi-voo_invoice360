@@ -82,6 +82,7 @@ export type SaleResult = {
       orderItemDesc: string | number
       taxKind?: TaxKind
       taxPercent?: number | null
+      product?: { unit: string | null } | null
     }>
   }
   payments: Array<{ method: PaymentMethod; amount: string | number; reference: string | null }>
@@ -96,6 +97,25 @@ export type PosCompanyInfo = {
   address: string | null
   city: string | null
   phone: string | null
+  email: string | null
+  taxQuality: string | null
+}
+
+/** Lo que pide la DIAN en la tirilla. `kind` viene vacío si la venta no se envía. */
+export type PosTicket = {
+  kind: "TICKET" | "INVOICE" | null
+  resolutionInfo: string | null
+  title?: string
+  status?: string
+  message?: string | null
+  errors?: string[]
+  contingency?: boolean
+  codeName?: string
+  code?: string | null
+  issued?: string | null
+  validated?: string | null
+  qr?: string | null
+  maker?: { name: string; nit: string; software: string } | null
 }
 
 export const CASH_DENOMINATIONS = [2000, 5000, 10000, 20000, 50000, 100000]

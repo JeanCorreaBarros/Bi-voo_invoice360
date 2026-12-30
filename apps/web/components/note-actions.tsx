@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import toast from "react-hot-toast"
 import { Code, Download, Mail } from "lucide-react"
 import { DianStatus, downloadNote, downloadXml } from "@/components/dian-status"
@@ -11,6 +11,14 @@ import { apiJson } from "@/lib/api-client"
 
 export type NoteDian = { id: number; number: string; status: string; message: string | null; errors: string[] | null; emailedTo: string | null }
 type Note = { id: number; invoice: { orderPrefix: string; orderId: number; orderReceiverName: string; orderReceiverEmail: string | null; dianStatus: string }; dianDocuments: NoteDian[] }
+
+/** ¿Se puede enviar la nota? Depende de si lo que ajusta es factura o tiquete. */
+export function useNoteSending() {
+  const can = useCan()
+  const [outbox, setOutbox] = useState<{ mode: string; environment: string; posEnvironment: string; posPrefixes: string[] } | null>(null)
+  useEffect(() => { if (can("document.manage")) apiJson("dian/outbox").then((r) => setOutbox(r.data)).catch(() => {}) }, [])
+  return (prefix: string) => outbox?.mode === "OWN_SOFTWARE" && (outbox.posPrefixes.includes(prefix) ? outbox.posEnvironment : outbox.environment) === "PRODUCTION"
+}
 
 /** PDF, correo y envío a la DIAN de una nota crédito o débito. */
 export function NoteActions({ kind, note, canSend, onChanged }: { kind: "credito" | "debito"; note: Note; canSend: boolean; onChanged: () => void }) {

@@ -249,7 +249,8 @@ export default function ConfiguracionPage() {
   const tabs = MOBILE_TABS.filter(({ id }) => {
     if (id === "pos") return isTenantUser && can("pos.manage") && (!modules || modules.includes("pos"))
     if (id === "resoluciones") return isTenantUser && can("resolution.manage")
-    if (id === "cuentas" || id === "correo" || id === "dian") return isTenantUser && can("company.manage") && (!modules || modules.includes("invoicing"))
+    if (id === "dian") return isTenantUser && can("company.manage") && (!modules || modules.includes("invoicing") || modules.includes("pos"))
+    if (id === "cuentas" || id === "correo") return isTenantUser && can("company.manage") && (!modules || modules.includes("invoicing"))
     if (id === "integracion-ia") return can("accounting.settings.manage")
     return can("company.manage")
   })

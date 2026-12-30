@@ -8,7 +8,7 @@ import { unitCode } from './ubl.js'
 // Convierte las facturas y notas de Bi360 en lo que pide el XML de la DIAN, o
 // explica qué dato falta y dónde se escribe.
 
-const FINAL_CONSUMER = {
+export const FINAL_CONSUMER = {
   id: '222222222222', dv: null, documentType: '13', isCompany: false, name: 'consumidor final',
   responsibility: 'R-99-PN', chargesIva: false
 }
@@ -91,8 +91,8 @@ export function resolutionOf(resolution, invoice, today) {
   if (!resolution?.resolutionNumber || !resolution.validFrom || !resolution.validTo) {
     throw new Error(`La numeración ${invoice.orderPrefix} no tiene autorización de la DIAN. Complétala en Configuración → Numeración`)
   }
-  if (!resolution.technicalKey) throw new Error(`A la numeración ${invoice.orderPrefix} le falta la clave técnica. Tráela en Configuración → Factura electrónica`)
-  if (invoice.orderId < resolution.fromNumber || invoice.orderId > resolution.toNumber) throw new Error(`La factura ${number} está por fuera del rango autorizado`)
+  if (resolution.kind === 'INVOICE' && !resolution.technicalKey) throw new Error(`A la numeración ${invoice.orderPrefix} le falta la clave técnica. Tráela en Configuración → Factura electrónica`)
+  if (invoice.orderId < resolution.fromNumber || invoice.orderId > resolution.toNumber) throw new Error(`El número ${number} está por fuera del rango autorizado`)
   const from = toBusinessDay(resolution.validFrom.toISOString())
   const to = toBusinessDay(resolution.validTo.toISOString())
   if (today < from || today > to) throw new Error(`La autorización de la numeración ${invoice.orderPrefix} no está vigente hoy`)
@@ -109,9 +109,11 @@ function withContract(details, aiu) {
 }
 
 /** `invoice` con details.product y payments. */
-export async function invoiceSource(db, invoice, supplier, now) {
+export async function invoiceSource(db, invoice, supplier, now, { customer } = {}) {
   if (invoice.openingBalanceId) throw new Error('Es un saldo inicial del programa anterior, no una factura de Bi360')
-  if (invoice.status === 'CANCELLED') throw new Error('La factura está anulada')
+  // Un tiquete devuelto completo sigue siendo una venta que la DIAN debe conocer, con su nota.
+  const returned = invoice.creditNotes?.length > 0
+  if (invoice.status === 'CANCELLED' && !returned) throw new Error('La factura está anulada')
   if (invoice.status === 'DRAFT') throw new Error('La factura es un borrador: cámbiale el estado primero')
   const resolution = resolutionOf(await db.resolution.findFirst({ where: { prefix: invoice.orderPrefix } }), invoice, now.date)
   const lines = withContract(invoice.details, invoice.aiu).map((d) => lineOf({
@@ -129,14 +131,14 @@ export async function invoiceSource(db, invoice, supplier, now) {
   const isCredit = Number(invoice.plazoPago) > 0 || Number(invoice.paymentForms) > 1
   const due = invoice.dueDate ? toBusinessDay(invoice.dueDate.toISOString()) : now.date
   return {
-    kind: 'INVOICE', number: `${invoice.orderPrefix}${invoice.orderId}`, ...now, supplier, customer: await customerOf(db, invoice), resolution,
+    kind: 'INVOICE', number: `${invoice.orderPrefix}${invoice.orderId}`, ...now, supplier, customer: customer ?? await customerOf(db, invoice), resolution,
     lines, discount, isAiu: Boolean(invoice.aiu), note: text(invoice.note, 2000),
     isCredit, dueDate: due > now.date ? due : now.date,
     paymentMethod: METHODS[invoice.paymentMethods] ?? PAID_WITH[invoice.payments?.[0]?.method] ?? UNDEFINED_METHOD
   }
 }
 
-export async function creditNoteSource(db, note, supplier, reference, now) {
+export async function creditNoteSource(db, note, supplier, reference, now, { customer } = {}) {
   if (note.details.some((d) => d.tax === null)) throw new Error('Esta nota se hizo antes de que las notas llevaran IVA y no se puede enviar')
   const lines = withContract(note.details, note.invoice.aiu).map((d) => lineOf({
     product: d.product, name: text(d.product.name, 300), quantity: Number(d.quantity), price: Number(d.price), tax: round2(d.tax),
@@ -144,14 +146,14 @@ export async function creditNoteSource(db, note, supplier, reference, now) {
   }))
   const whole = lines.reduce((s, l) => s + l.net + l.tax, 0) >= Number(note.invoice.orderTotalAfterTax) - Number(note.invoice.orderTotalDesc) - 1
   return {
-    kind: 'CREDIT_NOTE', number: `NC${note.id}`, ...now, supplier, customer: await customerOf(db, note.invoice), reference, lines,
+    kind: 'CREDIT_NOTE', number: `NC${note.id}`, ...now, supplier, customer: customer ?? await customerOf(db, note.invoice), reference, lines,
     reason: text(note.reason, 500), reasonCode: whole ? '2' : '1', isCredit: false, paymentMethod: UNDEFINED_METHOD
   }
 }
 
 const DEBIT_REASONS = [['1', /inter[eé]s|mora/i], ['2', /gasto|flete|transporte/i], ['3', /valor|precio/i]]
 
-export async function debitNoteSource(db, note, supplier, reference, now) {
+export async function debitNoteSource(db, note, supplier, reference, now, { customer } = {}) {
   const lines = note.details.map((d) => {
     const net = round2(Number(d.quantity) * Number(d.price))
     return lineOf({
@@ -161,7 +163,7 @@ export async function debitNoteSource(db, note, supplier, reference, now) {
   })
   const words = `${note.concept ?? ''} ${note.reason}`
   return {
-    kind: 'DEBIT_NOTE', number: `ND${note.id}`, ...now, supplier, customer: await customerOf(db, note.invoice), reference, lines,
+    kind: 'DEBIT_NOTE', number: `ND${note.id}`, ...now, supplier, customer: customer ?? await customerOf(db, note.invoice), reference, lines,
     reason: text(note.reason, 500), reasonCode: DEBIT_REASONS.find(([, pattern]) => pattern.test(words))?.[0] ?? '4', isCredit: false, paymentMethod: UNDEFINED_METHOD
   }
 }
