@@ -154,6 +154,9 @@ export async function reviewFile(db, buffer, options = {}) {
 
   const numeric = FIELDS.filter((f) => ['money', 'quantity'].includes(f.type) && f.key in found.mapping)
   const decimal = detectDecimal(body.flatMap((r) => numeric.map((f) => r.cells[found.mapping[f.key]])))
+  const { servicesOnly = false } = options
+  const sells = (await db.companyProfile.findFirst({ select: { sells: true } }))?.sells
+  const defaultType = servicesOnly || sells === 'SERVICES' ? 'SERVICE' : 'PRODUCT'
   const existing = new Map()
   const barcodes = new Map()
   const parents = new Set()
@@ -181,7 +184,8 @@ export async function reviewFile(db, buffer, options = {}) {
     if (!current) {
       if (!values.name) errors.push('Falta el nombre')
       if (values.price === undefined && !errors.some((e) => e.startsWith('Precio de venta'))) errors.push('Falta el precio de venta')
-      const data = { type: 'PRODUCT', cost: 0, stock: 0, ...values }
+      const data = { type: defaultType, cost: 0, stock: 0, ...values }
+      if (servicesOnly && data.type !== 'SERVICE') errors.push('El plan de tu empresa no incluye Inventario: solo servicios')
       if (data.type === 'SERVICE') {
         if (data.stock > 0) errors.push('Un servicio no lleva existencia')
         Object.assign(data, SERVICE_FIELDS)
@@ -197,6 +201,7 @@ export async function reviewFile(db, buffer, options = {}) {
     const data = {}
     const changes = []
     const isService = (values.type ?? current.type) === 'SERVICE'
+    if (servicesOnly && !isService) errors.push('El plan de tu empresa no incluye Inventario: solo servicios')
     if (values.type && values.type !== current.type) {
       if (current.type === 'KIT') errors.push('Es un kit: no se puede cambiar el tipo')
       else if (current.parentId || parents.has(current.id)) errors.push('Tiene variantes: no se puede cambiar el tipo')

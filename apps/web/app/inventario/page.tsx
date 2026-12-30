@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { useCan } from "@/lib/access"
+import { useAuth } from "@/lib/auth-context"
+import { usesInventory } from "@/lib/nav-access"
 import toast, { Toaster } from "react-hot-toast"
 import {
   Boxes,
@@ -49,7 +51,8 @@ const INV_ANALISIS_DEFAULT =
 // El resumen necesita ver existencias; el catálogo, no.
 export default function InventarioPage() {
   const router = useRouter()
-  const canSeeStock = useCan()("inventory.read")
+  const user = useAuth().user
+  const canSeeStock = useCan()("inventory.read") && usesInventory(user)
   useEffect(() => {
     if (!canSeeStock) router.replace("/inventario/catalogo")
   }, [canSeeStock, router])

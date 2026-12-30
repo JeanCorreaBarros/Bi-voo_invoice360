@@ -11,6 +11,7 @@
 import { useEffect, useState } from "react"
 import { usePathname, useRouter } from "next/navigation"
 import { useAuth } from "@/lib/auth-context"
+import { catalogName, usesInventory, type NavUser } from "@/lib/nav-access"
 import { canOpen } from "@/lib/screens"
 import {
   LayoutDashboard, ListTree, BookText, Landmark, BookOpen, Scale, Settings2,
@@ -125,6 +126,15 @@ const MODULES: Record<ModuleKey, { root: string; sections: SidebarSection[] }> =
   },
 }
 
+/** Las secciones que puede abrir esta persona. Sin inventario solo queda el catálogo. */
+function sectionsFor(module: ModuleKey, user: NavUser | null) {
+  const visible = (href: string) => canOpen(href, user) && (module !== "inventario" || href === "/inventario/catalogo" || usesInventory(user))
+  return MODULES[module].sections
+    .map((s) => ({ ...s, items: s.items.filter((i) => visible(i.href)).map((i) => (i.href === "/inventario/catalogo" ? { ...i, label: catalogName(user) } : i)) }))
+    .filter((s) => s.items.length > 0)
+}
+const hasOnePage = (sections: SidebarSection[]) => sections.flatMap((s) => s.items).length < 2
+
 const COLLAPSED_STORAGE_KEY = "bi360:module-sidebar-collapsed"
 
 function useIsActive(root: string) {
@@ -162,12 +172,14 @@ function useCollapsedPreference() {
 }
 
 export function ModuleSidebar({ module }: { module: ModuleKey }) {
-  const { root, sections } = MODULES[module]
+  const { root } = MODULES[module]
   const router = useRouter()
   const isActive = useIsActive(root)
   const { collapsed, toggle } = useCollapsedPreference()
   const { user } = useAuth()
   const companyName = user?.company?.businessName
+  const sections = sectionsFor(module, user)
+  if (hasOnePage(sections)) return null
 
   return (
     <aside
@@ -201,7 +213,7 @@ export function ModuleSidebar({ module }: { module: ModuleKey }) {
       </div>
 
       <div className={collapsed ? "space-y-2" : "space-y-4"}>
-        {sections.filter((section) => section.items.some((item) => canOpen(item.href, user))).map((section) => (
+        {sections.map((section) => (
           <div key={section.title} className="space-y-1">
             {collapsed ? (
               <div className="h-px bg-gray-100 mx-2 my-2" aria-hidden="true" />
@@ -211,7 +223,7 @@ export function ModuleSidebar({ module }: { module: ModuleKey }) {
               </p>
             )}
 
-            {section.items.filter((item) => canOpen(item.href, user)).map((item) => {
+            {section.items.map((item) => {
               const active = isActive(item.href)
               return (
                 <button
@@ -254,11 +266,13 @@ export function ModuleSidebar({ module }: { module: ModuleKey }) {
 // secciones, para que quepa en una barra), se usa dentro del layout en vez
 // del sidebar fijo (que solo aparece en lg+).
 export function ModuleMobileTabs({ module }: { module: ModuleKey }) {
-  const { root, sections } = MODULES[module]
+  const { root } = MODULES[module]
   const router = useRouter()
   const isActive = useIsActive(root)
   const { user } = useAuth()
-  const allItems = sections.flatMap((s) => s.items).filter((item) => canOpen(item.href, user))
+  const sections = sectionsFor(module, user)
+  if (hasOnePage(sections)) return null
+  const allItems = sections.flatMap((s) => s.items)
 
   return (
     <div className="lg:hidden flex gap-2 overflow-x-auto px-4 py-3 border-b border-gray-100 bg-white scrollbar-hide">

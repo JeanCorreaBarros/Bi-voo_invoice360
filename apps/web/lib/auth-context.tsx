@@ -21,6 +21,8 @@ interface User {
   roles: string[]
   permissions: string[]
   companyId?: string | null
+  modules?: string[] | null
+  sells?: string | null
   companySlug?: string | null
   appName?: string | null
   company?: Company | null

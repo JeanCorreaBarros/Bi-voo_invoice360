@@ -153,6 +153,7 @@ export default function EmpresasAdminPage() {
     tradeName: "",
     email: "",
     phone: "",
+    sells: "BOTH",
     slug: "",
     appName: "",
     planId: "",
@@ -385,6 +386,7 @@ export default function EmpresasAdminPage() {
             tradeName: form.tradeName || undefined,
             email: form.email || undefined,
             phone: form.phone || undefined,
+            sells: form.sells,
             slug: form.slug,
             appName: form.appName,
           }
@@ -396,6 +398,7 @@ export default function EmpresasAdminPage() {
               tradeName: form.tradeName || undefined,
               email: form.email || undefined,
               phone: form.phone || undefined,
+              sells: form.sells,
               slug: form.slug,
               appName: form.appName || undefined,
               planId: form.planId || undefined,
@@ -524,6 +527,7 @@ export default function EmpresasAdminPage() {
         tradeName: full.tradeName || "",
         email: full.email || "",
         phone: full.phone || "",
+        sells: full.sells || "BOTH",
         slug: full.slug || prev.slug,
         appName: full.appName || "",
       }));
@@ -735,6 +739,14 @@ export default function EmpresasAdminPage() {
                 <Field label="Nombre comercial" id="tradeName" icon={Building2} value={form.tradeName} onChange={(v) => setForm({ ...form, tradeName: v })} />
                 <Field label="Correo" id="companyEmail" type="email" icon={Mail} value={form.email} onChange={(v) => setForm({ ...form, email: v })} />
                 <Field label="Teléfono" id="phone" type="tel" icon={Phone} value={form.phone} onChange={(v) => setForm({ ...form, phone: v })} />
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="sells" className="text-[11px] font-bold text-gray-500 uppercase tracking-widest ml-1">Qué vende</Label>
+                  <select id="sells" value={form.sells} onChange={(e) => setForm({ ...form, sells: e.target.value })} className="h-12 rounded-xl border border-gray-200 bg-white px-3 text-sm text-gray-900 shadow-sm">
+                    <option value="BOTH">Productos y servicios</option>
+                    <option value="PRODUCTS">Solo productos</option>
+                    <option value="SERVICES">Solo servicios</option>
+                  </select>
+                </div>
               </div>
             </div>
 

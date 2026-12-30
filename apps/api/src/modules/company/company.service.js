@@ -42,6 +42,7 @@ export async function createCompanyWithAdmin({ company, admin, isDemo = false, o
   const step = (label) => onProgress?.({ step: ++currentStep, totalSteps, label })
 
   step('Validando los datos de la empresa')
+  assertSells(company.sells)
 
   const existingCompany = await platformDb.company.findUnique({ where: { nit: company.nit } })
   if (existingCompany) {
@@ -94,7 +95,8 @@ export async function createCompanyWithAdmin({ company, admin, isDemo = false, o
         address: company.address,
         city: company.city,
         department: company.department,
-        country: company.country
+        country: company.country,
+        sells: assertSells(company.sells)
       }
     })
 
@@ -212,12 +214,21 @@ export async function getCompanyById(id) {
   }
 }
 
+// Qué vende la empresa: decide qué se le muestra, no qué puede guardar.
+const SELLS = ['BOTH', 'PRODUCTS', 'SERVICES']
+function assertSells(value) {
+  if (value !== undefined && !SELLS.includes(value)) throw new Error('Elige si vendes productos, servicios o ambos')
+  return value
+}
+export const sellsOf = async (db) => (await db.companyProfile.findFirst({ select: { sells: true } }))?.sells ?? 'BOTH'
+
 // ✅ Actualizar empresa: campos de registro -> platform, resto -> CompanyProfile del tenant
 export async function updateCompany(id, data) {
   // slug/appName/logoUrl solo existen en platform; el resto son columnas de
   // CompanyProfile y pasárselas a Prisma como campo desconocido revienta.
   const { active, slug, appName, logoUrl, ...profileFields } = data
 
+  assertSells(profileFields.sells)
   const normalizedSlug = slug === undefined ? undefined : assertValidSlug(slug)
 
   if (normalizedSlug && !(await isSlugAvailable(normalizedSlug, { excludeCompanyId: id }))) {

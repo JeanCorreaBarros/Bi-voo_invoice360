@@ -49,8 +49,8 @@ const formOf = (item: CatalogItem | null, service: boolean): Form => item
     }
   : { ...EMPTY, service, unit: service ? "Hora" : "UND" }
 
-export function ProductFormDialog({ open, item, startAsService = false, onClose, onSaved }: {
-  open: boolean; item: CatalogItem | null; startAsService?: boolean; onClose: () => void; onSaved: () => void
+export function ProductFormDialog({ open, item, startAsService = false, chooseType: canChoose = true, onClose, onSaved }: {
+  open: boolean; item: CatalogItem | null; startAsService?: boolean; chooseType?: boolean; onClose: () => void; onSaved: () => void
 }) {
   const [form, setForm] = useState<Form>(EMPTY)
   const [saving, setSaving] = useState(false)
@@ -117,7 +117,7 @@ export function ProductFormDialog({ open, item, startAsService = false, onClose,
 
         <form onSubmit={submit} className="flex-1 min-h-0 flex flex-col">
           <div className="flex-1 min-h-0 overflow-y-auto px-6 py-6 space-y-5">
-            {item?.type !== "KIT" && (
+            {item?.type !== "KIT" && (canChoose || (item && (item.type === "SERVICE") !== startAsService)) && (
               <div role="radiogroup" aria-label="¿Qué vendes?" className="grid grid-cols-2 gap-2">
                 {([[false, "Producto", Package], [true, "Servicio", Briefcase]] as const).map(([value, label, Icon]) => (
                   <button key={label} type="button" role="radio" aria-checked={service === value} onClick={() => chooseType(value)}

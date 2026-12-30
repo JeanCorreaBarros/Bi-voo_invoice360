@@ -230,9 +230,15 @@ const AI_EVENTS: AIEvent[] = [
   { id: "cont_borrador_declaracion_renta", module: "contabilidad", label: "Borrador de Declaración de Renta (IA)", description: "Redacta un borrador orientativo de la declaración de renta a partir de las cifras contables del año.", defaultPrompt: "Eres un asistente contable. A partir de las cifras contables anuales entregadas, redacta un BORRADOR ORIENTATIVO de declaración de renta para una pyme colombiana: resume ingresos brutos, costos y gastos deducibles, renta líquida gravable estimada y el impuesto estimado con la tarifa indicada. Explica claramente los supuestos y simplificaciones usadas. Deja explícito en la respuesta que este borrador NO es una declaración oficial, que no incluye la conciliación fiscal completa (diferencias entre renta contable y fiscal, rentas exentas, descuentos tributarios, etc.) y que debe ser revisado y ajustado por un contador o revisor fiscal antes de presentarse ante la DIAN." },
 ]
 
+const SELLS = [
+  ["BOTH", "Productos y servicios", "Ves todo el programa."],
+  ["PRODUCTS", "Solo productos", "Todo, sin la opción de servicios."],
+  ["SERVICES", "Solo servicios", "Sin inventario ni remisiones."],
+]
+
 export default function ConfiguracionPage() {
   const { refresh: refreshBranding } = useBranding()
-  const { user } = useAuth()
+  const { user, updateUser } = useAuth()
   // La cuenta de plataforma no pertenece a ninguna empresa: todo lo que sale
   // de la BD del tenant (resoluciones, IA) le está vedado.
   const isTenantUser = Boolean(user?.companyId)
@@ -261,7 +267,7 @@ export default function ConfiguracionPage() {
     legalRepresentative: "", legalRepId: "", taxRegime: "",
     taxResponsibility: "", email: "", phone: "", address: "",
     city: "", department: "", primaryColor: "#1D4ED8",
-    personType: "", ciiu: "", municipalityCode: "", postalCode: "",
+    personType: "", ciiu: "", municipalityCode: "", postalCode: "", sells: "BOTH",
   })
   const [invoiceFooter, setInvoiceFooter] = useState("")
   const [empresaId, setEmpresaId] = useState<string | null>(null)
@@ -323,7 +329,7 @@ export default function ConfiguracionPage() {
       address: c.address || "", city: c.city || "",
       department: c.department || "", primaryColor: c.primaryColor || "#1D4ED8",
       personType: c.personType || "", ciiu: c.ciiu || "",
-      municipalityCode: c.municipalityCode || "", postalCode: c.postalCode || "",
+      municipalityCode: c.municipalityCode || "", postalCode: c.postalCode || "", sells: c.sells || "BOTH",
     })
     setInvoiceFooter(c.invoiceFooter || "")
   }
@@ -606,6 +612,8 @@ export default function ConfiguracionPage() {
       if (!res.ok) throw new Error(isUpdate ? "Error al actualizar" : "Error al guardar")
       // La razón social puede haber cambiado y es lo que sale en la pestaña.
       refreshBranding()
+      // El menú se acomoda de una vez, sin volver a entrar.
+      if (isTenantUser) updateUser({ sells: empresaData.sells })
       toast.success(isUpdate ? "Datos de empresa actualizados correctamente" : "Datos de empresa guardados correctamente")
     } catch (e) { toast.error(e instanceof Error ? e.message : "Error desconocido") }
     finally { setIsSavingCompany(false) }
@@ -613,6 +621,20 @@ export default function ConfiguracionPage() {
 
   // Lo que comparten la vista de escritorio y la de celular.
   const patch = (fields: Partial<typeof empresaData>) => setEmpresaData((d) => ({ ...d, ...fields }))
+  const sellsField = (
+    <fieldset>
+      <legend className={LABEL}>¿Qué vende tu empresa?</legend>
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        {SELLS.map(([value, label, hint]) => (
+          <label key={value} className={`flex items-start gap-3 rounded-xl border p-3 cursor-pointer ${empresaData.sells === value ? "border-[hsl(209,79%,27%)] bg-blue-50" : "border-gray-200 bg-white hover:bg-gray-50"}`}>
+            <input type="radio" name="sells" value={value} checked={empresaData.sells === value} onChange={() => patch({ sells: value })} className="mt-1 h-4 w-4" />
+            <span className="text-sm font-semibold text-gray-900">{label}<span className="block text-xs font-normal text-gray-600">{hint}</span></span>
+          </label>
+        ))}
+      </div>
+      <p className="text-xs text-gray-500 mt-1.5">Solo cambia lo que ves en el menú: no borra nada y lo puedes volver a cambiar.</p>
+    </fieldset>
+  )
   const fiscalFields = (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
       <SelectField label="Tipo de persona" value={empresaData.personType} options={PERSON_TYPES} onChange={(personType) => patch({ personType })} />
@@ -867,6 +889,7 @@ export default function ConfiguracionPage() {
                               </div>
                             </div>
                           </div>
+                          {sellsField}
                         </CardContent>
                       </Card>
                     </motion.div>
@@ -1389,6 +1412,7 @@ export default function ConfiguracionPage() {
                         />
                       </MobileField>
                     </div>
+                    {sellsField}
                   </CardContent>
                 </Card>
               </div>

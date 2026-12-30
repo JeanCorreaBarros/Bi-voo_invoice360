@@ -3,11 +3,11 @@ import multer from 'multer'
 import { auth } from '../../middlewares/auth.middleware.js'
 import { requireTenant } from '../../middlewares/tenant.middleware.js'
 import { hasPermission } from '../../middlewares/permission.middleware.js'
-import { requireModule } from '../../lib/subscription.js'
+import { requireAnyModule } from '../../lib/subscription.js'
 import * as service from './productImport.service.js'
 
 const router = Router()
-router.use(auth, requireTenant, requireModule('inventory'), hasPermission('product.create'))
+router.use(auth, requireTenant, requireAnyModule('inventory', 'invoicing', 'pos'), hasPermission('product.create'))
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1 } }).single('file')
 const uploadFile = (req, res, next) => upload(req, res, (error) => {
@@ -26,11 +26,13 @@ const handle = (fn) => async (req, res) => {
 }
 
 const optionsOf = (req) => {
+  let options
   try {
-    return JSON.parse(req.body?.options || '{}') ?? {}
+    options = JSON.parse(req.body?.options || '{}') ?? {}
   } catch {
     throw new Error('Los datos de las columnas no son válidos')
   }
+  return { ...options, servicesOnly: !req.companyModules.includes('inventory') }
 }
 
 const auditLog = (req, action, id, after) => req.db.auditLog.create({

@@ -76,7 +76,7 @@ export const MANUAL: Section[] = [
         title: "Primeros pasos de una empresa nueva",
         intro: "Haz esto en orden antes de la primera venta. Lo realiza el administrador.",
         steps: [
-          "**Datos de la empresa y logo**: menú → Configuración → Información General, Contacto y Ubicación. Salen en tus facturas.",
+          "**Datos de la empresa y logo**: menú → Configuración → Información General, Contacto y Ubicación. Salen en tus facturas. Ahí también dices si vendes productos, servicios o ambos.",
           "**Numeración**: Configuración → Numeración. Sin el prefijo FV no se pueden crear facturas.",
           "**Cuentas de cobro**: Configuración → Cuentas de cobro, para que el cliente vea en la factura a dónde pagar.",
           "**Factura electrónica**: Configuración → Factura electrónica. Ahí dices cómo facturas ante la DIAN y ves qué te falta.",
@@ -96,12 +96,13 @@ export const MANUAL: Section[] = [
         intro: "Estos datos aparecen en las facturas, los tiquetes del POS y los reportes.",
         steps: [
           "En **Información General** escribe razón social, nombre comercial, NIT y dígito de verificación.",
+          "En **¿Qué vende tu empresa?** elige productos, servicios o ambos. El menú se acomoda apenas guardas.",
           "Para el logo oprime **Subir Logo** y elige la imagen.",
           "En **Representante Legal** completa también el tipo de persona, la responsabilidad tributaria (está en el RUT) y la actividad económica.",
           "Completa **Contacto** y **Ubicación**, con el departamento y el municipio de la lista.",
           "Oprime **Actualizar empresa**.",
         ],
-        notes: ["Solo aparecen las pestañas que permite tu rol. Los datos de la empresa y la numeración los cambia el rol ADMIN, o quien tenga esos permisos."],
+        notes: ["Con **Solo servicios** se quitan Inventario y Remisiones, y aparece **Servicios** en el menú. No se borra nada: si vuelves a cambiarlo, todo sigue ahí.", "Solo aparecen las pestañas que permite tu rol. Los datos de la empresa y la numeración los cambia el rol ADMIN, o quien tenga esos permisos."],
         images: [{ src: "configuracion", alt: "Datos generales de la empresa" }],
       },
       {
@@ -311,6 +312,36 @@ export const MANUAL: Section[] = [
           "Si viene de una cotización no se edita: anúlala, corrige la cotización y vuelve a convertirla.",
         ],
         images: [{ src: "prefactura-facturar", alt: "Facturar una prefactura" }],
+      },
+      {
+        id: "recurrentes",
+        title: "Facturas recurrentes: cobrar lo mismo cada mes",
+        where: "Menú → Facturas recurrentes",
+        href: "/recurrentes",
+        permission: "invoice.create",
+        module: "invoicing",
+        needs: "Crear facturas. " + ASK_ADMIN,
+        intro: "Para arriendos, mensualidades, mantenimientos o cualquier cobro que se repite. La configuras una vez y la factura se hace sola en su fecha.",
+        steps: [
+          "Oprime **Nueva recurrente**, ponle un nombre para reconocerla y elige el cliente.",
+          "Elige **cada cuánto** se cobra (desde cada semana hasta cada año) y la fecha de la **primera factura**. Las demás siguen ese mismo día.",
+          "Si el contrato termina, llena **Hasta**. Vacío, sigue hasta que la pauses.",
+          "Agrega los productos o servicios. Escribe **{mes}** en el detalle o en las notas y cada factura pone el mes que cobra: “Arriendo de {mes}” sale como “Arriendo de enero de 2027”.",
+          "Completa la forma de pago, las retenciones si el cliente las hace, y guarda.",
+          "Ábrela cuando quieras para **Editar**, **Pausar** o **Facturar ahora** sin esperar la fecha.",
+        ],
+        notes: [
+          "La factura queda pendiente de pago en Facturas y en Cartera, con su comprobante contable. **No se envía sola** al cliente ni a la DIAN: revísala y envíala tú.",
+          "Si no se puede hacer (por ejemplo, se acabó la numeración o falta existencia), aparece **Con un problema** y el motivo. No se pierde el cobro: al corregirlo se hace sola en unos minutos.",
+          "Un cobro del día 31 sale el último día en los meses más cortos.",
+          "Los cambios, incluso de precio, valen para las próximas facturas. Las que ya se hicieron no cambian.",
+          "Al reanudar una que estaba en pausa no se cobran los meses que pasaron.",
+          "Los datos del cliente se toman de su ficha en cada factura, así que basta con actualizarlos en Clientes.",
+        ],
+        images: [
+          { src: "recurrente-nueva", alt: "Factura recurrente nueva" },
+          { src: "recurrente-detalle", alt: "Factura recurrente con las facturas que ha hecho" },
+        ],
       },
       {
         id: "remisiones",
@@ -677,7 +708,6 @@ export const MANUAL: Section[] = [
         where: "Inventario → Productos y servicios",
         href: "/inventario/catalogo",
         permission: "product.read",
-        module: "inventory",
         needs: "Ver, crear y editar productos",
         intro: "Aquí está todo lo que vendes. Un **producto** lleva existencias; un **servicio** no: asesorías, mantenimientos, visitas o mensualidades.",
         steps: [
@@ -694,6 +724,7 @@ export const MANUAL: Section[] = [
           "¿Creaste un servicio como producto? Ábrelo con el lápiz y elige **Servicio**. Si tenía existencia, queda en 0 y el movimiento se ve en el kardex. Un kit, o algo con variantes o lotes, no se puede cambiar.",
           "Los servicios se venden en facturas, cotizaciones y POS, pero no salen en Existencias, bodegas ni alertas.",
           "El código de barras es el que lee el POS.",
+          "Si tu empresa solo vende servicios, o su plan no incluye Inventario, esta pantalla está en el menú como **Servicios**.",
         ],
         images: [
           { src: "catalogo", alt: "Lista de productos y servicios" },
@@ -707,7 +738,6 @@ export const MANUAL: Section[] = [
         where: "Inventario → Productos y servicios → Importar",
         href: "/inventario/catalogo",
         permission: "product.create",
-        module: "inventory",
         needs: "Crear e importar productos. Para cambiar los que ya existen, también Editar productos",
         intro: "Sirve en cualquier momento, por ejemplo para subir la lista de precios de un proveedor.",
         steps: [
@@ -1103,7 +1133,7 @@ export const MANUAL: Section[] = [
         notes: [
           "**Documento soporte y ventas del POS ante la DIAN**: se guardan en Bi360, pero no se transmiten. Las facturas y las notas sí.",
           "**Recuperar la contraseña por correo**. El administrador te puede poner una nueva.",
-          "**Facturas recurrentes** y **exógena**.",
+          "**Información exógena**.",
         ],
       },
     ],

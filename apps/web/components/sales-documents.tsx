@@ -13,6 +13,8 @@ import { SalesDocumentForm, Totals } from "@/components/sales-document-form"
 import { SendDocumentDialog } from "@/components/send-invoice-dialog"
 import { Button } from "@/components/ui/button"
 import { useCan } from "@/lib/access"
+import { useAuth } from "@/lib/auth-context"
+import { sellsProducts } from "@/lib/nav-access"
 import { api, apiJson } from "@/lib/api-client"
 import { formatDay } from "@/lib/dates"
 import { DOC_INFO, pesos, STATE_STYLE, stateLabel, termLabel, units, type DocState, type DocType, type SalesDoc } from "@/lib/sales-documents"
@@ -172,6 +174,7 @@ function List({ type, onOpen, onNew }: { type: DocType; onOpen: (id: number) => 
 
 function Detail({ id, onBack }: { id: string; onBack: () => void }) {
   const can = useCan()
+  const user = useAuth().user
   const router = useRouter()
   const [doc, setDoc] = useState<SalesDoc | null>(null)
   const [error, setError] = useState("")
@@ -223,7 +226,7 @@ function Detail({ id, onBack }: { id: string; onBack: () => void }) {
 
       <div className="flex flex-wrap gap-2">
         {usable && can("invoice.create") && <Button className={PRIMARY} onClick={() => setDialog("invoice")}><FileText className="h-4 w-4" /> Facturar</Button>}
-        {usable && doc.type !== "DELIVERY_NOTE" && can("deliveryNote.manage") && <Button variant="outline" onClick={() => setDialog("DELIVERY_NOTE")}><Truck className="h-4 w-4" /> Hacer remisión</Button>}
+        {usable && doc.type !== "DELIVERY_NOTE" && sellsProducts(user) && can("deliveryNote.manage") && <Button variant="outline" onClick={() => setDialog("DELIVERY_NOTE")}><Truck className="h-4 w-4" /> Hacer remisión</Button>}
         {usable && doc.type === "QUOTE" && manage && <Button variant="outline" onClick={() => setDialog("PROFORMA")}><FileText className="h-4 w-4" /> Pasar a prefactura</Button>}
         {answerable && doc.status !== "ACCEPTED" && <Button variant="outline" disabled={busy} onClick={() => answer("ACCEPTED")}><Check className="h-4 w-4" /> La aceptó</Button>}
         {answerable && doc.status !== "REJECTED" && <Button variant="outline" disabled={busy} onClick={() => answer("REJECTED")}><X className="h-4 w-4" /> La rechazó</Button>}

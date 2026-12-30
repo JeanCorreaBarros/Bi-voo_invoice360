@@ -13,14 +13,14 @@ import { toDay, today } from "@/lib/dates"
 import { DOC_INFO, PAYMENT_TERMS, pesos, units, type DocOptions, type DocType, type SalesDoc } from "@/lib/sales-documents"
 import { DEFAULT_TAX, lineTax, taxRatesWith } from "@/lib/tax"
 
-type Product = { id: string; name: string; sku: string; price: number; stock: number; type: string; taxPercent: number | null; allowsDecimals: boolean; active: boolean }
+export type Product = { id: string; name: string; sku: string; price: number; stock: number; type: string; taxPercent: number | null; allowsDecimals: boolean; active: boolean }
 type Customer = { id: string; name: string; nit: string | null; address: string | null; active: boolean }
-type Line = { key: number; productId: string; quantity: string; price: string; discount: string; taxPercent: string; description: string }
+export type Line = { key: number; productId: string; quantity: string; price: string; discount: string; taxPercent: string; description: string }
 
 const PRIMARY = "bg-[hsl(209,79%,27%)] hover:bg-[hsl(209,79%,32%)] text-white"
 const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100
 let nextKey = 0
-const emptyLine = (): Line => ({ key: ++nextKey, productId: "", quantity: "1", price: "", discount: "", taxPercent: String(DEFAULT_TAX), description: "" })
+export const emptyLine = (): Line => ({ key: ++nextKey, productId: "", quantity: "1", price: "", discount: "", taxPercent: String(DEFAULT_TAX), description: "" })
 const inDays = (n: number) => toDay(new Date(Date.now() + n * 86400000))
 
 function amounts(l: Line) {
@@ -28,6 +28,72 @@ function amounts(l: Line) {
   const discount = round2(Number(l.discount) || 0)
   const tax = lineTax(gross - discount, Number(l.taxPercent))
   return { gross, discount, tax, total: round2(gross - discount + tax) }
+}
+
+export const totalsOf = (lines: Line[]) => lines.map(amounts).reduce((s, a) => ({
+    gross: round2(s.gross + a.gross), discount: round2(s.discount + a.discount), tax: round2(s.tax + a.tax), total: round2(s.total + a.total),
+  }), { gross: 0, discount: 0, tax: 0, total: 0 })
+
+/** Lo que se envía a la API de cada línea que ya tiene producto. */
+export const itemsOf = (lines: Line[]) => lines.filter((l) => l.productId).map((l) => ({
+  productId: l.productId, quantity: Number(l.quantity), price: Number(l.price || 0), discount: Number(l.discount || 0), taxPercent: Number(l.taxPercent), description: l.description,
+}))
+
+export const linesFrom = (items: { productId: string; quantity: number; price: number | string; discount: number | string; taxPercent: number | null; description: string | null }[]): Line[] =>
+  items.map((l) => ({ key: ++nextKey, productId: l.productId, quantity: String(l.quantity), price: String(Number(l.price)), discount: Number(l.discount) ? String(Number(l.discount)) : "", taxPercent: String(l.taxPercent ?? DEFAULT_TAX), description: l.description ?? "" }))
+
+export function LineItems({ lines, onChange, products, checkStock = false, hint }: {
+  lines: Line[]; onChange: (lines: Line[]) => void; products: Product[]; checkStock?: boolean; hint?: string
+}) {
+  const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products])
+  const productOptions = useMemo(() => products.map((p) => ({
+    id: p.id, label: p.name, detail: [p.sku, pesos(p.price), ["SERVICE", "KIT"].includes(p.type) ? null : `Hay ${units(p.stock)}`].filter(Boolean).join(" · "),
+  })), [products])
+  const setLine = (key: number, patch: Partial<Line>) => onChange(lines.map((l) => (l.key === key ? { ...l, ...patch } : l)))
+  const pickProduct = (key: number, id: string) => {
+    const p = byId.get(id)
+    if (p) setLine(key, { productId: id, price: String(p.price), taxPercent: String(p.taxPercent ?? DEFAULT_TAX) })
+  }
+
+  return (
+    <section className="bg-white rounded-2xl border border-gray-200 p-4 sm:p-5 space-y-3">
+      <h2 className="font-bold text-gray-900">Productos y servicios</h2>
+      {hint && <p className="text-sm text-gray-600">{hint}</p>}
+      {lines.map((l, i) => {
+        const p = byId.get(l.productId)
+        const a = amounts(l)
+        const short = checkStock && p && !["SERVICE", "KIT"].includes(p.type) && Number(l.quantity) > p.stock
+        return (
+          <div key={l.key} role="group" aria-label={`Producto ${i + 1}`} className="grid grid-cols-2 lg:grid-cols-[minmax(0,1fr)_90px_130px_120px_90px_130px_40px] gap-3 items-end border-b border-gray-100 pb-4 last:border-0">
+            <div className="col-span-2 lg:col-span-1">
+              <label htmlFor={`p-${l.key}`} className={LABEL}>Producto o servicio</label>
+              <SearchPicker id={`p-${l.key}`} value={l.productId} options={productOptions} onSelect={(id) => pickProduct(l.key, id)} placeholder="Busca por nombre o código" />
+            </div>
+            <Num id={`q-${l.key}`} label="Cantidad" value={l.quantity} step={!p || p.allowsDecimals || p.type === "SERVICE" ? "0.01" : "1"} onChange={(v) => setLine(l.key, { quantity: v })} />
+            <Num id={`v-${l.key}`} label="Precio sin IVA" value={l.price} onChange={(v) => setLine(l.key, { price: v })} />
+            <Num id={`d-${l.key}`} label="Descuento $" value={l.discount} placeholder="0" onChange={(v) => setLine(l.key, { discount: v })} />
+            <div>
+              <label htmlFor={`t-${l.key}`} className={LABEL}>IVA</label>
+              <select id={`t-${l.key}`} value={l.taxPercent} onChange={(e) => setLine(l.key, { taxPercent: e.target.value })} className={FIELD}>
+                {taxRatesWith(Number(l.taxPercent)).map((r) => <option key={r} value={String(r)}>{r}%</option>)}
+              </select>
+            </div>
+            <div className="text-right lg:pb-3">
+              <span className="block lg:hidden text-xs text-gray-600">Total</span>
+              <span className="text-sm font-bold text-gray-900 tabular-nums">{pesos(a.total)}</span>
+            </div>
+            <Button type="button" variant="ghost" size="icon" disabled={lines.length === 1} onClick={() => onChange(lines.filter((x) => x.key !== l.key))} aria-label={`Quitar producto ${i + 1}`} className="text-red-600 justify-self-end">
+              <Trash2 className="h-4 w-4" />
+            </Button>
+            {short && <p className="col-span-2 lg:col-span-7 text-sm text-red-700">Solo hay {units(p.stock)} de {p.name}</p>}
+            {a.discount > a.gross && <p className="col-span-2 lg:col-span-7 text-sm text-red-700">El descuento supera el valor de la línea</p>}
+            <input aria-label={`Detalle del producto ${i + 1}`} value={l.description} maxLength={500} onChange={(e) => setLine(l.key, { description: e.target.value })} placeholder="Detalle (opcional): color, medida, condición..." className={`${FIELD} col-span-2 lg:col-span-7`} />
+          </div>
+        )
+      })}
+      <Button type="button" variant="outline" onClick={() => onChange([...lines, emptyLine()])}><Plus className="h-4 w-4" /> Agregar línea</Button>
+    </section>
+  )
 }
 
 export function SalesDocumentForm({ type, doc, onSaved, onCancel }: {
@@ -44,7 +110,7 @@ export function SalesDocumentForm({ type, doc, onSaved, onCancel }: {
     warehouseId: "", deliveryAddress: "", carrier: "",
   })
   const [lines, setLines] = useState<Line[]>(() => doc
-    ? doc.lines.map((l) => ({ key: ++nextKey, productId: l.productId, quantity: String(l.quantity), price: String(Number(l.price)), discount: Number(l.discount) ? String(Number(l.discount)) : "", taxPercent: String(l.taxPercent), description: l.description ?? "" }))
+    ? linesFrom(doc.lines)
     : [emptyLine()])
   const [newCustomer, setNewCustomer] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -60,32 +126,21 @@ export function SalesDocumentForm({ type, doc, onSaved, onCancel }: {
   }, [])
 
   const set = (patch: Partial<typeof form>) => setForm((f) => ({ ...f, ...patch }))
-  const setLine = (key: number, patch: Partial<Line>) => setLines((all) => all.map((l) => (l.key === key ? { ...l, ...patch } : l)))
-  const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products])
-  const productOptions = useMemo(() => products.map((p) => ({
-    id: p.id, label: p.name, detail: [p.sku, pesos(p.price), ["SERVICE", "KIT"].includes(p.type) ? null : `Hay ${units(p.stock)}`].filter(Boolean).join(" · "),
-  })), [products])
   const customerOptions = useMemo(() => customers.map((c) => ({ id: c.id, label: c.name, detail: c.nit ?? undefined })), [customers])
 
   const pickCustomer = (id: string, list = customers) => set({ customerId: id, deliveryAddress: list.find((c) => c.id === id)?.address ?? "" })
-  const pickProduct = (key: number, id: string) => {
-    const p = byId.get(id)
-    if (p) setLine(key, { productId: id, price: String(p.price), taxPercent: String(p.taxPercent ?? DEFAULT_TAX) })
-  }
-  const totals = lines.map(amounts).reduce((s, a) => ({
-    gross: round2(s.gross + a.gross), discount: round2(s.discount + a.discount), tax: round2(s.tax + a.tax), total: round2(s.total + a.total),
-  }), { gross: 0, discount: 0, tax: 0, total: 0 })
+  const totals = totalsOf(lines)
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault()
-    const used = lines.filter((l) => l.productId)
+    const items = itemsOf(lines)
     if (!form.customerId) return setError("Elige el cliente")
-    if (used.length === 0) return setError("Agrega al menos un producto o servicio")
+    if (items.length === 0) return setError("Agrega al menos un producto o servicio")
     setSaving(true); setError("")
     try {
       const body = {
         ...form, type, paymentTermDays: Number(form.paymentTermDays),
-        items: used.map((l) => ({ productId: l.productId, quantity: Number(l.quantity), price: Number(l.price || 0), discount: Number(l.discount || 0), taxPercent: Number(l.taxPercent), description: l.description })),
+        items,
       }
       const res = await apiJson(doc ? `sales-documents/${doc.id}` : "sales-documents", { method: doc ? "PUT" : "POST", body: JSON.stringify(body) })
       toast.success(`${info.name} ${res.data.code} guardada`)
@@ -126,42 +181,7 @@ export function SalesDocumentForm({ type, doc, onSaved, onCancel }: {
         )}
       </section>
 
-      <section className="bg-white rounded-2xl border border-gray-200 p-4 sm:p-5 space-y-3">
-        <h2 className="font-bold text-gray-900">Productos y servicios</h2>
-        {lines.map((l, i) => {
-          const p = byId.get(l.productId)
-          const a = amounts(l)
-          const short = type === "DELIVERY_NOTE" && p && !["SERVICE", "KIT"].includes(p.type) && Number(l.quantity) > p.stock
-          return (
-            <div key={l.key} role="group" aria-label={`Producto ${i + 1}`} className="grid grid-cols-2 lg:grid-cols-[minmax(0,1fr)_90px_130px_120px_90px_130px_40px] gap-3 items-end border-b border-gray-100 pb-4 last:border-0">
-              <div className="col-span-2 lg:col-span-1">
-                <label htmlFor={`p-${l.key}`} className={LABEL}>Producto o servicio</label>
-                <SearchPicker id={`p-${l.key}`} value={l.productId} options={productOptions} onSelect={(id) => pickProduct(l.key, id)} placeholder="Busca por nombre o código" />
-              </div>
-              <Num id={`q-${l.key}`} label="Cantidad" value={l.quantity} step={!p || p.allowsDecimals || p.type === "SERVICE" ? "0.01" : "1"} onChange={(v) => setLine(l.key, { quantity: v })} />
-              <Num id={`v-${l.key}`} label="Precio sin IVA" value={l.price} onChange={(v) => setLine(l.key, { price: v })} />
-              <Num id={`d-${l.key}`} label="Descuento $" value={l.discount} placeholder="0" onChange={(v) => setLine(l.key, { discount: v })} />
-              <div>
-                <label htmlFor={`t-${l.key}`} className={LABEL}>IVA</label>
-                <select id={`t-${l.key}`} value={l.taxPercent} onChange={(e) => setLine(l.key, { taxPercent: e.target.value })} className={FIELD}>
-                  {taxRatesWith(Number(l.taxPercent)).map((r) => <option key={r} value={String(r)}>{r}%</option>)}
-                </select>
-              </div>
-              <div className="text-right lg:pb-3">
-                <span className="block lg:hidden text-xs text-gray-600">Total</span>
-                <span className="text-sm font-bold text-gray-900 tabular-nums">{pesos(a.total)}</span>
-              </div>
-              <Button type="button" variant="ghost" size="icon" disabled={lines.length === 1} onClick={() => setLines(lines.filter((x) => x.key !== l.key))} aria-label={`Quitar producto ${i + 1}`} className="text-red-600 justify-self-end">
-                <Trash2 className="h-4 w-4" />
-              </Button>
-              {short && <p className="col-span-2 lg:col-span-7 text-sm text-red-700">Solo hay {units(p.stock)} de {p.name}</p>}
-              {a.discount > a.gross && <p className="col-span-2 lg:col-span-7 text-sm text-red-700">El descuento supera el valor de la línea</p>}
-              <input aria-label={`Detalle del producto ${i + 1}`} value={l.description} maxLength={500} onChange={(e) => setLine(l.key, { description: e.target.value })} placeholder="Detalle (opcional): color, medida, condición..." className={`${FIELD} col-span-2 lg:col-span-7`} />
-            </div>
-          )
-        })}
-        <Button type="button" variant="outline" onClick={() => setLines([...lines, emptyLine()])}><Plus className="h-4 w-4" /> Agregar producto</Button>
-      </section>
+      <LineItems lines={lines} onChange={setLines} products={products} checkStock={type === "DELIVERY_NOTE"} />
 
       <div className="grid gap-5 lg:grid-cols-[1fr_340px]">
         <section className="bg-white rounded-2xl border border-gray-200 p-4 sm:p-5">

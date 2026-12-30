@@ -1,8 +1,9 @@
 import * as service from './recurringTemplate.service.js'
+import { runTemplate } from './invoiceScheduler.service.js'
 
 export async function create(req, res) {
   try {
-    const template = await service.createRecurringTemplate(req.db, req.body)
+    const template = await service.createRecurringTemplate(req.db, req.body ?? {}, req.user.id)
     res.status(201).json({ ok: true, data: template })
   } catch (error) {
     res.status(400).json({ ok: false, message: error.message })
@@ -29,7 +30,7 @@ export async function getById(req, res) {
 
 export async function update(req, res) {
   try {
-    const data = await service.updateRecurringTemplate(req.db, req.params.id, req.body)
+    const data = await service.updateRecurringTemplate(req.db, req.params.id, req.body ?? {})
     res.json({ ok: true, data })
   } catch (error) {
     res.status(400).json({ ok: false, message: error.message })
@@ -49,6 +50,16 @@ export async function activate(req, res) {
   try {
     const data = await service.setRecurringTemplateActive(req.db, req.params.id, true)
     res.json({ ok: true, data })
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message })
+  }
+}
+
+export async function run(req, res) {
+  try {
+    const invoice = await runTemplate(req.db, req.params.id, { early: true })
+    const data = { id: invoice.id, code: `${invoice.orderPrefix}-${invoice.orderId}` }
+    res.status(201).json({ ok: true, data, entity: { id: req.params.id, invoiceId: data.id, code: data.code } })
   } catch (error) {
     res.status(400).json({ ok: false, message: error.message })
   }

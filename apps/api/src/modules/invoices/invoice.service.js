@@ -738,6 +738,9 @@ export async function getInvoiceByNumber(db, prefix, orderId) {
 
 async function takeNextNumber(tx, prefix) {
 
+  // Quien factura a la vez espera su turno: sin esto los dos tomaban el mismo número.
+  await tx.$queryRaw`SELECT id FROM resolutions WHERE prefix = ${prefix} FOR UPDATE`
+
   const resolution = await tx.resolution.findFirst({
     where: { prefix }
   })

@@ -7,6 +7,7 @@ import { platformDb, getTenantClient } from '../lib/db.js'
 import { findActiveCompanyBySlug } from '../lib/tenantSlug.js'
 import { assertPassword } from '../modules/users/user.service.js'
 import { getCompanyModules } from '../lib/subscription.js'
+import { sellsOf } from '../modules/company/company.service.js'
 import { withLegacyPermissions } from '../lib/platformPermissions.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -158,6 +159,7 @@ export async function login(req, res) {
       companySlug: company?.slug ?? null,
       appName: company?.appName || 'Bi360',
       modules,
+      sells: await sellsOf(await getTenantClient(directoryEntry.companyId)),
       roles,
       permissions
     }
@@ -181,7 +183,8 @@ export async function session(req, res) {
   res.json({
     roles: req.user.roles,
     permissions: req.user.permissions,
-    modules: await getCompanyModules(req.tenantId)
+    modules: await getCompanyModules(req.tenantId),
+    sells: await sellsOf(await getTenantClient(req.tenantId))
   })
 }
 

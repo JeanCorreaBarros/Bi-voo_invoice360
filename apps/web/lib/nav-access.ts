@@ -12,6 +12,8 @@ export interface NavUser {
   permissions?: string[] | null
   modules?: string[] | null
   companyId?: string | null
+  /** Qué vende la empresa: BOTH, PRODUCTS o SERVICES. */
+  sells?: string | null
 }
 
 export interface NavItem {
@@ -46,6 +48,19 @@ export const MODULE_CATALOG: { code: string; name: string; core?: boolean }[] = 
   { code: "ai", name: "Asistente de IA" },
 ]
 
+/** ¿Maneja mercancía? Si no, sobran existencias, bodegas y remisiones. */
+export const sellsProducts = (user: NavUser | null | undefined) => user?.sells !== "SERVICES"
+export const sellsServices = (user: NavUser | null | undefined) => user?.sells !== "PRODUCTS"
+
+/** El módulo de Inventario completo: lo tiene en el plan y vende productos. */
+export const usesInventory = (user: NavUser | null | undefined) => sellsProducts(user) && (!user?.modules || user.modules.includes("inventory"))
+
+export const catalogName = (user: NavUser | null | undefined) =>
+  !usesInventory(user) ? "Servicios" : sellsServices(user) ? "Productos y servicios" : "Productos"
+
+// Sin inventario, lo que vende (sus servicios) va directo en el menú.
+const CATALOG = "/inventario/catalogo"
+
 export function moduleName(code: string): string {
   return MODULE_CATALOG.find((m) => m.code === code)?.name ?? code
 }
@@ -77,6 +92,9 @@ export function visibleNavItems<T extends NavItem>(items: T[], user: NavUser | n
   return items.filter((item) => {
     if (item.permission && !user?.permissions?.includes(item.permission)) return false
     if (item.href && !canOpen(item.href, user)) return false
+    if (item.href === "/inventario" && !usesInventory(user)) return false
+    if (item.href === CATALOG && (usesInventory(user) || !sellsServices(user))) return false
+    if (item.href === "/remisiones" && !sellsProducts(user)) return false
 
     // Sin lista de módulos (sesión abierta antes de que existieran los planes)
     // no se oculta nada: el backend sigue siendo quien bloquea de verdad, y es

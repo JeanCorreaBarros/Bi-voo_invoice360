@@ -49,7 +49,10 @@ export async function getCompanyModules(companyId) {
  * Las cuentas de plataforma (sin empresa) no pasan por aquí: no operan datos
  * de negocio, sus rutas propias van con hasPermission('company.manage').
  */
-export function requireModule(moduleCode) {
+export const requireModule = (moduleCode) => requireAnyModule(moduleCode)
+
+/** Basta con uno: el catálogo de servicios lo usa quien factura, aunque no tenga Inventario. */
+export function requireAnyModule(...codes) {
   return async (req, res, next) => {
     if (!req.tenantId) {
       return res.status(403).json({ message: 'User is not associated with a company' })
@@ -58,10 +61,10 @@ export function requireModule(moduleCode) {
     try {
       const modules = await getCompanyModules(req.tenantId)
 
-      if (!modules.includes(moduleCode)) {
+      if (!codes.some((code) => modules.includes(code))) {
         return res.status(403).json({
           message: 'Este módulo no está incluido en el plan de tu empresa',
-          module: moduleCode,
+          module: codes[0],
           code: 'MODULE_NOT_IN_PLAN'
         })
       }

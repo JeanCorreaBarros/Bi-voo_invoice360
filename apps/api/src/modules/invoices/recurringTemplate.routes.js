@@ -16,6 +16,7 @@ router.get('/:id', controller.getById)
 router.put('/:id', audit({ action: 'UPDATE', module: 'RECURRING_INVOICE_TEMPLATE' }), controller.update)
 router.patch('/:id/deactivate', audit({ action: 'UPDATE', module: 'RECURRING_INVOICE_TEMPLATE' }), controller.deactivate)
 router.patch('/:id/activate', audit({ action: 'UPDATE', module: 'RECURRING_INVOICE_TEMPLATE' }), controller.activate)
+router.post('/:id/run', audit({ action: 'RUN', module: 'RECURRING_INVOICE_TEMPLATE' }), controller.run)
 router.delete('/:id', audit({ action: 'DELETE', module: 'RECURRING_INVOICE_TEMPLATE' }), controller.remove)
 
 export default router

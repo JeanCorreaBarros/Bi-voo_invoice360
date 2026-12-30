@@ -469,6 +469,8 @@ enum RecurringFrequency {
   BIWEEKLY
   MONTHLY
   BIMONTHLY
+  QUARTERLY
+  SEMIANNUAL
   YEARLY
 }
 
@@ -483,6 +485,9 @@ model RecurringInvoiceTemplate {
   active    Boolean            @default(true)
   frequency RecurringFrequency
   nextRunAt DateTime
+  // Día pactado del mes: el 31 cae el 28 en febrero y vuelve al 31 en marzo.
+  dayOfMonth Int?
+  endsAt     DateTime?
   lastRunAt DateTime?
   lastError String?
   runCount  Int                @default(0)
@@ -492,6 +497,9 @@ model RecurringInvoiceTemplate {
   user        User    @relation(fields: [userId], references: [id])
   sellerId    String?
 
+  // Los datos del cliente se toman de su ficha en cada factura; los de aquí
+  // son los que tenía al guardar.
+  customerId           String?
   orderReceiverName    String
   orderReceiverNit     String
   orderReceiverAddress String
@@ -507,6 +515,7 @@ model RecurringInvoiceTemplate {
   globalDiscount    Float?
   reteFuentePercent Float?
   reteIcaPercent    Float?
+  reteIvaPercent    Float?
   note              String?
 
   items Json
@@ -699,6 +708,9 @@ model CompanyProfile {
 
   // Texto libre al pie de la factura (condiciones, línea de cartera...).
   invoiceFooter String? @db.VarChar(500)
+
+  // Qué vende: BOTH, PRODUCTS o SERVICES. Decide qué se muestra en el menú.
+  sells String @default("BOTH") @db.VarChar(10)
 
   // Branding
   logo         String?

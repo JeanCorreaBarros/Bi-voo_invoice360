@@ -30,6 +30,8 @@ import {
   ClipboardList,
   FileCheck2,
   SendHorizontal, Truck,
+  Repeat,
+  Briefcase,
 } from "lucide-react"
 import { useState, useEffect } from "react"
 import { useRouter, usePathname } from "next/navigation"
@@ -61,8 +63,10 @@ const allNavItems = [
   { icon: ShoppingCart, label: "Compras", section: "principal", href: "/compras", module: "purchases" },
   { icon: BookOpen, label: "Contabilidad", section: "principal", href: "/contabilidad", permission: "accounting.entry.read", module: "accounting" },
   { icon: Boxes, label: "Inventario", section: "principal", href: "/inventario", module: "inventory" },
+  { icon: Briefcase, label: "Servicios", section: "principal", href: "/inventario/catalogo" },
   { icon: ClipboardList, label: "Cotizaciones", section: "gestion", href: "/cotizaciones", module: "invoicing" },
   { icon: FileCheck2, label: "Prefacturas", section: "gestion", href: "/prefacturas", module: "invoicing" },
+  { icon: Repeat, label: "Facturas recurrentes", section: "gestion", href: "/recurrentes", module: "invoicing" },
   { icon: Truck, label: "Remisiones", section: "gestion", href: "/remisiones", module: "invoicing" },
   { icon: SendHorizontal, label: "Envíos a la DIAN", section: "gestion", href: "/envios-dian", module: "invoicing" },
   { icon: DollarSign, label: "Cartera", section: "gestion", href: "/cartera", module: "receivables" },

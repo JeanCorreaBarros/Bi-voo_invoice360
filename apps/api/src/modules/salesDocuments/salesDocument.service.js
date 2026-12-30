@@ -15,7 +15,7 @@ export const TYPES = {
 const NEXT = { QUOTE: ['PROFORMA', 'DELIVERY_NOTE'], PROFORMA: ['DELIVERY_NOTE'], DELIVERY_NOTE: [] }
 
 // Los plazos que maneja la factura y el código que guarda para cada uno.
-const PAYMENT_FORMS = { 0: 1, 5: 6, 10: 7, 15: 5, 30: 2, 60: 3, 90: 4 }
+export const PAYMENT_FORMS = { 0: 1, 5: 6, 10: 7, 15: 5, 30: 2, 60: 3, 90: 4 }
 
 const day = (value) => new Date(`${toBusinessDay(value)}T00:00:00.000Z`)
 const text = (value, max = 2000) => String(value ?? '').trim().slice(0, max)
@@ -27,7 +27,7 @@ function money(value, label) {
   return round2(n)
 }
 
-function termDays(value) {
+export function termDays(value) {
   const days = Number(value || 0)
   if (!(days in PAYMENT_FORMS)) throw new Error('Elige una forma de pago de la lista')
   return days
@@ -164,7 +164,7 @@ const lineAmounts = (quantity, price, discount, taxPercent) => {
   return { quantity, price, discount, taxPercent, tax, total: round2(gross - discount + tax) }
 }
 
-async function buildLines(tx, items) {
+export async function buildLines(tx, items) {
   if (!Array.isArray(items) || items.length === 0) throw new Error('Agrega al menos un producto')
   const lines = []
   for (const item of items) {
@@ -182,7 +182,7 @@ async function buildLines(tx, items) {
   return lines
 }
 
-const totalsOf = (lines) => {
+export const totalsOf = (lines) => {
   const sum = (pick) => round2(lines.reduce((total, l) => total + pick(l), 0))
   return { subtotal: sum((l) => round2(l.price * l.quantity)), discount: sum((l) => l.discount), tax: sum((l) => l.tax), total: sum((l) => l.total) }
 }

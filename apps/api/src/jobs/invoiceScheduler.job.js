@@ -1,5 +1,6 @@
 import cron from 'node-cron'
 import { platformDb, getTenantClient } from '../lib/db.js'
+import { getCompanyModules } from '../lib/subscription.js'
 import { runDueRecurringTemplates, runDueScheduledInvoices } from '../modules/invoices/invoiceScheduler.service.js'
 
 // Corre cada 15 minutos: por cada empresa activa, revisa si tiene
@@ -18,6 +19,8 @@ export function startInvoiceSchedulerJob() {
 
     for (const company of companies) {
       try {
+        // Una empresa suspendida o sin Facturación no factura sola.
+        if (!(await getCompanyModules(company.id)).includes('invoicing')) continue
         const tenantDb = await getTenantClient(company.id)
         const [recurring, scheduled] = await Promise.all([
           runDueRecurringTemplates(tenantDb),

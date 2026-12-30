@@ -40,6 +40,8 @@ import {
   ClipboardList,
   FileCheck2,
   SendHorizontal, Truck,
+  Repeat,
+  Briefcase,
 } from "lucide-react"
 
 import {
@@ -57,11 +59,13 @@ export const navItems = [
   { icon: FileText, label: "Facturas", section: "principal", href: "/", module: "invoicing" },
   { icon: ClipboardList, label: "Cotizaciones", section: "gestion", href: "/cotizaciones", module: "invoicing" },
   { icon: FileCheck2, label: "Prefacturas", section: "gestion", href: "/prefacturas", module: "invoicing" },
+  { icon: Repeat, label: "Facturas recurrentes", section: "gestion", href: "/recurrentes", module: "invoicing" },
   { icon: Truck, label: "Remisiones", section: "gestion", href: "/remisiones", module: "invoicing" },
   { icon: SendHorizontal, label: "Envíos a la DIAN", section: "gestion", href: "/envios-dian", module: "invoicing" },
   { icon: ShoppingCart, label: "Compras", section: "gestion", href: "/compras", module: "purchases" },
   { icon: BookOpen, label: "Contabilidad", section: "principal", href: "/contabilidad", permission: "accounting.entry.read", module: "accounting" },
   { icon: Boxes, label: "Inventario", section: "principal", href: "/inventario", module: "inventory" },
+  { icon: Briefcase, label: "Servicios", section: "principal", href: "/inventario/catalogo" },
   { icon: Store, label: "POS", section: "principal", href: "/pos", permission: "pos.sell", module: "pos" },
   { icon: DollarSign, label: "Cartera", section: "gestion", href: "/cartera", module: "receivables" },
   { icon: BarChart3, label: "Reportes", section: "gestion", href: "/reportes", module: "reports" },

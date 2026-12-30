@@ -12,13 +12,13 @@ const FIELDS: [keyof Values, string, string][] = [
   ["autoretencion", "Autorretención (%)", "Informativa: la pagas tú, no baja el total"],
 ]
 
-export function WithholdingFields({ value, onChange }: { value: Values; onChange: (key: keyof Values, v: string) => void }) {
+export function WithholdingFields({ value, withOwn = true, onChange }: { value: Values; withOwn?: boolean; onChange: (key: keyof Values, v: string) => void }) {
   return (
     <>
       <h3 className="font-semibold text-gray-900">Retenciones que te hace el cliente</h3>
       <p className="text-sm text-gray-600 mt-1 mb-4">Se descuentan de lo que te paga y quedan a tu favor como anticipo de impuestos. Si no aplican, déjalas en 0.</p>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {FIELDS.map(([key, label, hint]) => (
+        {FIELDS.filter(([key]) => withOwn || key !== "autoretencion").map(([key, label, hint]) => (
           <div key={key}>
             <label htmlFor={`wh-${key}`} className={LABEL}>{label}</label>
             <input id={`wh-${key}`} type="number" inputMode="decimal" min="0" max="100" step="any" value={value[key]} onChange={(e) => onChange(key, e.target.value)} className={FIELD} />

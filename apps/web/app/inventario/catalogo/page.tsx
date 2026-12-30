@@ -2,6 +2,8 @@
 
 import { ProductImport } from "@/components/product-import"
 import { useCan } from "@/lib/access"
+import { useAuth } from "@/lib/auth-context"
+import { catalogName, sellsServices, usesInventory } from "@/lib/nav-access"
 import { ProductFormDialog, type CatalogItem } from "@/components/product-form-dialog"
 import { PlcLoader } from "@/components/plc-loader"
 import { Plus, Search, Edit, Power, ChevronLeft, ChevronRight, Package, AlertTriangle, CheckCircle, XCircle, Copy, Briefcase } from "lucide-react"
@@ -336,6 +338,8 @@ function Pagination({ page, totalPages, onChange }: { page: number; totalPages: 
 ───────────────────────────────────────────── */
 export default function CatalogoProductosPage() {
   const can = useCan()
+  const user = useAuth().user
+  const onlyServices = !usesInventory(user)
   const [searchTerm, setSearchTerm] = useState("")
   const [products, setProducts] = useState<Product[]>([])
   const [isLoading, setIsLoading] = useState(true)
@@ -399,7 +403,7 @@ export default function CatalogoProductosPage() {
       {/* ── Header ── */}
       <div className="flex items-center justify-between mb-6">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Productos y servicios</h1>
+          <h1 className="text-2xl font-bold text-gray-900">{catalogName(user)}</h1>
           <p className="text-sm text-gray-400 mt-0.5">
             {isLoading ? "Cargando…" : `${filteredProducts.length} en la lista`}
           </p>
@@ -424,14 +428,14 @@ export default function CatalogoProductosPage() {
         />
       </div>
 
-      <div role="group" aria-label="Filtrar por tipo" className="flex gap-2 mb-5 overflow-x-auto">
+      {(!onlyServices && sellsServices(user)) || new Set(products.map((p) => p.type === "SERVICE")).size > 1 ? <div role="group" aria-label="Filtrar por tipo" className="flex gap-2 mb-5 overflow-x-auto">
         {([["all", "Todos"], ["product", "Productos"], ["service", "Servicios"]] as const).map(([value, label]) => (
           <button key={value} type="button" aria-pressed={kind === value} onClick={() => setKind(value)}
             className={`h-9 px-4 shrink-0 rounded-full text-sm font-semibold border transition-colors ${kind === value ? "bg-[hsl(209,79%,27%)] text-white border-transparent" : "bg-white border-gray-200 text-gray-600 hover:bg-gray-50"}`}>
             {label} ({products.filter((p) => ofKind(p, value)).length})
           </button>
         ))}
-      </div>
+      </div> : null}
 
       {/* ── Error ── */}
       {error && (
@@ -569,7 +573,8 @@ export default function CatalogoProductosPage() {
       <ProductFormDialog
         open={creating || !!editingProduct}
         item={editingProduct}
-        startAsService={kind === "service"}
+        startAsService={onlyServices || kind === "service"}
+        chooseType={!onlyServices && sellsServices(user)}
         onClose={() => { setCreating(false); setEditingProduct(null) }}
         onSaved={fetchProducts}
       />
