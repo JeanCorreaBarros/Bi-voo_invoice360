@@ -729,9 +729,10 @@ export const MANUAL: Section[] = [
         module: "purchases",
         intro: "Suma la mercancía al inventario y crea la deuda con el proveedor.",
         steps: [
-          "Oprime **Nueva Compra**, busca el proveedor y escribe el número de su factura.",
+          "Oprime **Nueva Compra**, busca el proveedor y escribe el número y la **fecha** de su factura.",
           "Elige el producto, la cantidad y el **costo unitario sin impuesto**, y oprime **Agregar a la lista**. Repite con cada producto.",
           "Revisa el **impuesto** de cada producto: trae el del catálogo y lo puedes cambiar según la factura del proveedor. Abajo ves subtotal, impuestos y total.",
+          "Si le haces **retenciones** al proveedor, revisa los porcentajes. Bi360 te muestra cuánto le retienes y cuánto le pagas de verdad.",
           "Oprime **Guardar Compra**.",
           "Para corregirla usa **Editar**. Con **Anular** la mercancía sale del inventario y se anula su comprobante.",
         ],
@@ -739,6 +740,8 @@ export const MANUAL: Section[] = [
           "No se puede anular una compra con pagos registrados ni si ya vendiste parte de la mercancía.",
           "El producto y el proveedor deben existir antes. Los servicios no se compran por aquí.",
           "¿El proveedor no está obligado a facturar? Oprime **Documento soporte** en esa compra.",
+          "Con la fecha de la factura queda el comprobante contable y el mes en que declaras la retención. La mercancía entra al inventario el día en que la registras.",
+          "Las compras de antes siguen sin retención. Si todavía no la has pagado, puedes agregarla con **Editar**.",
           "El impuesto al consumo que pagas no se descuenta: el comprobante lo suma al costo de la mercancía.",
         ],
         images: [
@@ -753,8 +756,35 @@ export const MANUAL: Section[] = [
         href: "/proveedores",
         module: "purchases",
         intro: "Crea primero al proveedor para poder registrarle compras.",
-        steps: ["Oprime **Nuevo Proveedor**, llena todos los campos y guarda.", "Con **Editar** corriges sus datos."],
+        steps: ["Oprime **Nuevo Proveedor**, llena todos los campos y guarda.", "Con **Editar** corriges sus datos.", "En **Retenciones que le haces** escribe un porcentaje solo si a este proveedor le retienes distinto que a los demás. Vacío usa el de tu empresa."],
         images: [{ src: "proveedores", alt: "Lista de proveedores" }],
+      },
+      {
+        id: "retenciones",
+        title: "Retenciones a proveedores",
+        where: "Menú → Retenciones",
+        href: "/retenciones",
+        needs: "Ver compras, o Ver comprobantes y reportes. Para cambiar los porcentajes sugeridos: Configuración contable o Datos de la empresa",
+        intro: "Lo que tu empresa les retiene a sus proveedores: cuánto debes declarar en cada mes y el certificado de cada uno.",
+        steps: [
+          "En **Porcentajes sugeridos** escribe la retención en la fuente, el reteICA y el reteIVA que hace tu empresa, y desde qué valor de compra. Pídeselos a tu contador. Si tu empresa no retiene, déjalos en 0.",
+          "Al registrar una compra, Bi360 los propone y ahí los puedes cambiar. Se descuentan de lo que le pagas al proveedor.",
+          "En **Por proveedor** elige el año y el mes para ver cuánto retuviste. También puedes ver dos meses juntos o todo el año.",
+          "Oprime **Certificado** para descargar el PDF del proveedor. Con **Retención** eliges si es de una sola o de todas.",
+          "En **Por documento** ves cada compra y documento soporte. **Descargar Excel** trae las dos listas para tu contador.",
+        ],
+        notes: [
+          "El reteICA se escribe en porcentaje: 9,66 por mil es 0,966. El reteIVA se calcula sobre el IVA de la compra.",
+          "Si en la ficha del proveedor dice que es **autorretenedor**, no se sugiere retención en la fuente. Si es del **régimen simple**, tampoco reteICA. Si escribes un porcentaje en su ficha, se usa ese.",
+          "Con Contabilidad activa, lo retenido queda por pagar en las cuentas de **Configuración Contable**, y en la información exógena sale a nombre de cada proveedor.",
+          "Lo que tu contador registre con comprobantes hechos a mano no aparece aquí.",
+          "Bi360 no presenta la declaración de retenciones ante la DIAN ni ante el municipio.",
+        ],
+        images: [
+          { src: "compra-retenciones", alt: "Retenciones de una compra y lo que se le paga al proveedor" },
+          { src: "retenciones", alt: "Lo retenido a cada proveedor en el mes" },
+          { src: "retenciones-ajustes", alt: "Porcentajes que Bi360 sugiere en las compras" },
+        ],
       },
       {
         id: "pagos-proveedores",
@@ -770,6 +800,7 @@ export const MANUAL: Section[] = [
           "Escribe el monto, el método (efectivo, transferencia, tarjeta, Nequi, Daviplata u otro) y la referencia.",
           "Oprime **Registrar Pago**. No deja pagar más del saldo.",
         ],
+        notes: ["El saldo ya no incluye lo que le retuviste: esa parte se la debes a la DIAN o al municipio, no al proveedor."],
         images: [{ src: "pago-proveedor", alt: "Pago a un proveedor" }],
       },
       {
@@ -788,7 +819,7 @@ export const MANUAL: Section[] = [
           "Oprime **Enviar a la DIAN**. También puedes enviar varios desde **Envíos a la DIAN**.",
         ],
         notes: [
-          "¿Son productos para el inventario? Regístralos en **Compras** y ahí oprime **Documento soporte**: toma los datos de la compra, sin repetir la contabilidad ni la existencia. Las retenciones solo se escriben en documentos que no vienen de una compra.",
+          "¿Son productos para el inventario? Regístralos en **Compras** y ahí oprime **Documento soporte**: toma los datos de la compra, sin repetir la contabilidad ni la existencia. Las retenciones también salen de la compra: escríbelas allá.",
           "Envíalo pronto: la DIAN espera la fecha del día o de los días más cercanos. Si pasaron más de 5 días, Bi360 te pregunta si lo envías con la fecha de hoy y deja escrita la fecha real de la compra.",
           "Antes de que la DIAN lo acepte puedes **Editar** o **Anular**. Después solo se corrige con una **Nota de ajuste**: devolución, rebaja, ajuste de precio o anulación. La nota también se envía a la DIAN y corrige la contabilidad.",
           "Los documentos del formulario anterior se conservan. Para enviarlos, ábrelos con **Editar** y elige el vendedor y el IVA de cada línea.",
@@ -1292,6 +1323,8 @@ export const MANUAL: Section[] = [
         title: "Lo que todavía no está disponible",
         intro: "Para que no lo busques ni cuentes con ello:",
         notes: [
+          "**Registrar facturas de servicios de tus proveedores** (arriendo, honorarios, servicios públicos) en Compras. Por ahora van en Contabilidad → Comprobantes.",
+          "**Nómina electrónica**.",
           "**Recuperar la contraseña por correo**. El administrador te puede poner una nueva.",
         ],
       },

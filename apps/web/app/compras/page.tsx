@@ -1,14 +1,16 @@
 "use client"
 
 import Link from "next/link"
-import { formatDay } from "@/lib/dates"
+import { formatDay, toDay, today } from "@/lib/dates"
+import { NO_SETTINGS, heldBody, heldPercents, suggestWithholdings, type HeldForm, type SupplierRates, type WithholdingSettings } from "@/lib/purchase-withholdings"
 import { useCan, useHasModule } from "@/lib/access"
 import { apiJson } from "@/lib/api-client"
 import { DEFAULT_TAX_CODE, readTax, sumLines, taxCode, taxLabel, taxRows, type TaxKind } from "@/lib/tax"
 import { TaxSelect } from "@/components/tax-fields"
+import { PurchaseWithholdings } from "@/components/purchase-withholdings"
 import { DashboardHeader } from "@/components/dashboard-header"
 import { useState, useEffect, useRef } from "react"
-import { Ban, Plus, Trash2, X, Edit2, Search, ChevronLeft, ChevronRight, User, Hash, Phone, Mail, MapPin, Box, DollarSign, FileText, Sparkles } from "lucide-react"
+import { Ban, Plus, Trash2, X, Edit2, Search, ChevronLeft, ChevronRight, User, Hash, Phone, Mail, MapPin, Box, DollarSign, FileText, Percent, Sparkles } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
 import toast from "react-hot-toast"
@@ -41,7 +43,7 @@ interface Product {
 const purchaseTax = (product?: Product) => (!product || product.taxKind === "INC" ? DEFAULT_TAX_CODE : taxCode(product))
 const savedTax = (d: PurchaseDetail) => readTax(taxCode(d))
 
-interface Supplier {
+interface Supplier extends SupplierRates {
   id: string
   name: string
   nit: string
@@ -87,6 +89,10 @@ interface Purchase {
   subtotal: string | number
   tax: string | number
   total: string | number
+  retefuente: number
+  reteica: number
+  reteiva: number
+  withheld: string | number
   status: string
   openingBalanceId?: number | null
   supportDocuments?: { id: number; prefix: string | null; number: number | null }[]
@@ -99,12 +105,39 @@ interface CreateModalState {
   supplierName: string
   supplierNit: string
   invoiceNumber: string
+  date: string
+  held: HeldForm
   items: PurchaseItem[]
   selectedProduct: string
   selectedProductCost: number
   selectedTax: string
   quantity: number
 }
+
+const itemTotals = (items: PurchaseItem[]) => sumLines(items.map((i) => ({ net: Math.round(Number(i.quantity) * Number(i.cost) * 100) / 100, taxKind: i.taxKind, taxPercent: i.taxPercent })))
+
+/** Los porcentajes de retención con los que se guarda: lo escrito o lo sugerido. */
+function heldFor(form: CreateModalState, settings: WithholdingSettings, supplier: Supplier | null) {
+  const totals = itemTotals(form.items)
+  return heldBody(heldPercents(form.held, suggestWithholdings(settings, supplier, totals.subtotal, totals.iva).percents))
+}
+
+function WithholdingSection({ form, setForm, settings, supplier }: { form: CreateModalState; setForm: (f: CreateModalState) => void; settings: WithholdingSettings; supplier: Supplier | null }) {
+  const totals = itemTotals(form.items)
+  return (
+    <section className="space-y-4">
+      <div className="flex items-center gap-2 mb-1">
+        <div className="h-6 w-1 bg-[hsl(209,79%,27%)] rounded-full" />
+        <h4 className="text-xs font-black text-gray-500 uppercase tracking-widest">Retenciones que le haces</h4>
+      </div>
+      <PurchaseWithholdings value={form.held} onChange={(held) => setForm({ ...form, held })} settings={settings} supplier={supplier} subtotal={totals.subtotal} iva={totals.iva} total={totals.total} />
+    </section>
+  )
+}
+
+/** Lo que de verdad se le paga, si se le retuvo algo. */
+const Payable = ({ purchase }: { purchase: Purchase }) => Number(purchase.withheld) > 0
+  ? <span className="block text-xs font-normal text-gray-600">Le pagas ${(Number(purchase.total) - Number(purchase.withheld)).toFixed(2)}</span> : null
 
 const CancelledBadge = () => <span className="px-2 py-0.5 bg-red-100 text-red-700 rounded-full text-xs font-semibold">Anulada</span>
 
@@ -163,7 +196,7 @@ function PurchaseCard({ purchase, onEdit, onCancel }: { purchase: Purchase; onEd
         <div className="grid grid-cols-2 gap-3">
           <div>
             <p className="text-xs text-gray-500">Total</p>
-            <p className="font-semibold text-gray-900">${Number(purchase.total).toFixed(2)}</p>
+            <p className="font-semibold text-gray-900">${Number(purchase.total).toFixed(2)}<Payable purchase={purchase} /></p>
           </div>
           <div>
             <p className="text-xs text-gray-500">Fecha</p>
@@ -312,7 +345,7 @@ function ProductsSection({
   onRemoveItem: (i: number) => void
   onProductSelect: (id: string) => void
 }) {
-  const totals = sumLines(form.items.map((i) => ({ net: Math.round(Number(i.quantity) * Number(i.cost) * 100) / 100, taxKind: i.taxKind, taxPercent: i.taxPercent })))
+  const totals = itemTotals(form.items)
   return (
     <div className="space-y-4">
       <div className="border border-gray-100 rounded-2xl p-4 sm:p-5 bg-gray-50/50 space-y-4">
@@ -507,11 +540,14 @@ function CreatePurchaseModal({ isOpen, onClose, onPurchaseCreated }: {
   const [selectedSupplier, setSelectedSupplier] = useState<Supplier | null>(null)
   const dropdownRef = useRef<HTMLDivElement>(null)
   const [loading, setLoading] = useState(false)
+  const [settings, setSettings] = useState<WithholdingSettings>(NO_SETTINGS)
   const [form, setForm] = useState<CreateModalState>({
     supplierId: "",
     supplierName: "",
     supplierNit: "",
     invoiceNumber: "",
+    date: today(),
+    held: {},
     items: [],
     selectedProduct: "",
     selectedProductCost: 0,
@@ -524,6 +560,7 @@ function CreatePurchaseModal({ isOpen, onClose, onPurchaseCreated }: {
     if (!isOpen) return
     const token = sessionStorage.getItem("token")
     const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }
+    apiJson("withholdings/settings").then((r) => setSettings(r.data)).catch(() => toast.error("No se pudieron cargar las retenciones sugeridas"))
     fetch(`${apiBase}products`, { headers }).then(r => r.ok && r.json()).then(d => d && setProducts(d)).catch(console.error)
     fetch(`${apiBase}suppliers`, { headers }).then(r => r.ok && r.json()).then(d => d && setSuppliers(d.filter((s: Supplier) => s.active))).catch(console.error)
   }, [isOpen, apiBase])
@@ -542,6 +579,9 @@ function CreatePurchaseModal({ isOpen, onClose, onPurchaseCreated }: {
     document.addEventListener('mousedown', handler)
     return () => document.removeEventListener('mousedown', handler)
   }, [])
+
+  // Al editar, el proveedor llega escrito: se busca por su documento.
+  const supplier = selectedSupplier ?? suppliers.find((s) => Boolean(form.supplierNit) && s.nit === form.supplierNit) ?? null
 
   const handleSelectSupplier = (supplier: Supplier) => {
     setSelectedSupplier(supplier)
@@ -574,13 +614,13 @@ function CreatePurchaseModal({ isOpen, onClose, onPurchaseCreated }: {
       const res = await fetch(`${apiBase}purchases`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ supplierId: form.supplierId, supplierName: form.supplierName, supplierNit: form.supplierNit, invoiceNumber: form.invoiceNumber, items: form.items }),
+        body: JSON.stringify({ supplierId: form.supplierId, supplierName: form.supplierName, supplierNit: form.supplierNit, invoiceNumber: form.invoiceNumber, items: form.items, date: form.date, ...heldFor(form, settings, supplier) }),
       })
       if (!res.ok) throw new Error((await res.json().catch(() => null))?.message || "Error al crear compra")
       toast.success("Compra creada exitosamente")
       onPurchaseCreated()
       onClose()
-      setForm({ supplierId: "", supplierName: "", supplierNit: "", invoiceNumber: "", items: [], selectedProduct: "", selectedProductCost: 0, selectedTax: DEFAULT_TAX_CODE, quantity: 1 })
+      setForm({ supplierId: "", supplierName: "", supplierNit: "", invoiceNumber: "", date: today(), held: {}, items: [], selectedProduct: "", selectedProductCost: 0, selectedTax: DEFAULT_TAX_CODE, quantity: 1 })
       setSelectedSupplier(null)
       setSearchTerm('')
     } catch (err: any) {
@@ -638,6 +678,9 @@ function CreatePurchaseModal({ isOpen, onClose, onPurchaseCreated }: {
                       required
                     />
                   </div>
+                  <label htmlFor="purchase-date" className="block pt-2 text-sm font-semibold text-[hsl(228,5%,25%)]">Fecha de la factura</label>
+                  <input id="purchase-date" type="date" required max={today()} value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })}
+                    className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 text-sm focus:ring-2 focus:ring-[hsl(209,79%,27%)] outline-none transition-all" />
                 </div>
               </div>
             </section>
@@ -661,6 +704,8 @@ function CreatePurchaseModal({ isOpen, onClose, onPurchaseCreated }: {
                 }}
               />
             </section>
+
+            <WithholdingSection form={form} setForm={setForm} settings={settings} supplier={supplier} />
           </form>
         </div>
 
@@ -708,8 +753,9 @@ function EditPurchaseModal({ isOpen, purchase, onClose, onPurchaseUpdated }: {
   const [selectedSupplier, setSelectedSupplier] = useState<Supplier | null>(null)
   const dropdownRef = useRef<HTMLDivElement>(null)
   const [loading, setLoading] = useState(false)
+  const [settings, setSettings] = useState<WithholdingSettings>(NO_SETTINGS)
   const [form, setForm] = useState<CreateModalState>({
-    supplierId: "", supplierName: "", supplierNit: "", invoiceNumber: "",
+    supplierId: "", supplierName: "", supplierNit: "", invoiceNumber: "", date: "", held: {},
     items: [], selectedProduct: "", selectedProductCost: 0, selectedTax: DEFAULT_TAX_CODE, quantity: 1,
   })
   const apiBase = process.env.NEXT_PUBLIC_API_URL || "https://plasticoslc.com/api"
@@ -721,6 +767,8 @@ function EditPurchaseModal({ isOpen, purchase, onClose, onPurchaseUpdated }: {
         supplierName: purchase.supplierName,
         supplierNit: purchase.supplierNit,
         invoiceNumber: purchase.invoiceNumber,
+        date: toDay(purchase.date || purchase.createdAt),
+        held: { retefuente: String(purchase.retefuente ?? 0), reteica: String(purchase.reteica ?? 0), reteiva: String(purchase.reteiva ?? 0) },
         items: purchase.items || purchase.details?.map((d: PurchaseDetail) => ({
           productId: d.productId,
           productName: d.product?.name || '',
@@ -738,6 +786,7 @@ function EditPurchaseModal({ isOpen, purchase, onClose, onPurchaseUpdated }: {
     if (!isOpen) return
     const token = sessionStorage.getItem("token")
     const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }
+    apiJson("withholdings/settings").then((r) => setSettings(r.data)).catch(() => toast.error("No se pudieron cargar las retenciones sugeridas"))
     fetch(`${apiBase}products`, { headers }).then(r => r.ok && r.json()).then(d => d && setProducts(d)).catch(console.error)
     fetch(`${apiBase}suppliers`, { headers }).then(r => r.ok && r.json()).then(d => d && setSuppliers(d.filter((s: Supplier) => s.active))).catch(console.error)
   }, [isOpen, apiBase])
@@ -756,6 +805,9 @@ function EditPurchaseModal({ isOpen, purchase, onClose, onPurchaseUpdated }: {
     document.addEventListener('mousedown', handler)
     return () => document.removeEventListener('mousedown', handler)
   }, [])
+
+  // Al editar, el proveedor llega escrito: se busca por su documento.
+  const supplier = selectedSupplier ?? suppliers.find((s) => Boolean(form.supplierNit) && s.nit === form.supplierNit) ?? null
 
   const handleSelectSupplier = (supplier: Supplier) => {
     setSelectedSupplier(supplier)
@@ -789,7 +841,7 @@ function EditPurchaseModal({ isOpen, purchase, onClose, onPurchaseUpdated }: {
       const res = await fetch(`${apiBase}purchases/${purchase.id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ supplierId: form.supplierId || undefined, supplierName: form.supplierName, supplierNit: form.supplierNit, invoiceNumber: form.invoiceNumber, items: form.items }),
+        body: JSON.stringify({ supplierId: form.supplierId || undefined, supplierName: form.supplierName, supplierNit: form.supplierNit, invoiceNumber: form.invoiceNumber, items: form.items, date: form.date, ...heldFor(form, settings, supplier) }),
       })
       if (!res.ok) throw new Error((await res.json().catch(() => null))?.message || "Error al actualizar compra")
       toast.success("Compra actualizada con éxito")
@@ -848,6 +900,9 @@ function EditPurchaseModal({ isOpen, purchase, onClose, onPurchaseUpdated }: {
                       required
                     />
                   </div>
+                  <label htmlFor="purchase-date-edit" className="block pt-2 text-sm font-semibold text-[hsl(228,5%,25%)]">Fecha de la factura</label>
+                  <input id="purchase-date-edit" type="date" required max={today()} value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })}
+                    className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 text-sm focus:ring-2 focus:ring-[hsl(209,79%,27%)] outline-none transition-all" />
                 </div>
               </div>
             </section>
@@ -870,6 +925,8 @@ function EditPurchaseModal({ isOpen, purchase, onClose, onPurchaseUpdated }: {
                 }}
               />
             </section>
+
+            <WithholdingSection form={form} setForm={setForm} settings={settings} supplier={supplier} />
           </form>
         </div>
 
@@ -1012,11 +1069,14 @@ export default function ComprasPage() {
         <div className="max-w-7xl mx-auto">
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-6">
             <h1 className="text-2xl sm:text-3xl font-bold">Compras</h1>
+            <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
+            <Link href="/retenciones" className="inline-flex h-9 items-center justify-center gap-2 rounded-md border border-gray-200 bg-white px-4 text-sm font-medium text-gray-800 hover:bg-gray-50"><Percent className="h-4 w-4" /> Retenciones</Link>
             {can("purchase.manage") && <Button onClick={() => setIsModalOpen(true)} className="bg-blue-700 hover:bg-blue-800 text-white flex items-center gap-2 w-full sm:w-auto">
               <Plus className="h-5 w-5" />
               <span className="hidden sm:inline">Nueva Compra</span>
               <span className="sm:hidden">Nueva</span>
             </Button>}
+            </div>
           </div>
 
           {(aiPrediccion.enabled || aiPrecios.enabled || aiProveedor.enabled) && (
@@ -1090,7 +1150,7 @@ export default function ComprasPage() {
                               ))}
                             </div>
                           </td>
-                          <td className="px-6 py-4 font-medium text-gray-900">${Number(purchase.total).toFixed(2)}</td>
+                          <td className="px-6 py-4 font-medium text-gray-900">${Number(purchase.total).toFixed(2)}<Payable purchase={purchase} /></td>
                           <td className="px-6 py-4 text-sm text-gray-500">
                             {formatDay(purchase.date || purchase.createdAt)}
                           </td>

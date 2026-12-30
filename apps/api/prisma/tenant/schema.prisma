@@ -618,6 +618,13 @@ model Purchase {
 
   dueDate DateTime?
 
+  // Porcentajes que se le retienen al proveedor y su valor: `total - withheld`
+  // es lo que se le paga.
+  retefuente Float   @default(0)
+  reteica    Float   @default(0)
+  reteiva    Float   @default(0)
+  withheld   Decimal @default(0) @db.Decimal(14, 2)
+
   // Presente solo en facturas de proveedor cargadas como saldo inicial.
   openingBalanceId Int?
   openingBalance   OpeningBalance? @relation(fields: [openingBalanceId], references: [id])
@@ -660,6 +667,11 @@ model Supplier {
   // Para el documento soporte. Sin país, vive en Colombia.
   postalCode String? @db.VarChar(10)
   country    String? @db.VarChar(2)
+
+  // Retención que se le sugiere en las compras (%). Vacía: la de la empresa.
+  retefuente Float?
+  reteica    Float?
+  reteiva    Float?
 
   journalEntryLines JournalEntryLine[]
   supportDocuments  SupportDocument[]
@@ -1304,6 +1316,20 @@ model AIIntegrationSettings {
 // se borra, la causación simplemente falla con mensaje claro
 // en vez de romper la integridad referencial del PUC.
 // =====================================================
+
+/// Lo que la empresa suele retener en sus compras: solo se sugiere.
+model WithholdingSettings {
+  id             Int      @id @default(autoincrement())
+  retefuente     Float    @default(0) // %
+  reteica        Float    @default(0)
+  reteiva        Float    @default(0) // sobre el IVA
+  retefuenteBase Decimal  @default(0) @db.Decimal(14, 2) // compras de menos no se retienen
+  reteicaBase    Decimal  @default(0) @db.Decimal(14, 2)
+  reteivaBase    Decimal  @default(0) @db.Decimal(14, 2)
+  updatedAt      DateTime @default(now()) @updatedAt
+
+  @@map("withholding_settings")
+}
 
 model AccountingSettings {
   id Int @id @default(autoincrement())

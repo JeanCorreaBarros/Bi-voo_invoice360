@@ -9,8 +9,10 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import toast from "react-hot-toast"
 import { MobileBottomNav } from "@/components/mobile-bottom-nav"
 import { VendorFields, emptyVendor, vendorFrom, type VendorExtra } from "@/components/party-fields"
+import { EMPTY_RATES, SupplierRateFields, ratesFrom } from "@/components/purchase-withholdings"
+import type { HeldKey } from "@/lib/purchase-withholdings"
 
-interface Supplier extends Partial<VendorExtra> {
+interface Supplier extends Partial<VendorExtra>, Partial<Record<HeldKey, number | null>> {
   id: string
   name: string
   nit: string
@@ -22,7 +24,7 @@ interface Supplier extends Partial<VendorExtra> {
   updatedAt: string
 }
 
-interface CreateModalState extends VendorExtra {
+interface CreateModalState extends VendorExtra, Record<HeldKey, string> {
   name: string
   nit: string
   email: string
@@ -42,6 +44,7 @@ function CreateSupplierModal({ isOpen, onClose, onSupplierCreated }: { isOpen: b
     phone: "",
     address: "",
     ...emptyVendor,
+    ...EMPTY_RATES,
   })
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -67,7 +70,7 @@ function CreateSupplierModal({ isOpen, onClose, onSupplierCreated }: { isOpen: b
       toast.success("Proveedor creado exitosamente")
       onSupplierCreated()
       onClose()
-      setForm({ name: "", nit: "", email: "", phone: "", address: "", ...emptyVendor })
+      setForm({ name: "", nit: "", email: "", phone: "", address: "", ...emptyVendor, ...EMPTY_RATES })
     } catch (err: any) {
       toast.error(err.message || "Error al crear proveedor")
     } finally {
@@ -170,6 +173,9 @@ function CreateSupplierModal({ isOpen, onClose, onSupplierCreated }: { isOpen: b
               <div className="md:col-span-2">
                 <VendorFields nit={form.nit} value={form} onChange={(v) => setForm({ ...form, ...v })} />
               </div>
+              <div className="md:col-span-2">
+                <SupplierRateFields value={{ retefuente: form.retefuente, reteica: form.reteica, reteiva: form.reteiva }} onChange={(v) => setForm({ ...form, ...v })} />
+              </div>
             </div>
           </div>
 
@@ -196,6 +202,7 @@ function EditSupplierModal({ isOpen, supplier, onClose, onSupplierUpdated }: { i
     phone: "",
     address: "",
     ...emptyVendor,
+    ...EMPTY_RATES,
   })
 
   useEffect(() => {
@@ -207,6 +214,7 @@ function EditSupplierModal({ isOpen, supplier, onClose, onSupplierUpdated }: { i
         phone: supplier.phone ?? "",
         address: supplier.address ?? "",
         ...vendorFrom(supplier),
+        ...ratesFrom(supplier),
       })
     }
   }, [supplier])
@@ -336,6 +344,9 @@ function EditSupplierModal({ isOpen, supplier, onClose, onSupplierUpdated }: { i
               </div>
               <div className="md:col-span-2">
                 <VendorFields nit={form.nit} value={form} onChange={(v) => setForm({ ...form, ...v })} />
+              </div>
+              <div className="md:col-span-2">
+                <SupplierRateFields value={{ retefuente: form.retefuente, reteica: form.reteica, reteiva: form.reteiva }} onChange={(v) => setForm({ ...form, ...v })} />
               </div>
             </div>
           </div>

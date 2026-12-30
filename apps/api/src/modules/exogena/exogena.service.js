@@ -67,7 +67,7 @@ async function loadData(db, year) {
     }),
     db.purchase.findMany({
       where: { status: { not: 'CANCELLED' }, date: upTo },
-      select: { id: true, supplierNit: true, supplierName: true, date: true, subtotal: true, tax: true, consumptionTax: true, total: true, openingBalanceId: true, payments: { select: { amount: true, createdAt: true } } }
+      select: { id: true, supplierNit: true, supplierName: true, date: true, subtotal: true, tax: true, consumptionTax: true, total: true, retefuente: true, reteica: true, reteiva: true, withheld: true, openingBalanceId: true, payments: { select: { amount: true, createdAt: true } } }
     }),
     db.supportDocument.findMany({
       // El que respalda una compra no se cuenta otra vez.
@@ -215,10 +215,15 @@ function addPurchases(ledger, parties, data, review, manualExpenses) {
     const key = parties.see(purchase.supplierNit, purchase.supplierName)
     if (!purchase.openingBalanceId && data.inYear(purchase.date)) {
       const consumption = n(purchase.consumptionTax)
-      addCost(ledger, key, '5007', { net: n(purchase.subtotal), iva: round2(n(purchase.tax) - consumption), consumption }, toCost)
+      const iva = round2(n(purchase.tax) - consumption)
+      addCost(ledger, key, '5007', { net: n(purchase.subtotal), iva, consumption }, toCost)
+      if (n(purchase.withheld) > 0) {
+        const { retefuente, reteiva } = withholdingAmounts(purchase, { base: n(purchase.subtotal), tax: iva })
+        ledger.add('1001', '5007', key, { withheldIncome: retefuente, [key && parties.livesAbroad(key) ? 'withheldIvaForeign' : 'withheldIva']: reteiva })
+      }
     }
     const paid = purchase.payments.filter((p) => data.notAfter(p.createdAt)).reduce((sum, p) => sum + n(p.amount), 0)
-    ledger.add('1009', '2201', key, { balance: round2(n(purchase.total) - paid) })
+    ledger.add('1009', '2201', key, { balance: round2(n(purchase.total) - n(purchase.withheld) - paid) })
   }
 
   let repeated = 0

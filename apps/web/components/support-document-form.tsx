@@ -11,12 +11,12 @@ import { apiJson } from "@/lib/api-client"
 import { formatDay, toDay, today } from "@/lib/dates"
 import { pesos } from "@/lib/sales-documents"
 import { PAYMENT_METHODS, round2, type SupportDoc, type Vendor } from "@/lib/support-documents"
-import { withholdings } from "@/lib/tax"
+import { withholdings, type WithholdingPercents } from "@/lib/tax"
 
 type PurchaseOption = { id: number; supplierName: string; supplierNit: string | null; invoiceNumber: string; date: string; total: number }
 type Options = { suppliers: Vendor[]; accounts: { id: string; code: string; name: string }[]; expenseAccountId: string | null; numbering: { prefix: string; next: number } | null; purchases: PurchaseOption[] }
 type Line = { key: number; description: string; quantity: string; price: string; tax: string }
-type FromPurchase = { purchaseId: number; invoiceNumber: string; supplierName: string; supplierNit: string | null; total: number }
+type FromPurchase = { purchaseId: number; invoiceNumber: string; supplierName: string; supplierNit: string | null; total: number } & WithholdingPercents
 
 const CARD = "bg-white rounded-2xl border border-gray-200 p-4 sm:p-5"
 const PRIMARY = "bg-[hsl(209,79%,27%)] hover:bg-[hsl(209,79%,32%)] text-white"
@@ -41,7 +41,7 @@ export function SupportDocumentForm({ doc, purchaseId, onSaved, onCancel }: { do
     retencion: String(doc?.retefuente ?? 0), reteica: String(doc?.reteica ?? 0), reteiva: String(doc?.reteiva ?? 0),
   })
   const [lines, setLines] = useState<Line[]>(() => (doc ? linesOf(doc) : [emptyLine()]))
-  const [from, setFrom] = useState<FromPurchase | null>(doc?.purchase ? { purchaseId: doc.purchase.id, invoiceNumber: doc.purchase.invoiceNumber, supplierName: doc.supplierName, supplierNit: doc.supplierNit, total: doc.total } : null)
+  const [from, setFrom] = useState<FromPurchase | null>(doc?.purchase ? { purchaseId: doc.purchase.id, invoiceNumber: doc.purchase.invoiceNumber, supplierName: doc.supplierName, supplierNit: doc.supplierNit, total: doc.total, retencion: String(doc.retefuente), reteica: String(doc.reteica), reteiva: String(doc.reteiva) } : null)
   const [vendorOpen, setVendorOpen] = useState<"new" | "edit" | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
@@ -72,7 +72,7 @@ export function SupportDocumentForm({ doc, purchaseId, onSaved, onCancel }: { do
   const taxOf = (l: Line) => round2((netOf(l) * (Number(l.tax) || 0)) / 100)
   const subtotal = round2(lines.reduce((s, l) => s + netOf(l), 0))
   const tax = round2(lines.reduce((s, l) => s + taxOf(l), 0))
-  const held = from ? null : withholdings(subtotal, tax, form)
+  const held = withholdings(subtotal, tax, from ?? form)
   const total = round2(subtotal + tax)
 
   const save = async (e: React.FormEvent) => {
@@ -108,7 +108,7 @@ export function SupportDocumentForm({ doc, purchaseId, onSaved, onCancel }: { do
         <h2 className="font-bold text-gray-900">¿A quién le compraste?</h2>
         {from ? (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-blue-50 border border-blue-200 p-3 text-sm text-blue-900">
-            <p>Respalda la compra <b>{from.invoiceNumber}</b> de {from.supplierName}. Los productos, la fecha y los valores salen de ella.</p>
+            <p>Respalda la compra <b>{from.invoiceNumber}</b> de {from.supplierName}. Los productos, la fecha, los valores y las retenciones salen de ella.</p>
             {!doc && !purchaseId && <Button type="button" size="sm" variant="outline" onClick={() => { setFrom(null); setLines([emptyLine()]) }}>Quitar</Button>}
           </div>
         ) : !doc && purchases.length > 0 && (
@@ -227,7 +227,7 @@ export function SupportDocumentForm({ doc, purchaseId, onSaved, onCancel }: { do
           <p className="flex justify-between gap-4"><span>Subtotal</span><span className="tabular-nums">{pesos(subtotal)}</span></p>
           {tax > 0 && <p className="flex justify-between gap-4"><span>IVA</span><span className="tabular-nums">{pesos(tax)}</span></p>}
           <p className="flex justify-between gap-4 text-lg font-bold text-gray-900 border-t border-gray-200 pt-2"><span>Total</span><span className="tabular-nums">{pesos(total)}</span></p>
-          {held && held.total > 0 && (
+          {held.total > 0 && (
             <>
               {([["Retención en la fuente", held.retencion], ["ReteICA", held.reteica], ["ReteIVA", held.reteiva]] as const).filter(([, v]) => v > 0).map(([label, v]) => (
                 <p key={label} className="flex justify-between gap-4"><span>{label}</span><span className="tabular-nums">-{pesos(v)}</span></p>

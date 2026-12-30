@@ -13,7 +13,9 @@ export async function createPurchasePayment(db, data, userId) {
     if (purchase.status === 'CANCELLED') throw new Error('Compra cancelada')
 
     const alreadyPaid = purchase.payments.reduce((sum, p) => sum + Number(p.amount), 0)
-    const balance = Number(purchase.total) - alreadyPaid
+    if (!Number.isFinite(Number(data.amount)) || Number(data.amount) <= 0) throw new Error('Escribe un monto mayor que cero')
+    // Lo que se le retiene no se le paga.
+    const balance = Number(purchase.total) - Number(purchase.withheld) - alreadyPaid
     if (Number(data.amount) > balance + 0.01) {
       throw new Error(`El pago (${data.amount}) supera el saldo pendiente (${balance.toFixed(2)})`)
     }
@@ -55,5 +57,6 @@ export async function getPurchaseBalance(db, purchaseId) {
   if (!purchase) throw new Error('Compra no existe')
 
   const paid = purchase.payments.reduce((sum, p) => sum + Number(p.amount), 0)
-  return { total: Number(purchase.total), paid, balance: Number(purchase.total) - paid }
+  const withheld = Number(purchase.withheld)
+  return { total: Number(purchase.total), withheld, paid, balance: Math.round((Number(purchase.total) - withheld - paid) * 100) / 100 }
 }

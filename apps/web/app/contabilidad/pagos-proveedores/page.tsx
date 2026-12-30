@@ -16,6 +16,7 @@ type Purchase = {
   supplierName: string
   invoiceNumber: string | null
   total: string
+  withheld: string
   status: string
   date: string
 }
@@ -75,7 +76,7 @@ export default function PagosProveedoresPage() {
         list.map(async (p) => {
           const r = await fetch(`${apiBase}purchase-payments/${p.id}/balance`, { headers: authHeaders() })
           const b = await r.json()
-          return [p.id, b?.data?.balance ?? Number(p.total)] as const
+          return [p.id, b?.data?.balance ?? Number(p.total) - Number(p.withheld)] as const
         })
       )
       setBalances((prev) => ({ ...prev, ...Object.fromEntries(balanceEntries) }))
@@ -156,19 +157,20 @@ export default function PagosProveedoresPage() {
           <table className="w-full">
             <thead className="sticky top-0 z-10">
               <tr className="bg-gray-50 border-b border-gray-100">
-                {["Proveedor", "Factura", "Total", "Saldo", "Estado", "Acciones"].map((h) => (
+                {["Proveedor", "Factura", "Total", "Retenido", "Saldo", "Estado", "Acciones"].map((h) => (
                   <th key={h} className="px-5 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider whitespace-nowrap">{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-50">
               {purchases.map((p) => {
-                const balance = balances[p.id] ?? Number(p.total)
+                const balance = balances[p.id] ?? Number(p.total) - Number(p.withheld)
                 return (
                   <tr key={p.id} className="hover:bg-gray-50 transition-colors">
                     <td className="px-5 py-3 text-sm text-gray-900 whitespace-nowrap">{p.supplierName}</td>
                     <td className="px-5 py-3 text-sm text-gray-500 whitespace-nowrap">{p.invoiceNumber || "—"}</td>
                     <td className="px-5 py-3 text-sm text-right text-gray-900 whitespace-nowrap">{money(p.total)}</td>
+                    <td className="px-5 py-3 text-sm text-right text-gray-600 whitespace-nowrap">{Number(p.withheld) > 0 ? money(p.withheld) : "—"}</td>
                     <td className="px-5 py-3 text-sm text-right font-semibold whitespace-nowrap">
                       <span className={balance > 0 ? "text-orange-600" : "text-green-600"}>{money(balance)}</span>
                     </td>
@@ -214,6 +216,9 @@ export default function PagosProveedoresPage() {
           </div>
 
           <div className="px-6 py-6 space-y-4">
+            {selected && (
+              <p className="text-sm text-gray-700">Le debes <b>{money(balances[selected.id] ?? 0)}</b>{Number(selected.withheld) > 0 && `, sin los ${money(selected.withheld)} que le retuviste`}.</p>
+            )}
             <div className="flex flex-col gap-1.5">
               <Label className="text-[11px] font-bold text-gray-500 uppercase tracking-widest ml-1">Monto</Label>
               <Input type="number" value={amount} onChange={(e) => setAmount(e.target.value)} className="h-12 rounded-xl border-gray-200" />

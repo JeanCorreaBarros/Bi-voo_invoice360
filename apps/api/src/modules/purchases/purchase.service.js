@@ -1,7 +1,8 @@
 import { causePurchase } from '../../lib/accountingHooks.js'
 import { parseQuantity } from '../../lib/quantity.js'
-import { endOfRange } from '../../lib/dates.js'
+import { endOfRange, toBusinessDay, toEntryDate } from '../../lib/dates.js'
 import { DEFAULT_TAX, lineTax, parseTaxPercent, taxOf } from '../../lib/tax.js'
+import { withholdingAmounts, withholdingPercents } from '../../lib/withholdings.js'
 import { round2, voidEntriesOfDocument } from '../accounting/journalEntry.service.js'
 
 function priceLine(item, product) {
@@ -34,6 +35,25 @@ async function assertNoSupportDocument(tx, purchaseId) {
   throw new Error(doc.dianStatus === 'ACCEPTED'
     ? `La DIAN ya aceptó el documento soporte ${name} de esta compra: anúlalo primero con una nota de ajuste`
     : `Esta compra tiene el documento soporte ${name}: anúlalo primero en Documento Soporte`)
+}
+
+/** Las retenciones de una compra. El reteIVA va sobre el IVA: el consumo no cuenta. */
+function withhold(percents, { subtotal, tax, consumption }) {
+  const iva = round2(tax - consumption)
+  if (percents.reteiva > 0 && iva === 0) throw new Error('El reteIVA se calcula sobre el IVA y esta compra no tiene')
+  const amounts = withholdingAmounts(percents, { base: subtotal, tax: iva })
+  if (amounts.total > round2(subtotal + tax)) throw new Error('Las retenciones no pueden ser mayores que el total de la compra')
+  return amounts
+}
+
+/** La fecha de la factura del proveedor. Sin ella, o si es de hoy, el momento en que se registra. */
+function purchaseDate(value, current) {
+  if (!value) return current ?? new Date()
+  const day = toBusinessDay(value)
+  if (day > toBusinessDay()) throw new Error('La fecha de la compra no puede ser futura')
+  if (day < '2000-01-01') throw new Error('Revisa el año de la fecha de la compra')
+  if (current && day === toBusinessDay(current.toISOString())) return current
+  return day === toBusinessDay() ? new Date() : toEntryDate(day)
 }
 
 const paidAmount = async (tx, purchaseId) =>
@@ -80,11 +100,17 @@ export const createPurchase = async (db, data, userId) => {
       })
     }
 
+    const percents = withholdingPercents(data)
+    const withheld = withhold(percents, { subtotal, tax, consumption })
+
     const purchase = await tx.purchase.create({
       data: {
         supplierName: data.supplierName,
         supplierNit: data.supplierNit,
         invoiceNumber: data.invoiceNumber,
+        date: purchaseDate(data.date),
+        ...percents,
+        withheld: withheld.total,
         subtotal,
         tax,
         consumptionTax: consumption,
@@ -139,7 +165,8 @@ export const createPurchase = async (db, data, userId) => {
       userId,
       subtotal,
       tax,
-      consumption
+      consumption,
+      withheld
     })
 
     return purchase
@@ -186,7 +213,7 @@ export const getPurchases = async (db, query) => {
     },
     skip: (page - 1) * Number(limit),
     take: Number(limit),
-    orderBy: { date: 'desc' }
+    orderBy: [{ date: 'desc' }, { id: 'desc' }]
   })
 
   const total = await db.purchase.count({ where })
@@ -390,13 +417,18 @@ export const updatePurchase = async (db, id, data, userId) => {
     }
 
     await assertStockNotNegative(tx, existing.details.map((d) => d.productId))
+    // Quien no manda las retenciones ni la fecha no las cambia.
+    const percents = withholdingPercents(data, { retencion: existing.retefuente, reteica: existing.reteica, reteiva: existing.reteiva })
+    const withheld = withhold(percents, { subtotal, tax, consumption })
+    const date = purchaseDate(data.date, existing.date)
+    const payable = round2(total - withheld.total)
     const paid = await paidAmount(tx, id)
-    if (total < paid - 0.01)
-      throw new Error(`Ya se pagaron ${paid.toFixed(2)} de esta compra: el total no puede quedar en ${total.toFixed(2)}`)
+    if (payable < paid - 0.01)
+      throw new Error(`Ya se pagaron ${paid.toFixed(2)} de esta compra: lo que se le debe al proveedor no puede quedar en ${payable.toFixed(2)}`)
 
     // El comprobante automático se reemplaza por uno con los valores nuevos.
     if (await voidEntriesOfDocument(tx, { source: 'PURCHASE', sourceId: id }) > 0) {
-      const entry = await causePurchase(tx, { purchaseId: id, date: existing.date, userId, subtotal, tax, consumption, replacing: true })
+      const entry = await causePurchase(tx, { purchaseId: id, date, userId, subtotal, tax, consumption, withheld, replacing: true })
       if (!entry) throw new Error('Completa las cuentas en Contabilidad → Configuración Contable antes de editar esta compra')
     }
 
@@ -407,6 +439,9 @@ export const updatePurchase = async (db, id, data, userId) => {
         supplierName: data.supplierName,
         supplierNit: data.supplierNit,
         invoiceNumber: data.invoiceNumber,
+        date,
+        ...percents,
+        withheld: withheld.total,
         subtotal,
         tax,
         consumptionTax: consumption,

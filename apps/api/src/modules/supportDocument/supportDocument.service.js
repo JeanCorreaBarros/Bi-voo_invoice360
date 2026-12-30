@@ -126,8 +126,9 @@ async function readDocument(tx, body, existing) {
   const paymentMethod = String(body.paymentMethod ?? '10')
   if (!Object.hasOwn(PAYMENT_METHODS, paymentMethod)) throw new Error('Elige cómo se pagó')
 
-  // El gasto y las retenciones de una compra ya están en la compra.
-  const percents = purchase ? { retefuente: 0, reteica: 0, reteiva: 0 } : withholdingPercents(body)
+  // El gasto y las retenciones de una compra se escriben en ella: el documento
+  // las dice igual, pero no se contabilizan ni se reportan otra vez.
+  const percents = purchase ? { retefuente: purchase.retefuente, reteica: purchase.reteica, reteiva: purchase.reteiva } : withholdingPercents(body)
   const expenseAccountId = purchase ? null : body.expenseAccountId || null
   if (expenseAccountId) {
     const account = await tx.account.findUnique({ where: { id: String(expenseAccountId) } })
@@ -304,6 +305,7 @@ export async function draftFromPurchase(db, purchaseId) {
   const supplier = await supplierOfPurchase(db, purchase)
   return {
     purchaseId: purchase.id, invoiceNumber: purchase.invoiceNumber, supplierId: supplier?.id ?? null, supplierName: purchase.supplierName, supplierNit: purchase.supplierNit,
-    date: toBusinessDay(purchase.date.toISOString()), items: purchaseItems(purchase), total: Number(purchase.total)
+    date: toBusinessDay(purchase.date.toISOString()), items: purchaseItems(purchase), total: Number(purchase.total),
+    retencion: purchase.retefuente, reteica: purchase.reteica, reteiva: purchase.reteiva
   }
 }

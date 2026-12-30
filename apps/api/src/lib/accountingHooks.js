@@ -180,7 +180,8 @@ export async function causeDebitNote(tx, { debitNoteId, invoice, userId, subtota
 // "IVA por pagar" (posición neta), no a una cuenta de IVA descontable separada.
 // El impuesto al consumo nunca se descuenta, y el IVA tampoco si la empresa no
 // es responsable de IVA (restaurantes, por ejemplo): los dos van al costo.
-export async function causePurchase(tx, { purchaseId, date, userId, subtotal, tax: taxes, consumption = 0, replacing = false }) {
+// Las retenciones que se le hacen al proveedor bajan lo que se le debe.
+export async function causePurchase(tx, { purchaseId, date, userId, subtotal, tax: taxes, consumption = 0, withheld, replacing = false }) {
   if (!replacing && !(await isEventEnabled(tx, 'cont_causacion_compras'))) return null
 
   const settings = await getAccountingSettings(tx)
@@ -196,10 +197,12 @@ export async function causePurchase(tx, { purchaseId, date, userId, subtotal, ta
     lines.push({ accountId: settings.salesTaxAccountId, debit: round2(tax), credit: 0, description: 'IVA descontable' })
   }
 
-  lines.push({
+  // Lo retenido no se le debe al proveedor sino a la DIAN o al municipio.
+  const held = withheldLines(settings, withheld, 'credit', 'PayableAccountId')
+  lines.push(...held, {
     accountId: settings.accountsPayableAccountId,
     debit: 0,
-    credit: total,
+    credit: round2(total - held.reduce((sum, l) => sum + l.credit, 0)),
     description: 'Proveedores'
   })
 

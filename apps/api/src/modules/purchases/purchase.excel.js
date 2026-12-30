@@ -1,4 +1,5 @@
 import { formatDay } from '../../lib/dates.js'
+import { withholdingAmounts } from '../../lib/withholdings.js'
 import ExcelJS from 'exceljs'
 
 export async function generatePurchasesExcel(res, purchases) {
@@ -14,11 +15,18 @@ export async function generatePurchasesExcel(res, purchases) {
     { header: 'Subtotal', key: 'subtotal', width: 15 },
     { header: 'IVA', key: 'tax', width: 12 },
     { header: 'Total', key: 'total', width: 15 },
+    { header: 'Retención en la fuente', key: 'retefuente', width: 22 },
+    { header: 'ReteICA', key: 'reteica', width: 13 },
+    { header: 'ReteIVA', key: 'reteiva', width: 13 },
+    { header: 'Por pagar al proveedor', key: 'payable', width: 22 },
     { header: 'Estado', key: 'status', width: 12 }
   ]
 
   for (const p of purchases) {
+    const { total: withheld, ...held } = withholdingAmounts(p, { base: Number(p.subtotal), tax: Number(p.tax) - Number(p.consumptionTax) })
     sheet.addRow({
+      ...held,
+      payable: Math.round((Number(p.total) - withheld) * 100) / 100,
       id: p.id,
       supplierName: p.supplierName,
       supplierNit: p.supplierNit || '',

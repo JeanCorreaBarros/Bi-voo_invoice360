@@ -79,6 +79,7 @@ const MODULES: Record<ModuleKey, { root: string; sections: SidebarSection[] }> =
           { icon: Settings2, label: "Configuración Contable", href: "/contabilidad/configuracion" },
           { icon: Percent, label: "Impuestos", href: "/contabilidad/impuestos" },
           { icon: Receipt, label: "Declaración de Renta", href: "/contabilidad/declaracion-renta" },
+          { icon: Percent, label: "Retenciones a Proveedores", href: "/retenciones" },
           { icon: Files, label: "Información Exógena", href: "/contabilidad/exogena" },
           { icon: PiggyBank, label: "Presupuestos", href: "/contabilidad/presupuestos" },
           { icon: History, label: "Auditoría", href: "/contabilidad/auditoria" },

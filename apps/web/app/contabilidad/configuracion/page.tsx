@@ -41,7 +41,7 @@ const FIELD_GROUPS: { title: string; fields: { key: string; label: string }[] }[
     fields: [{ key: "accountsPayableAccountId", label: "Proveedores" }],
   },
   {
-    title: "Documento soporte y retenciones que le haces al vendedor",
+    title: "Documento soporte y retenciones que le haces al proveedor",
     fields: [
       { key: "supportExpenseAccountId", label: "Gasto de los documentos soporte" },
       { key: "retefuentePayableAccountId", label: "Retención en la fuente por pagar" },

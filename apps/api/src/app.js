@@ -31,6 +31,7 @@ import scheduledInvoiceRoutes from './modules/invoices/scheduledInvoice.routes.j
 import resolutionRoutes from "./modules/resolution/resolution.routes.js";
 
 import purchaseRoutes from './modules/purchases/purchase.routes.js'
+import withholdingRoutes from './modules/withholdings/withholding.routes.js'
 
 import supplierRoutes from "./modules/supplier/supplier.routes.js";
 
@@ -130,6 +131,7 @@ app.use('/api/scheduled-invoices', scheduledInvoiceRoutes)
 app.use("/api/resolutions", resolutionRoutes);
 
 app.use('/api/purchases', purchaseRoutes)
+app.use('/api/withholdings', withholdingRoutes)
 
 app.use("/api/suppliers", supplierRoutes);
 

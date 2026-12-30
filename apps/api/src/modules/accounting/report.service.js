@@ -1,3 +1,4 @@
+import { round2 } from './journalEntry.service.js'
 import { endOfRange } from '../../lib/dates.js'
 
 // Balance de Prueba: suma débitos/créditos de todas las líneas (de
@@ -481,13 +482,15 @@ export async function getSupplierStatement(db, nit) {
   const rows = purchases.map((p) => {
     const paid = p.payments.reduce((sum, pay) => sum + Number(pay.amount), 0)
     const total = Number(p.total)
-    const balance = p.status === 'CANCELLED' ? 0 : total - paid
+    const withheld = Number(p.withheld)
+    const balance = p.status === 'CANCELLED' ? 0 : round2(total - withheld - paid)
     totalBalance += balance
     return {
       purchaseId: p.id,
       invoiceNumber: p.invoiceNumber,
       date: p.date,
       total,
+      withheld,
       paid,
       balance,
       status: p.status
