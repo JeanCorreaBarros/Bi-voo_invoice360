@@ -161,6 +161,8 @@ export default function ClientesPage() {
   // Clientes que se están completando uno tras otro.
   const [queue, setQueue] = useState<Client[]>([]);
   const [searchTerm, setSearchTerm] = useState("");
+  // Se llega con un nombre ya buscado, como desde Información Exógena.
+  useEffect(() => { setSearchTerm(new URLSearchParams(window.location.search).get("buscar") ?? "") }, []);
 
   const getToken = () => { try { return sessionStorage.getItem("token") } catch { return null } };
   const normalizeText = (t: string) => t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");

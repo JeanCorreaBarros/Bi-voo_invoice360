@@ -11,6 +11,7 @@ import periodCloseRoutes from './periodClose.routes.js'
 import taxRateRoutes from './taxRate.routes.js'
 import budgetRoutes from './budget.routes.js'
 import auditLogRoutes from './auditLog.routes.js'
+import exogenaRoutes from '../exogena/exogena.routes.js'
 
 const router = Router()
 
@@ -25,5 +26,6 @@ router.use('/period-closes', periodCloseRoutes)
 router.use('/tax-rates', taxRateRoutes)
 router.use('/budgets', budgetRoutes)
 router.use('/audit-logs', auditLogRoutes)
+router.use('/exogena', exogenaRoutes)
 
 export default router

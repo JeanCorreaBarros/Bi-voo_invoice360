@@ -409,6 +409,8 @@ export default function ProveedoresPage() {
   const [selectedSupplier, setSelectedSupplier] = useState<Supplier | null>(null)
   const [page, setPage] = useState(1)
   const [searchTerm, setSearchTerm] = useState("")
+  // Se llega con un nombre ya buscado, como desde Información Exógena.
+  useEffect(() => { setSearchTerm(new URLSearchParams(window.location.search).get("buscar") ?? "") }, [])
 
   const fetchSuppliers = async () => {
     setLoading(true)

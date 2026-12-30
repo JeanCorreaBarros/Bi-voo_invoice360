@@ -18,7 +18,7 @@ import {
   BarChart3, TrendingUp, Wallet, Building2, ClipboardCheck, Package, Lock,
   Percent, PiggyBank, History, Activity, FileQuestion, Receipt,
   Boxes, Warehouse, ArrowRightLeft, PackagePlus, CalendarClock,
-  PanelLeftClose, PanelLeftOpen, FileInput,
+  PanelLeftClose, PanelLeftOpen, FileInput, Files,
 } from "lucide-react"
 
 export type ModuleKey = "contabilidad" | "inventario"
@@ -79,6 +79,7 @@ const MODULES: Record<ModuleKey, { root: string; sections: SidebarSection[] }> =
           { icon: Settings2, label: "Configuración Contable", href: "/contabilidad/configuracion" },
           { icon: Percent, label: "Impuestos", href: "/contabilidad/impuestos" },
           { icon: Receipt, label: "Declaración de Renta", href: "/contabilidad/declaracion-renta" },
+          { icon: Files, label: "Información Exógena", href: "/contabilidad/exogena" },
           { icon: PiggyBank, label: "Presupuestos", href: "/contabilidad/presupuestos" },
           { icon: History, label: "Auditoría", href: "/contabilidad/auditoria" },
         ],

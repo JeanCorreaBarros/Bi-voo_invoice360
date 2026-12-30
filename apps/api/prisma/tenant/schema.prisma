@@ -1046,6 +1046,10 @@ model Account {
   allowsEntries Boolean @default(true) // false en clases/grupos que solo agrupan
   active        Boolean @default(true)
 
+  // Concepto de información exógena (5004, 1315...), con N al final si no es
+  // deducible, o NONE. Vacío: el que propone src/modules/exogena/rules.js.
+  exogenaConcept String? @db.VarChar(5)
+
   lines   JournalEntryLine[]
   budgets Budget[]
 

@@ -37,10 +37,10 @@ const TOPICS: Topic[] = [
   {
     id: "exogena",
     title: "Información Exógena",
-    status: "pendiente",
+    status: "activo",
     content: [
-      "Es el reporte anual que ciertos contribuyentes deben presentar a la DIAN detallando ingresos, costos, gastos, retenciones y terceros con quienes se transaccionó durante el año.",
-      "Bi360 ya registra toda la información contable necesaria (facturas, compras, pagos, terceros) para poder construir este reporte en una fase posterior; falta el módulo que lo consolide en el formato exigido por la DIAN.",
+      "Es el reporte anual de lo que tu empresa le compró, le vendió, le retuvo, le debe o le deben cada tercero. Está obligada, entre otros, la empresa que en el año pasó de 2.400 UVT de ingresos brutos y quien practicó retenciones.",
+      "En Contabilidad → Información Exógena, Bi360 prepara los formatos 1001, 1003, 1005, 1006, 1007, 1008 y 1009 con sus documentos y comprobantes, y los descarga en Excel. No los envía a la DIAN: tu contador los revisa y los pasa al prevalidador.",
     ],
   },
 ]
