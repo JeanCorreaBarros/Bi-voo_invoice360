@@ -166,6 +166,7 @@ export async function createCreditNote(db, data, userId) {
       userId,
       amount,
       tax: Math.min(tax, amount),
+      servicesShare: subtotal > 0 ? lines.filter((l) => l.product.type === 'SERVICE').reduce((sum, l) => sum + l.net, 0) / subtotal : 0,
       withheld,
       costShare: soldCost > 0 ? lines.reduce((sum, l) => sum + costOf(l.product, l.quantity), 0) / soldCost : 0
     })

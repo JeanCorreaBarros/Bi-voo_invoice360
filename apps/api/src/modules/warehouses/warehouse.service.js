@@ -73,6 +73,7 @@ export async function createTransfer(db, { productId, fromWarehouseId, toWarehou
     db.warehouse.findUnique({ where: { id: toWarehouseId } })
   ])
   if (!product) throw new Error('Producto no encontrado')
+  if (product.type === 'SERVICE') throw new Error('Un servicio no se guarda en bodega')
   quantity = parseQuantity(quantity, { product })
   if (!fromWarehouse || !toWarehouse) throw new Error('Bodega no encontrada')
 

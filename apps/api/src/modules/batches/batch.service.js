@@ -15,6 +15,7 @@ function computeStatus(expiryDate, daysThreshold = 30) {
 export async function createBatch(db, { productId, batchNumber, manufactureDate, expiryDate, quantity, warehouseId, userId }) {
   const product = await db.product.findUnique({ where: { id: productId } })
   if (!product) throw new Error('Producto no existe')
+  if (product.type === 'SERVICE') throw new Error('Un servicio no lleva lotes')
   if (!batchNumber) throw new Error('El número de lote es obligatorio')
   quantity = parseQuantity(quantity, { product })
 

@@ -1170,6 +1170,7 @@ model AccountingSettings {
   id Int @id @default(autoincrement())
 
   salesAccountId                   String? // Ingresos por ventas (crédito)
+  servicesAccountId                String? // Ingresos por servicios (crédito). Vacía: van a la de ventas
   salesTaxAccountId                String? // IVA por pagar (crédito en venta, débito en compra)
   accountsReceivableAccountId      String? // Clientes / cartera (débito en venta)
   inventoryAccountId               String? // Inventario de mercancías (débito en compra, crédito en costo de venta)

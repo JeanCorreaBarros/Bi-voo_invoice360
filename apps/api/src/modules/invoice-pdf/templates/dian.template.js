@@ -97,7 +97,7 @@ export function dianTemplate(doc, invoice, logo, qrImage) {
   const vencimientoMostrar =
     invoice.dueDate
       ? formatDate(invoice.dueDate)
-      : invoice.vencimiento || "";
+      : Number(invoice.vencimiento) ? invoice.vencimiento : "De contado";
 
   doc
     .text(`Prefijo: ${invoice.orderPrefix || ""}`, pageWidth - 150, yStart + 10)
@@ -170,7 +170,9 @@ export function dianTemplate(doc, invoice, logo, qrImage) {
 
   items.forEach(item => {
 
-    if (y > 700) {
+    // Una descripción larga no se parte entre dos hojas.
+    const height = doc.fontSize(10).heightOfString(item.itemName || "", { width: 200 });
+    if (y > 700 || y + height > 760) {
 
       doc.addPage();
       y = 60;

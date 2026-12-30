@@ -1424,7 +1424,7 @@ export default function NuevaFacturaPage() {
                                 <thead>
                                     <tr className="border-b text-gray-400 text-xs uppercase tracking-wider">
                                         <th className="text-left py-3 w-8 font-medium">#</th>
-                                        <th className="text-left py-3 w-48 font-medium">Referencia / Producto</th>
+                                        <th className="text-left py-3 w-48 font-medium">Producto o servicio</th>
                                         <th className="text-left py-3 w-32 font-medium">Precio</th>
                                         <th className="text-left py-3 w-24 font-medium">Descuento</th>
                                         <th className="text-left py-3 w-28 font-medium">Impuesto</th>
@@ -1456,7 +1456,7 @@ export default function NuevaFacturaPage() {
                                                         }}
                                                         onFocus={() => setShowProductDropdown(index)}
                                                         onBlur={() => setTimeout(() => setShowProductDropdown(null), 200)}
-                                                        placeholder="Buscar prod..."
+                                                        placeholder="Buscar..."
                                                     />
                                                     {showProductDropdown === index && item.referencia && (
                                                         <ul className="absolute z-[100] left-0 right-0 bg-white border border-gray-200 rounded-lg mt-2 max-h-64 overflow-y-auto shadow-2xl min-w-[350px] animate-in fade-in zoom-in-95 duration-200">
@@ -1535,11 +1535,13 @@ export default function NuevaFacturaPage() {
                                                 </select>
                                             </td>
                                             <td className="py-4 px-2">
-                                                <input
-                                                    type="text"
-                                                    className="border border-gray-200 bg-white rounded-md px-3 py-2 w-full text-sm focus:ring-2 focus:ring-blue-500 outline-none transition-all"
+                                                <textarea
+                                                    rows={2}
+                                                    maxLength={600}
+                                                    aria-label="Descripción que sale en la factura"
+                                                    className="border border-gray-200 bg-white rounded-md px-3 py-2 w-full text-sm focus:ring-2 focus:ring-blue-500 outline-none transition-all resize-y"
                                                     value={item.descripcion}
-                                                    placeholder="Añadir nota..."
+                                                    placeholder="Lo que sale en la factura"
                                                     onChange={(e) => updateItem(item.id, "descripcion", e.target.value)}
                                                 />
                                                 {aiClasificacionIngreso.enabled && item.referencia && (
@@ -1611,7 +1613,7 @@ export default function NuevaFacturaPage() {
 
                                     {/* Product / Reference */}
                                     <div className="relative">
-                                        <label className="text-xs text-gray-500 block mb-1">Producto / Referencia</label>
+                                        <label className="text-xs text-gray-500 block mb-1">Producto o servicio</label>
                                         <input
                                             type="text"
                                             className="border bg-white rounded px-3 py-2 w-full"
@@ -1622,7 +1624,7 @@ export default function NuevaFacturaPage() {
                                             }}
                                             onFocus={() => setShowProductDropdown(index)}
                                             onBlur={() => setTimeout(() => setShowProductDropdown(null), 150)}
-                                            placeholder="Buscar producto..."
+                                            placeholder="Buscar producto o servicio..."
                                         />
                                         {showProductDropdown === index && item.referencia && (
                                             <ul className="absolute z-50 left-0 right-0 bg-white border rounded mt-1 max-h-48 overflow-y-auto shadow-lg">
@@ -1707,12 +1709,14 @@ export default function NuevaFacturaPage() {
 
                                     <div>
                                         <label className="text-xs text-gray-500 block mb-1">Descripción</label>
-                                        <input
-                                            type="text"
-                                            className="border bg-white rounded px-3 py-2 w-full"
+                                        <textarea
+                                            rows={2}
+                                            maxLength={600}
+                                            aria-label="Descripción que sale en la factura"
+                                            className="border bg-white rounded px-3 py-2 w-full resize-y"
                                             value={item.descripcion}
                                             onChange={(e) => updateItem(item.id, "descripcion", e.target.value)}
-                                            placeholder="Detalles adicionales..."
+                                            placeholder="Lo que sale en la factura"
                                         />
                                         {aiClasificacionIngreso.enabled && item.referencia && (
                                             <div className="mt-1.5">

@@ -1,5 +1,6 @@
 const FIELDS = [
   'salesAccountId',
+  'servicesAccountId',
   'salesTaxAccountId',
   'accountsReceivableAccountId',
   'inventoryAccountId',

@@ -13,6 +13,7 @@ export async function moveStockInTx(tx, { productId, type, quantity, reason, war
   })
 
   if (!product) throw new Error('Producto no existe')
+  if (product.type === 'SERVICE') throw new Error(`"${product.name}" es un servicio: no lleva existencias`)
   const amount = parseStock(quantity, product, type === 'ADJUST' ? 'El nuevo stock' : 'La cantidad')
   if (type !== 'ADJUST' && amount === 0) throw new Error('La cantidad debe ser mayor a cero')
   if (type === 'OUT' && product.stock < amount) throw new Error('Stock insuficiente')

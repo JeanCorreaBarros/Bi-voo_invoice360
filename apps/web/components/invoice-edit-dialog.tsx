@@ -406,7 +406,7 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
                 const taxPercent = totalAfterDiscount > 0 ? (taxAmount / totalAfterDiscount) * 100 : 0
                 return {
                     id: detail.id || idx,
-                    referencia: detail.itemName ? `${detail.itemName} (${detail.itemCode || detail.reference})` : (detail.itemCode || detail.reference || ""),
+                    referencia: detail.product ? `${detail.product.name} (${detail.product.sku})` : detail.itemCode || detail.reference || detail.itemName || "",
                     precio: Number(detail.orderItemPrice) || 0,
                     descuento: discountAmount,
                     impuesto: `${Math.round(taxPercent)}%`,
@@ -1348,7 +1348,7 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
                                                             }}
                                                             onFocus={() => setShowProductDropdown(index)}
                                                             onBlur={() => setTimeout(() => setShowProductDropdown(null), 150)}
-                                                            placeholder="Buscar producto..."
+                                                            placeholder="Buscar producto o servicio..."
                                                         />
                                                         {showProductDropdown === index && item.referencia && (
                                                             <ul className="absolute z-50 left-0 right-0 bg-white border rounded mt-1 max-h-48 overflow-y-auto shadow-lg">
@@ -1416,9 +1416,11 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
                                                     </select>
                                                 </td>
                                                 <td className="py-2">
-                                                    <input
-                                                        type="text"
-                                                        className="border bg-white rounded px-2 py-1 w-full"
+                                                    <textarea
+                                                        rows={2}
+                                                        maxLength={600}
+                                                        aria-label="Descripción que sale en la factura"
+                                                        className="border bg-white rounded px-2 py-1 w-full resize-y"
                                                         value={item.descripcion}
                                                         onChange={(e) => updateItem(item.id, "descripcion", e.target.value)}
                                                     />
@@ -1476,7 +1478,7 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
                                                         }}
                                                         onFocus={() => setShowProductDropdown(index)}
                                                         onBlur={() => setTimeout(() => setShowProductDropdown(null), 150)}
-                                                        placeholder="Buscar producto..."
+                                                        placeholder="Buscar producto o servicio..."
                                                     />
                                                     {showProductDropdown === index && item.referencia && (
                                                         <ul className="absolute z-50 left-0 right-0 bg-white border rounded mt-1 max-h-48 overflow-y-auto shadow-lg">
@@ -1559,12 +1561,14 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
 
                                             <div>
                                                 <label className="text-xs font-semibold text-gray-500 uppercase">Descripción</label>
-                                                <input
-                                                    type="text"
-                                                    className="border bg-white rounded px-3 py-2 w-full text-sm mt-1"
+                                                <textarea
+                                                    rows={2}
+                                                    maxLength={600}
+                                                    aria-label="Descripción que sale en la factura"
+                                                    className="border bg-white rounded px-3 py-2 w-full text-sm mt-1 resize-y"
                                                     value={item.descripcion}
                                                     onChange={(e) => updateItem(item.id, "descripcion", e.target.value)}
-                                                    placeholder="Descripción adicional..."
+                                                    placeholder="Lo que sale en la factura"
                                                 />
                                             </div>
 

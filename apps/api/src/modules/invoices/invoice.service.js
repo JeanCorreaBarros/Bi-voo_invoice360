@@ -22,6 +22,17 @@ const isGiven = (value) => value !== undefined && value !== null && value !== ''
 // otras operaciones (pagos, turno de caja) dentro de UNA sola transacción
 // atómica — la usa el POS (pos.service.js) para que venta + pago + stock +
 // causación contable vivan o mueran juntos.
+// Lo que se escribe en la línea («Mantenimiento de marzo, sede norte») es lo
+// que sale en la factura. Vacío: el nombre del catálogo.
+const lineName = (item, product) => String(item.descripcion ?? '').trim().slice(0, 600) || product.name
+
+// Cuánto del subtotal es de servicios. El descuento general se reparte entre todo.
+function servicesPart(lines, subtotal) {
+  const net = (list) => list.reduce((sum, l) => sum + l.subtotal - l.itemDesc, 0)
+  const all = net(lines)
+  return all > 0 ? round2(subtotal * net(lines.filter((l) => l.product.type === 'SERVICE')) / all) : 0
+}
+
 export async function createInvoice(db, data) {
   return db.$transaction(async (tx) => createInvoiceCore(tx, data))
 }
@@ -98,6 +109,7 @@ export async function createInvoiceCore(tx, data, { alreadyDelivered = false } =
 
       productsCache.push({
         product,
+        name: lineName(item, product),
         quantity: quantity,
         price: price,
         subtotal,
@@ -211,9 +223,9 @@ export async function createInvoiceCore(tx, data, { alreadyDelivered = false } =
         orderPrefix: invoice.orderPrefix,
         productId: item.product.id,
 
-        itemCode: item.product.code || "",
+        itemCode: item.product.sku,
         reference: item.product.reference || "",
-        itemName: item.product.name,
+        itemName: item.name,
         descripcion: item.product.description || "",
 
         orderItemQuantity: item.quantity,
@@ -260,6 +272,7 @@ export async function createInvoiceCore(tx, data, { alreadyDelivered = false } =
       date: orderDateObj,
       userId: data.userId,
       subtotal: round2(taxableBase - totalItemDesc),
+      services: servicesPart(productsCache, round2(taxableBase - totalItemDesc)),
       tax: totalTax,
       withheld,
       costOfGoods
@@ -449,6 +462,7 @@ export async function updateInvoice(db, id, data) {
 
       productsCache.push({
         product,
+        name: lineName(item, product),
         quantity: quantity,
         price: price,
         subtotal,
@@ -543,9 +557,9 @@ export async function updateInvoice(db, id, data) {
         orderPrefix: existing.orderPrefix,
         productId: item.product.id,
 
-        itemCode: item.product.code || "",
+        itemCode: item.product.sku,
         reference: item.product.reference || "",
-        itemName: item.product.name,
+        itemName: item.name,
         descripcion: item.product.description || "",
 
         orderItemQuantity: item.quantity,
@@ -582,6 +596,7 @@ export async function updateInvoice(db, id, data) {
         date: updateOrderDate,
         userId: data.userId,
         subtotal: round2(taxableBase - totalItemDesc),
+        services: servicesPart(productsCache, round2(taxableBase - totalItemDesc)),
         tax: totalTax,
         withheld,
         costOfGoods: productsCache

@@ -5,6 +5,8 @@ export async function createVariant(db, parentId, data, userId) {
   if (!parent) throw new Error('Producto no existe')
   if (parent.parentId) throw new Error('Una variante no puede tener a su vez variantes')
 
+  if (parent.type === 'SERVICE') throw new Error('Un servicio no lleva variantes: crea cada servicio por aparte')
+
   if (!data.sku) throw new Error('El SKU de la variante es obligatorio')
   if (!data.variantAttributes || Object.keys(data.variantAttributes).length === 0) {
     throw new Error('Debes especificar al menos un atributo de variante (ej: Talla, Color)')

@@ -2,14 +2,13 @@
 
 import { ProductImport } from "@/components/product-import"
 import { useCan } from "@/lib/access"
-import { taxRatesWith } from "@/lib/tax"
+import { ProductFormDialog, type CatalogItem } from "@/components/product-form-dialog"
 import { PlcLoader } from "@/components/plc-loader"
-import { Plus, Search, Edit, Power, ChevronLeft, ChevronRight, Package, AlertTriangle, CheckCircle, XCircle, Tag, Layers, Copy } from "lucide-react"
+import { Plus, Search, Edit, Power, ChevronLeft, ChevronRight, Package, AlertTriangle, CheckCircle, XCircle, Copy, Briefcase } from "lucide-react"
 import { useState, useEffect } from "react"
 import { motion, AnimatePresence } from "framer-motion"
 import {
   Dialog, DialogContent, DialogTitle,
-  DialogClose, DialogTrigger,
 } from "@/components/ui/dialog"
 import toast from "react-hot-toast"
 
@@ -17,24 +16,8 @@ import toast from "react-hot-toast"
 /* ─────────────────────────────────────────────
    TYPES
 ───────────────────────────────────────────── */
-interface Product {
-  id: string
-  name: string
-  sku: string
-  barcode?: string | null
-  type: string
+interface Product extends CatalogItem {
   description: string | null
-  category?: string | null
-  brand?: string | null
-  unit?: string | null
-  price: number
-  cost?: number | null
-  taxPercent?: number | null
-  taxExcluded?: boolean
-  stock: number
-  minStock?: number
-  maxStock?: number | null
-  allowsDecimals?: boolean
   active: boolean
   parentId?: string | null
   variantAttributes?: Record<string, string> | null
@@ -53,7 +36,9 @@ function normalize(str: string) {
   return str.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase()
 }
 
-function StockBadge({ stock }: { stock: number }) {
+function StockBadge({ stock, type, unit }: { stock: number; type: string; unit?: string | null }) {
+  if (type === "SERVICE")
+    return <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-indigo-100 text-indigo-700"><Briefcase size={11} />Servicio{unit && unit !== "UND" ? ` · ${unit}` : ""}</span>
   if (stock > 100)
     return <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700"><CheckCircle size={11} />{stock.toLocaleString("es-CO")} uds</span>
   if (stock > 0)
@@ -68,478 +53,10 @@ function StatusBadge({ active }: { active: boolean }) {
 }
 
 /* ─────────────────────────────────────────────
-   FORM FIELDS SHARED
+   VARIANTES
 ───────────────────────────────────────────── */
 const fieldClass = "w-full h-11 border border-gray-200 rounded-xl px-3 py-2 text-sm bg-gray-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/30 transition-all"
 
-function TaxField({ value, excluded, onChange }: { value: string; excluded: boolean; onChange: (v: { taxPercent: string; taxExcluded: boolean }) => void }) {
-  return (
-    <div className="space-y-1.5">
-      <label htmlFor="product-tax" className="block text-[11px] font-bold text-gray-500 uppercase tracking-widest ml-1">IVA</label>
-      <select id="product-tax" value={value === "0" && excluded ? "excluded" : value} onChange={(e) => onChange({ taxPercent: e.target.value === "excluded" ? "0" : e.target.value, taxExcluded: e.target.value === "excluded" })} className={fieldClass}>
-        {value === "" && <option value="">Sin definir (POS y compras usan 19 %)</option>}
-        {taxRatesWith(value === "" ? null : Number(value)).map((r) => (
-          <option key={r} value={String(r)}>{r === 0 ? "0 % (exento)" : `${r} %`}</option>
-        ))}
-        <option value="excluded">Excluido de IVA</option>
-      </select>
-    </div>
-  )
-}
-
-/* ─────────────────────────────────────────────
-   CREATE MODAL
-───────────────────────────────────────────── */
-function ProductCreateModal({ onProductCreated }: { onProductCreated: () => void }) {
-  const [open, setOpen] = useState(false)
-  const [form, setForm] = useState({
-    name: "", sku: "", price: "", stock: "", cost: "", category: "", brand: "", unit: "UND", barcode: "", minStock: "", maxStock: "", allowsDecimals: false, taxPercent: "19", taxExcluded: false,
-  })
-  const [loading, setLoading] = useState(false)
-
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) =>
-    setForm({ ...form, [e.target.name]: e.target.value })
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setLoading(true)
-    try {
-      const apiBase = process.env.NEXT_PUBLIC_API_URL || "https://plasticoslc.com/api/"
-      const token = sessionStorage.getItem("token")
-      const res = await fetch(`${apiBase}products`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({
-          name: form.name,
-          sku: form.sku,
-          price: Number(form.price),
-          stock: Number(form.stock),
-          cost: form.cost ? Number(form.cost) : 0,
-          taxPercent: form.taxPercent === "" ? null : Number(form.taxPercent),
-          taxExcluded: form.taxExcluded,
-          category: form.category || undefined,
-          brand: form.brand || undefined,
-          unit: form.unit || undefined,
-          barcode: form.barcode || undefined,
-          minStock: form.minStock ? Number(form.minStock) : 0,
-          maxStock: form.maxStock ? Number(form.maxStock) : undefined,
-          allowsDecimals: form.allowsDecimals,
-        }),
-      })
-      if (!res.ok) {
-        const result = await res.json().catch(() => null)
-        throw new Error(result?.message || "No se pudo crear el producto")
-      }
-      toast.success("Producto creado exitosamente")
-      onProductCreated()
-      setForm({ name: "", sku: "", price: "", stock: "", cost: "", category: "", brand: "", unit: "UND", barcode: "", minStock: "", maxStock: "", allowsDecimals: false, taxPercent: "19", taxExcluded: false })
-      setOpen(false)
-    } catch (err: any) {
-      toast.error(err.message || "Error al crear producto")
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <button className="flex items-center gap-2 bg-[hsl(209,79%,27%)] hover:bg-[hsl(209,79%,22%)] active:scale-95 text-white px-4 py-2.5 rounded-xl font-semibold text-sm transition-all shadow-md shadow-blue-900/20">
-          <Plus className="h-4 w-4" />
-          <span className="hidden sm:inline">Nuevo Producto</span>
-          <span className="sm:hidden">Nuevo</span>
-        </button>
-      </DialogTrigger>
-      <DialogContent className="bg-white w-[calc(100%-1.5rem)] sm:max-w-xl max-h-[94dvh] overflow-hidden rounded-3xl p-0 border-none shadow-2xl flex flex-col">
-        <div className="px-6 py-5 bg-[hsl(209,79%,27%,0.02)] border-b border-gray-100 flex items-center justify-between">
-          <div>
-            <DialogTitle className="text-xl font-black text-[hsl(209,79%,27%)]">Nuevo Producto</DialogTitle>
-            <p className="text-[11px] text-gray-400 font-bold uppercase tracking-widest mt-0.5">Gestión de catálogo</p>
-          </div>
-        </div>
-
-        <form onSubmit={handleSubmit} className="flex-1 flex flex-col overflow-hidden">
-          <div className="flex-1 overflow-y-auto px-6 py-8 scrollbar-hide">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div className="md:col-span-2 space-y-1.5">
-                <label className="block text-[11px] font-bold text-gray-500 uppercase tracking-widest ml-1">Nombre del Producto</label>
-                <div className="relative">
-                  <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400">
-                    <Package size={18} />
-                  </div>
-                  <input
-                    name="name"
-                    value={form.name}
-                    onChange={handleChange}
-                    required
-                    className="w-full h-12 pl-11 pr-4 rounded-xl border border-gray-200 bg-white focus:ring-2 focus:ring-[hsl(209,79%,27%)] transition-all outline-none text-sm font-medium"
-                    placeholder="Ej: Camiseta básica negra"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="block text-[11px] font-bold text-gray-500 uppercase tracking-widest ml-1">SKU / Referencia</label>
-                <div className="relative">
-                  <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400">
-                    <Tag size={18} />
-                  </div>
-                  <input
-                    name="sku"
-                    value={form.sku}
-                    onChange={handleChange}
-                    required
-                    className="w-full h-12 pl-11 pr-4 rounded-xl border border-gray-200 bg-white focus:ring-2 focus:ring-[hsl(209,79%,27%)] transition-all outline-none text-sm font-medium"
-                    placeholder="TSH-001"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="block text-[11px] font-bold text-gray-500 uppercase tracking-widest ml-1">Precio de Venta</label>
-                <div className="relative">
-                  <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[hsl(209,79%,27%)] font-bold">
-                    $
-                  </div>
-                  <input
-                    name="price"
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={form.price}
-                    onChange={handleChange}
-                    required
-                    className="w-full h-12 pl-11 pr-4 rounded-xl border border-gray-200 bg-white focus:ring-2 focus:ring-[hsl(209,79%,27%)] transition-all outline-none text-sm font-bold text-gray-900"
-                    placeholder="0.00"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="block text-[11px] font-bold text-gray-500 uppercase tracking-widest ml-1">Stock Inicial</label>
-                <div className="relative">
-                  <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400">
-                    <Layers size={18} />
-                  </div>
-                  <input
-                    name="stock"
-                    type="number"
-                    min="0"
-                    step={form.allowsDecimals ? "0.01" : "1"}
-                    value={form.stock}
-                    onChange={handleChange}
-                    required
-                    className="w-full h-12 pl-11 pr-4 rounded-xl border border-gray-200 bg-white focus:ring-2 focus:ring-[hsl(209,79%,27%)] transition-all outline-none text-sm font-medium"
-                    placeholder="0"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="block text-[11px] font-bold text-gray-500 uppercase tracking-widest ml-1">Costo Unitario</label>
-                <input
-                  name="cost"
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={form.cost}
-                  onChange={handleChange}
-                  className={fieldClass}
-                  placeholder="0.00"
-                />
-              </div>
-
-              <TaxField value={form.taxPercent} excluded={form.taxExcluded} onChange={(tax) => setForm({ ...form, ...tax })} />
-
-              <div className="space-y-1.5">
-                <label className="block text-[11px] font-bold text-gray-500 uppercase tracking-widest ml-1">Unidad de Medida</label>
-                <input name="unit" value={form.unit} onChange={handleChange} className={fieldClass} placeholder="UND, KG, CAJA..." />
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="block text-[11px] font-bold text-gray-500 uppercase tracking-widest ml-1">Categoría</label>
-                <input name="category" value={form.category} onChange={handleChange} className={fieldClass} placeholder="Ej: Empaques" />
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="block text-[11px] font-bold text-gray-500 uppercase tracking-widest ml-1">Marca</label>
-                <input name="brand" value={form.brand} onChange={handleChange} className={fieldClass} placeholder="Opcional" />
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="block text-[11px] font-bold text-gray-500 uppercase tracking-widest ml-1">Código de Barras</label>
-                <input name="barcode" value={form.barcode} onChange={handleChange} className={fieldClass} placeholder="Opcional" />
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="block text-[11px] font-bold text-gray-500 uppercase tracking-widest ml-1">Stock Mínimo</label>
-                <input name="minStock" type="number" min="0" step="any" value={form.minStock} onChange={handleChange} className={fieldClass} placeholder="0" />
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="block text-[11px] font-bold text-gray-500 uppercase tracking-widest ml-1">Stock Máximo</label>
-                <input name="maxStock" type="number" min="0" step="any" value={form.maxStock} onChange={handleChange} className={fieldClass} placeholder="Opcional" />
-              </div>
-
-              <label className="sm:col-span-2 flex items-start gap-3 rounded-xl border border-gray-200 p-3 text-sm text-gray-700 cursor-pointer">
-                <input type="checkbox" checked={form.allowsDecimals} onChange={(e) => setForm({ ...form, allowsDecimals: e.target.checked })} className="mt-0.5 h-4 w-4" />
-                <span><b>Permite decimales</b><span className="block text-xs text-gray-500">Actívalo si lo vendes por kilo, metro o litro (hasta 2 decimales). Apagado, solo cantidades enteras.</span></span>
-              </label>
-            </div>
-          </div>
-
-          <div className="px-6 py-4 bg-gray-50/80 backdrop-blur-md border-t border-gray-100 flex flex-col-reverse sm:flex-row gap-3">
-            <DialogClose asChild>
-              <button
-                type="button"
-                className="flex-1 h-12 rounded-xl font-bold text-gray-500 hover:bg-gray-100 transition-all"
-              >
-                Cancelar
-              </button>
-            </DialogClose>
-            <button
-              type="submit"
-              disabled={loading}
-              className="flex-[2] h-12 bg-[hsl(209,79%,27%)] hover:bg-[hsl(209,79%,32%)] text-white font-black rounded-xl transition-all shadow-lg shadow-blue-900/10 active:scale-[0.98] disabled:opacity-50"
-            >
-              {loading ? "Creando producto..." : "Crear Producto"}
-            </button>
-          </div>
-        </form>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-/* ─────────────────────────────────────────────
-   EDIT MODAL
-───────────────────────────────────────────── */
-function ProductEditModal({ product, onClose, onProductUpdated }: {
-  product: Product | null
-  onClose: () => void
-  onProductUpdated: () => void
-}) {
-  const [form, setForm] = useState({
-    name: "", sku: "", price: "", stock: "", cost: "", category: "", brand: "", unit: "", barcode: "", minStock: "", maxStock: "", allowsDecimals: false, taxPercent: "", taxExcluded: false,
-  })
-  const [loading, setLoading] = useState(false)
-
-  useEffect(() => {
-    if (product)
-      setForm({
-        name: product.name,
-        sku: product.sku,
-        price: String(product.price),
-        stock: String(product.stock),
-        cost: product.cost != null ? String(product.cost) : "",
-        category: product.category || "",
-        brand: product.brand || "",
-        unit: product.unit || "",
-        barcode: product.barcode || "",
-        minStock: product.minStock != null ? String(product.minStock) : "",
-        maxStock: product.maxStock != null ? String(product.maxStock) : "",
-        allowsDecimals: Boolean(product.allowsDecimals),
-        taxPercent: product.taxPercent != null ? String(product.taxPercent) : "",
-        taxExcluded: Boolean(product.taxExcluded),
-      })
-  }, [product])
-
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) =>
-    setForm({ ...form, [e.target.name]: e.target.value })
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!product) return
-    setLoading(true)
-    try {
-      const token = sessionStorage.getItem("token")
-      const apiBase = process.env.NEXT_PUBLIC_API_URL || "https://plasticoslc.com/api/"
-      const res = await fetch(`${apiBase}products/${product.id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({
-          name: form.name,
-          sku: form.sku,
-          price: Number(form.price),
-          stock: Number(form.stock),
-          cost: form.cost ? Number(form.cost) : 0,
-          taxPercent: form.taxPercent === "" ? null : Number(form.taxPercent),
-          taxExcluded: form.taxExcluded,
-          category: form.category || undefined,
-          brand: form.brand || undefined,
-          unit: form.unit || undefined,
-          barcode: form.barcode || undefined,
-          minStock: form.minStock ? Number(form.minStock) : 0,
-          maxStock: form.maxStock ? Number(form.maxStock) : undefined,
-          allowsDecimals: form.allowsDecimals,
-        }),
-      })
-      if (!res.ok) {
-        const result = await res.json().catch(() => null)
-        throw new Error(result?.message || "No se pudo actualizar el producto")
-      }
-      toast.success("Producto actualizado exitosamente")
-      onProductUpdated()
-      onClose()
-    } catch (err: any) {
-      toast.error(err.message || "Error al actualizar producto")
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  return (
-    <Dialog open={!!product} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="bg-white w-[calc(100%-1.5rem)] sm:max-w-xl max-h-[94dvh] overflow-hidden rounded-3xl p-0 border-none shadow-2xl flex flex-col">
-        <div className="px-6 py-5 bg-[hsl(209,79%,27%,0.05)] border-b border-gray-100 flex items-center justify-between">
-          <div>
-            <DialogTitle className="text-xl font-black text-[hsl(209,79%,20%)]">Editar Producto</DialogTitle>
-            <p className="text-[11px] text-[hsl(209,79%,40%)] font-bold uppercase tracking-widest mt-0.5">ID: {product?.id}</p>
-          </div>
-        </div>
-
-        <form onSubmit={handleSubmit} className="flex-1 flex flex-col overflow-hidden">
-          <div className="flex-1 overflow-y-auto px-6 py-8 scrollbar-hide">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div className="md:col-span-2 space-y-1.5">
-                <label className="block text-[11px] font-bold text-gray-500 uppercase tracking-widest ml-1">Nombre del Producto</label>
-                <div className="relative">
-                  <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400">
-                    <Package size={18} />
-                  </div>
-                  <input
-                    name="name"
-                    value={form.name}
-                    onChange={handleChange}
-                    required
-                    className="w-full h-12 pl-11 pr-4 rounded-xl border border-gray-200 bg-white focus:ring-2 focus:ring-[hsl(209,79%,27%)] transition-all outline-none text-sm font-medium"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="block text-[11px] font-bold text-gray-500 uppercase tracking-widest ml-1">SKU / Referencia</label>
-                <div className="relative">
-                  <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400">
-                    <Tag size={18} />
-                  </div>
-                  <input
-                    name="sku"
-                    value={form.sku}
-                    onChange={handleChange}
-                    required
-                    className="w-full h-12 pl-11 pr-4 rounded-xl border border-gray-200 bg-white focus:ring-2 focus:ring-[hsl(209,79%,27%)] transition-all outline-none text-sm font-medium"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="block text-[11px] font-bold text-gray-500 uppercase tracking-widest ml-1">Precio de Venta</label>
-                <div className="relative">
-                  <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[hsl(209,79%,27%)] font-bold">
-                    $
-                  </div>
-                  <input
-                    name="price"
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={form.price}
-                    onChange={handleChange}
-                    required
-                    className="w-full h-12 pl-11 pr-4 rounded-xl border border-gray-200 bg-white focus:ring-2 focus:ring-[hsl(209,79%,27%)] transition-all outline-none text-sm font-bold text-gray-900"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="block text-[11px] font-bold text-gray-500 uppercase tracking-widest ml-1">Stock Actual</label>
-                <div className="relative">
-                  <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400">
-                    <Layers size={18} />
-                  </div>
-                  <input
-                    name="stock"
-                    type="number"
-                    min="0"
-                    step={form.allowsDecimals ? "0.01" : "1"}
-                    value={form.stock}
-                    onChange={handleChange}
-                    required
-                    className="w-full h-12 pl-11 pr-4 rounded-xl border border-gray-200 bg-white focus:ring-2 focus:ring-[hsl(209,79%,27%)] transition-all outline-none text-sm font-medium"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="block text-[11px] font-bold text-gray-500 uppercase tracking-widest ml-1">Costo Unitario</label>
-                <input name="cost" type="number" min="0" step="0.01" value={form.cost} onChange={handleChange} className={fieldClass} />
-              </div>
-
-              <TaxField value={form.taxPercent} excluded={form.taxExcluded} onChange={(tax) => setForm({ ...form, ...tax })} />
-
-              <div className="space-y-1.5">
-                <label className="block text-[11px] font-bold text-gray-500 uppercase tracking-widest ml-1">Unidad de Medida</label>
-                <input name="unit" value={form.unit} onChange={handleChange} className={fieldClass} placeholder="UND, KG, CAJA..." />
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="block text-[11px] font-bold text-gray-500 uppercase tracking-widest ml-1">Categoría</label>
-                <input name="category" value={form.category} onChange={handleChange} className={fieldClass} placeholder="Ej: Empaques" />
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="block text-[11px] font-bold text-gray-500 uppercase tracking-widest ml-1">Marca</label>
-                <input name="brand" value={form.brand} onChange={handleChange} className={fieldClass} placeholder="Opcional" />
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="block text-[11px] font-bold text-gray-500 uppercase tracking-widest ml-1">Código de Barras</label>
-                <input name="barcode" value={form.barcode} onChange={handleChange} className={fieldClass} placeholder="Opcional" />
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="block text-[11px] font-bold text-gray-500 uppercase tracking-widest ml-1">Stock Mínimo</label>
-                <input name="minStock" type="number" min="0" step="any" value={form.minStock} onChange={handleChange} className={fieldClass} />
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="block text-[11px] font-bold text-gray-500 uppercase tracking-widest ml-1">Stock Máximo</label>
-                <input name="maxStock" type="number" min="0" step="any" value={form.maxStock} onChange={handleChange} className={fieldClass} placeholder="Opcional" />
-              </div>
-
-              <label className="sm:col-span-2 flex items-start gap-3 rounded-xl border border-gray-200 p-3 text-sm text-gray-700 cursor-pointer">
-                <input type="checkbox" checked={form.allowsDecimals} onChange={(e) => setForm({ ...form, allowsDecimals: e.target.checked })} className="mt-0.5 h-4 w-4" />
-                <span><b>Permite decimales</b><span className="block text-xs text-gray-500">Actívalo si lo vendes por kilo, metro o litro (hasta 2 decimales). Apagado, solo cantidades enteras.</span></span>
-              </label>
-            </div>
-          </div>
-
-          <div className="px-6 py-4 bg-gray-50/80 backdrop-blur-md border-t border-gray-100 flex flex-col-reverse sm:flex-row gap-3">
-            <button
-              type="button"
-              onClick={onClose}
-              className="flex-1 h-12 rounded-xl font-bold text-gray-500 hover:bg-gray-100 transition-all"
-            >
-              Cancelar
-            </button>
-            <button
-              type="submit"
-              disabled={loading}
-              className="flex-[2] h-12 bg-[hsl(209,79%,20%)] hover:bg-[hsl(209,79%,25%)] text-white font-black rounded-xl transition-all shadow-lg active:scale-[0.98] disabled:opacity-50"
-            >
-              {loading ? "Guardando cambios..." : "Guardar Cambios"}
-            </button>
-          </div>
-        </form>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-/* ─────────────────────────────────────────────
-   VARIANTES
-───────────────────────────────────────────── */
 function VariantsDialog({ product, onClose }: {
   product: Product | null
   onClose: () => void
@@ -734,8 +251,8 @@ function ProductCard({ product, onEdit, onToggleStatus, index }: {
             <p className="text-sm font-bold text-gray-900">${fmt(product.price)}</p>
           </div>
           <div className="bg-gray-50 rounded-xl p-2.5">
-            <p className="text-xs text-gray-400 mb-0.5">Stock</p>
-            <StockBadge stock={product.stock} />
+            <p className="text-xs text-gray-400 mb-0.5">{product.type === "SERVICE" ? "Tipo" : "Stock"}</p>
+            <StockBadge stock={product.stock} type={product.type} unit={product.unit} />
           </div>
         </div>
 
@@ -825,6 +342,8 @@ export default function CatalogoProductosPage() {
   const [error, setError] = useState("")
   const [page, setPage] = useState(1)
   const [editingProduct, setEditingProduct] = useState<Product | null>(null)
+  const [creating, setCreating] = useState(false)
+  const [kind, setKind] = useState<"all" | "product" | "service">("all")
   const [variantsProduct, setVariantsProduct] = useState<Product | null>(null)
   const ITEMS_PER_PAGE = 10
 
@@ -848,9 +367,11 @@ export default function CatalogoProductosPage() {
   }
 
   useEffect(() => { fetchProducts() }, [])
-  useEffect(() => { setPage(1) }, [searchTerm])
+  useEffect(() => { setPage(1) }, [searchTerm, kind])
 
+  const ofKind = (p: Product, k: typeof kind) => k === "all" || (p.type === "SERVICE") === (k === "service")
   const filteredProducts = products.filter((p) => {
+    if (!ofKind(p, kind)) return false
     const s = normalize(searchTerm)
     return normalize(p.name || "").includes(s) || normalize(p.sku || "").includes(s)
   })
@@ -866,7 +387,7 @@ export default function CatalogoProductosPage() {
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${sessionStorage.getItem("token")}` },
       })
       if (!res.ok) throw new Error("No se pudo actualizar el estado")
-      toast.success(product.active ? "Producto desactivado" : "Producto activado")
+      toast.success(`${product.name}: ${product.active ? "desactivado" : "activado"}`)
       fetchProducts()
     } catch (err: any) {
       toast.error(err.message || "Error al actualizar estado")
@@ -878,14 +399,16 @@ export default function CatalogoProductosPage() {
       {/* ── Header ── */}
       <div className="flex items-center justify-between mb-6">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Catálogo de Productos</h1>
+          <h1 className="text-2xl font-bold text-gray-900">Productos y servicios</h1>
           <p className="text-sm text-gray-400 mt-0.5">
-            {isLoading ? "Cargando…" : `${filteredProducts.length} producto${filteredProducts.length !== 1 ? "s" : ""}`}
+            {isLoading ? "Cargando…" : `${filteredProducts.length} en la lista`}
           </p>
         </div>
         {can("product.create") && <div className="flex items-center gap-2">
           <ProductImport onDone={fetchProducts} />
-          <ProductCreateModal onProductCreated={fetchProducts} />
+          <button onClick={() => setCreating(true)} className="flex items-center gap-2 bg-[hsl(209,79%,27%)] hover:bg-[hsl(209,79%,22%)] active:scale-95 text-white px-4 py-2.5 rounded-xl font-semibold text-sm transition-all shadow-md shadow-blue-900/20">
+            <Plus className="h-4 w-4" /> Nuevo
+          </button>
         </div>}
       </div>
 
@@ -899,6 +422,15 @@ export default function CatalogoProductosPage() {
           onChange={(e) => setSearchTerm(e.target.value)}
           className="w-full h-11 bg-white pl-10 pr-4 rounded-xl border border-gray-200 shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 text-sm transition-all"
         />
+      </div>
+
+      <div role="group" aria-label="Filtrar por tipo" className="flex gap-2 mb-5 overflow-x-auto">
+        {([["all", "Todos"], ["product", "Productos"], ["service", "Servicios"]] as const).map(([value, label]) => (
+          <button key={value} type="button" aria-pressed={kind === value} onClick={() => setKind(value)}
+            className={`h-9 px-4 shrink-0 rounded-full text-sm font-semibold border transition-colors ${kind === value ? "bg-[hsl(209,79%,27%)] text-white border-transparent" : "bg-white border-gray-200 text-gray-600 hover:bg-gray-50"}`}>
+            {label} ({products.filter((p) => ofKind(p, value)).length})
+          </button>
+        ))}
       </div>
 
       {/* ── Error ── */}
@@ -916,7 +448,7 @@ export default function CatalogoProductosPage() {
       ) : (
         <AnimatePresence mode="wait">
           <motion.div
-            key={searchTerm + page}
+            key={searchTerm + kind + page}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             transition={{ duration: 0.15 }}
@@ -926,7 +458,7 @@ export default function CatalogoProductosPage() {
               <table className="w-full">
                 <thead>
                   <tr className="border-b border-gray-100 bg-gray-50/80">
-                    {["SKU", "Nombre", "Precio", "Stock", "Estado", "Acciones"].map((h) => (
+                    {["SKU", "Nombre", "Precio", "Existencia", "Estado", "Acciones"].map((h) => (
                       <th key={h} className="px-5 py-3.5 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">
                         {h}
                       </th>
@@ -947,7 +479,7 @@ export default function CatalogoProductosPage() {
                         ${fmt(typeof product.price === "number" ? product.price : 0)}
                       </td>
                       <td className="px-5 py-4">
-                        <StockBadge stock={product.stock} />
+                        <StockBadge stock={product.stock} type={product.type} unit={product.unit} />
                       </td>
                       <td className="px-5 py-4">
                         <StatusBadge active={product.active} />
@@ -971,7 +503,7 @@ export default function CatalogoProductosPage() {
                           >
                             <Power className="h-4 w-4" />
                           </button>
-                          {product.type !== "KIT" && !product.parentId && (
+                          {!["KIT", "SERVICE"].includes(product.type) && !product.parentId && (
                             <button
                               onClick={() => setVariantsProduct(product)}
                               className="p-2 rounded-lg hover:bg-gray-100 text-gray-600 transition-colors"
@@ -990,7 +522,7 @@ export default function CatalogoProductosPage() {
               {paginatedProducts.length === 0 && (
                 <div className="py-16 text-center">
                   <Package size={40} className="text-gray-200 mx-auto mb-3" />
-                  <p className="text-sm font-medium text-gray-400">No se encontraron productos</p>
+                  <p className="text-sm font-medium text-gray-400">No se encontró nada con ese filtro</p>
                 </div>
               )}
             </div>
@@ -1000,7 +532,7 @@ export default function CatalogoProductosPage() {
               {paginatedProducts.length === 0 ? (
                 <div className="py-16 text-center">
                   <Package size={40} className="text-gray-200 mx-auto mb-3" />
-                  <p className="text-sm font-medium text-gray-400">No se encontraron productos</p>
+                  <p className="text-sm font-medium text-gray-400">No se encontró nada con ese filtro</p>
                 </div>
               ) : (
                 paginatedProducts.map((product, i) => (
@@ -1034,10 +566,12 @@ export default function CatalogoProductosPage() {
           </motion.div>
         </AnimatePresence>
       )}
-      <ProductEditModal
-        product={editingProduct}
-        onClose={() => setEditingProduct(null)}
-        onProductUpdated={fetchProducts}
+      <ProductFormDialog
+        open={creating || !!editingProduct}
+        item={editingProduct}
+        startAsService={kind === "service"}
+        onClose={() => { setCreating(false); setEditingProduct(null) }}
+        onSaved={fetchProducts}
       />
       <VariantsDialog product={variantsProduct} onClose={() => setVariantsProduct(null)} />
     </div>

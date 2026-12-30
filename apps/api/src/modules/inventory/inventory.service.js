@@ -99,14 +99,15 @@ export async function getStock(db, { search } = {}) {
 
   const products = await db.product.findMany({
 
-    where: search
-      ? {
+    where: {
+      type: { not: "SERVICE" },
+      ...(search ? {
         OR: [
           { name: { contains: search, mode: "insensitive" } },
           { sku: { contains: search, mode: "insensitive" } }
         ]
-      }
-      : {},
+      } : {})
+    },
 
     select: {
       id: true,
@@ -148,10 +149,10 @@ export async function getStock(db, { search } = {}) {
 
 export async function getDashboard(db) {
 
-  // Los KIT no llevan stock propio, así que quedan fuera de las alertas de
+  // Los KIT y los servicios no llevan stock propio, así que quedan fuera de las alertas de
   // agotado/bajo/sobrestock (su disponibilidad depende de sus componentes).
   const products = await db.product.findMany({
-    where: { type: { not: "KIT" } },
+    where: { type: { notIn: ["KIT", "SERVICE"] } },
     select: {
       id: true, name: true, sku: true, stock: true, cost: true,
       minStock: true, maxStock: true, active: true

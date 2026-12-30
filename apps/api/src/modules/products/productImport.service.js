@@ -5,6 +5,7 @@ import { MAX_ROWS, normalizeText } from '../openingBalances/sections.js'
 import { convert, isBlank } from '../openingBalances/values.js'
 import { hasFraction } from '../../lib/quantity.js'
 import { recordInitialStock } from '../../lib/stockConsumption.js'
+import { SERVICE_FIELDS } from './product.service.js'
 
 // Importa artículos al catálogo desde Excel o CSV. A diferencia de Saldos
 // Iniciales, no pide fecha de corte ni toca la contabilidad: crea artículos y,
@@ -43,7 +44,7 @@ const COLUMN_NAMES = {
   description: ['descripcion larga', 'detalle', 'observaciones']
 }
 // Lo que se puede actualizar en un artículo que ya existe.
-const UPDATABLE = ['name', 'price', 'cost', 'taxPercent', 'unit', 'category', 'brand', 'barcode', 'minStock', 'maxStock', 'allowsDecimals', 'description']
+const UPDATABLE = ['name', 'price', 'cost', 'taxPercent', 'unit', 'category', 'brand', 'barcode', 'minStock', 'maxStock', 'allowsDecimals', 'type', 'description']
 const TX_OPTIONS = { maxWait: 15000, timeout: 180000 }
 
 const lock = (tx) => tx.$executeRaw`SELECT pg_advisory_xact_lock(360361)`
@@ -155,7 +156,9 @@ export async function reviewFile(db, buffer, options = {}) {
   const decimal = detectDecimal(body.flatMap((r) => numeric.map((f) => r.cells[found.mapping[f.key]])))
   const existing = new Map()
   const barcodes = new Map()
+  const parents = new Set()
   for (const p of await db.product.findMany()) {
+    if (p.parentId) parents.add(p.parentId)
     existing.set(p.sku.trim().toUpperCase(), p)
     if (p.barcode) barcodes.set(p.barcode.trim(), p)
   }
@@ -179,7 +182,10 @@ export async function reviewFile(db, buffer, options = {}) {
       if (!values.name) errors.push('Falta el nombre')
       if (values.price === undefined && !errors.some((e) => e.startsWith('Precio de venta'))) errors.push('Falta el precio de venta')
       const data = { type: 'PRODUCT', cost: 0, stock: 0, ...values }
-      if (data.type === 'SERVICE' && data.stock > 0) errors.push('Un servicio no lleva existencia')
+      if (data.type === 'SERVICE') {
+        if (data.stock > 0) errors.push('Un servicio no lleva existencia')
+        Object.assign(data, SERVICE_FIELDS)
+      }
       if (!data.allowsDecimals && hasFraction(data.stock)) {
         if (values.allowsDecimals === false) errors.push('La existencia tiene decimales y el artículo no los permite')
         else { data.allowsDecimals = true; item.notes.push('Se activa «Permite decimales» porque la existencia los tiene') }
@@ -190,9 +196,16 @@ export async function reviewFile(db, buffer, options = {}) {
     item.name = item.name || current.name
     const data = {}
     const changes = []
+    const isService = (values.type ?? current.type) === 'SERVICE'
+    if (values.type && values.type !== current.type) {
+      if (current.type === 'KIT') errors.push('Es un kit: no se puede cambiar el tipo')
+      else if (current.parentId || parents.has(current.id)) errors.push('Tiene variantes: no se puede cambiar el tipo')
+      else if (isService && (current.tracksBatches || Number(current.stock) !== 0)) errors.push('Tiene existencia o lotes: cámbialo a servicio desde Editar')
+    }
     for (const field of UPDATABLE) {
       const next = values[field]
       if (next === undefined || next === null || next === plain(current[field])) continue
+      if (isService && ['minStock', 'maxStock'].includes(field)) continue
       data[field] = next
       changes.push({ field, label: FIELDS.find((f) => f.key === field).label, from: plain(current[field]), to: next })
     }

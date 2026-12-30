@@ -358,7 +358,7 @@ export async function invoiceDocuments(db, body, userId) {
       note: [`Según ${docs.map(codeOf).join(', ')}.`, text(body.note)].filter(Boolean).join(' '),
       warehouseId: warehouse?.warehouseId,
       items: taken.map((t) => ({
-        productId: t.productId, itemName: t.name, orderItemQuantity: t.quantity, orderItemPrice: t.price,
+        productId: t.productId, descripcion: [t.name, t.description].filter(Boolean).join(': '), orderItemQuantity: t.quantity, orderItemPrice: t.price,
         orderItemDesc: t.discount, orderItemIva: t.tax
       }))
     }, { alreadyDelivered: delivered })

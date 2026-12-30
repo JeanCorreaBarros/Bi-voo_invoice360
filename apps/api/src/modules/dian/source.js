@@ -103,7 +103,7 @@ export async function invoiceSource(db, invoice, supplier, now) {
   if (invoice.status === 'DRAFT') throw new Error('La factura es un borrador: cámbiale el estado primero')
   const resolution = resolutionOf(await db.resolution.findFirst({ where: { prefix: invoice.orderPrefix } }), invoice, now.date)
   const lines = invoice.details.map((d) => lineOf({
-    product: d.product, name: text(d.itemName || d.product?.name || d.descripcion, 300) ?? 'Producto', code: d.itemCode,
+    product: d.product, name: text(d.itemName || d.product?.name || d.descripcion, 600) ?? 'Producto', code: d.itemCode,
     quantity: Number(d.orderItemQuantity), price: Number(d.orderItemPrice), discount: Number(d.orderItemDesc ?? 0), tax: Number(d.orderItemIva ?? 0)
   }))
   if (!lines.length) throw new Error('La factura no tiene productos')

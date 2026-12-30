@@ -80,7 +80,7 @@ export function SalesDocumentForm({ type, doc, onSaved, onCancel }: {
     e.preventDefault()
     const used = lines.filter((l) => l.productId)
     if (!form.customerId) return setError("Elige el cliente")
-    if (used.length === 0) return setError("Agrega al menos un producto")
+    if (used.length === 0) return setError("Agrega al menos un producto o servicio")
     setSaving(true); setError("")
     try {
       const body = {
@@ -127,7 +127,7 @@ export function SalesDocumentForm({ type, doc, onSaved, onCancel }: {
       </section>
 
       <section className="bg-white rounded-2xl border border-gray-200 p-4 sm:p-5 space-y-3">
-        <h2 className="font-bold text-gray-900">Productos</h2>
+        <h2 className="font-bold text-gray-900">Productos y servicios</h2>
         {lines.map((l, i) => {
           const p = byId.get(l.productId)
           const a = amounts(l)
@@ -135,7 +135,7 @@ export function SalesDocumentForm({ type, doc, onSaved, onCancel }: {
           return (
             <div key={l.key} role="group" aria-label={`Producto ${i + 1}`} className="grid grid-cols-2 lg:grid-cols-[minmax(0,1fr)_90px_130px_120px_90px_130px_40px] gap-3 items-end border-b border-gray-100 pb-4 last:border-0">
               <div className="col-span-2 lg:col-span-1">
-                <label htmlFor={`p-${l.key}`} className={LABEL}>Producto</label>
+                <label htmlFor={`p-${l.key}`} className={LABEL}>Producto o servicio</label>
                 <SearchPicker id={`p-${l.key}`} value={l.productId} options={productOptions} onSelect={(id) => pickProduct(l.key, id)} placeholder="Busca por nombre o código" />
               </div>
               <Num id={`q-${l.key}`} label="Cantidad" value={l.quantity} step={!p || p.allowsDecimals || p.type === "SERVICE" ? "0.01" : "1"} onChange={(v) => setLine(l.key, { quantity: v })} />

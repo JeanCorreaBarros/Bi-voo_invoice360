@@ -14,7 +14,8 @@ const FIELD_GROUPS: { title: string; fields: { key: string; label: string }[] }[
   {
     title: "Ventas",
     fields: [
-      { key: "salesAccountId", label: "Cuenta de ventas (ingresos)" },
+      { key: "salesAccountId", label: "Ingresos por venta de productos" },
+      { key: "servicesAccountId", label: "Ingresos por servicios" },
       { key: "salesTaxAccountId", label: "IVA por pagar / descontable" },
       { key: "accountsReceivableAccountId", label: "Cartera (clientes)" },
     ],

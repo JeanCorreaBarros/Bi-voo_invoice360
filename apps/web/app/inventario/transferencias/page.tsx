@@ -57,7 +57,7 @@ export default function TransferenciasPage() {
       const pResult = await pRes.json()
       const tResult = await tRes.json()
       if (wRes.ok && wResult.ok) setWarehouses(wResult.data)
-      if (pRes.ok) setProducts(Array.isArray(pResult) ? pResult : pResult.data || [])
+      if (pRes.ok) setProducts((Array.isArray(pResult) ? pResult : pResult.data || []).filter((p: { type?: string }) => p.type !== "SERVICE"))
       if (tRes.ok && tResult.ok) setTransfers(tResult.data)
     } catch (err) {
       toast.error("Error al cargar transferencias")

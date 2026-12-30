@@ -3,7 +3,14 @@ import { hasFraction } from '../../lib/quantity.js'
 import { parseTaxPercent } from '../../lib/tax.js'
 import { moveStockInTx } from './inventory.service.js'
 
+const TYPES = ['PRODUCT', 'SERVICE', 'RAW_MATERIAL', 'FINISHED_PRODUCT', 'KIT']
+
+// Un servicio no se guarda en bodega: ni existencia, ni mínimos, ni lotes.
+export const SERVICE_FIELDS = { minStock: 0, maxStock: null, tracksBatches: false }
+
 export async function createProduct(db, data, userId) {
+  if (data.type !== undefined && !TYPES.includes(data.type)) throw new Error('Elige si es un producto o un servicio')
+  if (data.type === 'SERVICE') data = { ...data, ...SERVICE_FIELDS, stock: 0 }
   const stock = parseStock(data.stock, data)
   return db.$transaction(async (tx) => {
     const product = await tx.product.create({ data: { ...data, stock, taxPercent: parseTaxPercent(data.taxPercent) } })
@@ -29,6 +36,14 @@ export async function getProductById(db, id) {
   })
 }
 
+async function checkTypeChange(db, product, type) {
+  if (product.type === 'KIT' || type === 'KIT') throw new Error('Un kit no se puede convertir en otro tipo de artículo')
+  if (type !== 'SERVICE' && product.type !== 'SERVICE') return
+  const variants = await db.product.count({ where: { parentId: product.id } })
+  if (product.parentId || variants > 0) throw new Error('Tiene variantes: no se puede cambiar entre producto y servicio')
+  if (type === 'SERVICE' && product.tracksBatches) throw new Error('Maneja lotes: no se puede convertir en servicio')
+}
+
 // Editar producto
 export async function updateProduct(db, id, { stock, ...data }, userId) {
   // Validar que exista
@@ -38,6 +53,15 @@ export async function updateProduct(db, id, { stock, ...data }, userId) {
 
   if (!product) {
     throw new Error('Producto no encontrado')
+  }
+
+  const type = data.type ?? product.type
+  if (!TYPES.includes(type)) throw new Error('Elige si es un producto o un servicio')
+  if (type !== product.type) await checkTypeChange(db, product, type)
+  if (type === 'SERVICE') {
+    data = { ...data, ...SERVICE_FIELDS }
+    // Lo que tuviera en existencia sale con su movimiento, que queda en el kardex.
+    stock = product.type === 'SERVICE' ? undefined : 0
   }
 
   if (data.taxPercent !== undefined) data.taxPercent = parseTaxPercent(data.taxPercent)
@@ -51,13 +75,15 @@ export async function updateProduct(db, id, { stock, ...data }, userId) {
     if (data.allowsDecimals !== undefined && data.allowsDecimals !== product.allowsDecimals) {
       await tx.product.update({ where: { id }, data: { allowsDecimals: Boolean(data.allowsDecimals) } })
     }
+    // Al volver a ser producto, primero el tipo: un servicio no recibe existencias.
+    if (product.type === 'SERVICE' && type !== 'SERVICE') await tx.product.update({ where: { id }, data: { type } })
     // Cambiar el stock desde la ficha es un conteo: queda en el kardex.
     if (stock !== undefined && Number(stock) !== product.stock) {
       await moveStockInTx(tx, {
         productId: id,
         type: 'ADJUST',
         quantity: stock,
-        reason: 'Edición del producto',
+        reason: type === 'SERVICE' ? 'Pasa a ser un servicio' : 'Edición del producto',
         userId
       })
     }

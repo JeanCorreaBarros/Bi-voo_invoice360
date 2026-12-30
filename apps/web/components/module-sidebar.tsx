@@ -96,7 +96,7 @@ const MODULES: Record<ModuleKey, { root: string; sections: SidebarSection[] }> =
         title: "General",
         items: [
           { icon: LayoutDashboard, label: "Resumen", href: "/inventario" },
-          { icon: Package, label: "Catálogo", href: "/inventario/catalogo" },
+          { icon: Package, label: "Productos y servicios", href: "/inventario/catalogo" },
           { icon: FileInput, label: "Saldos Iniciales", href: "/inventario/saldos-iniciales" },
         ],
       },

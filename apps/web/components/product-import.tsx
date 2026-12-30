@@ -35,6 +35,7 @@ const FIELD = "w-full h-10 px-2 rounded-lg border border-gray-200 bg-white text-
 const ROWS_SHOWN = 100
 const LABEL = { create: "Nuevo", update: "Cambia", same: "Igual", error: "Con error" }
 const COLOR = { create: "text-emerald-700", update: "text-blue-700", same: "text-gray-500", error: "text-red-600" }
+const TYPES: Record<string, string> = { PRODUCT: "Producto", SERVICE: "Servicio", RAW_MATERIAL: "Materia prima", FINISHED_PRODUCT: "Producto terminado", KIT: "Kit" }
 const show = (v: Value) => (v === null || v === "" ? "vacío" : typeof v === "boolean" ? (v ? "Sí" : "No") : typeof v === "number" ? v.toLocaleString("es-CO", { maximumFractionDigits: 2 }) : v)
 const date = (iso: string) => new Date(iso).toLocaleString("es-CO", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })
 
@@ -264,7 +265,7 @@ export function ProductImport({ onDone }: { onDone: () => void }) {
                               <td className="px-3 py-2 text-gray-600 min-w-64">
                                 {i.errors.map((e) => <p key={e} className="text-red-600">{e}</p>)}
                                 {i.action === "create" && i.data && <p>Precio {show(i.data.price)}, costo {show(i.data.cost)}, existencia {show(i.data.stock)}</p>}
-                                {i.changes?.map((c) => <p key={c.label}>{c.label}: {show(c.from)} → {show(c.to)}</p>)}
+                                {i.changes?.map((c) => <p key={c.label}>{c.label}: {show(c.label === "Tipo" ? TYPES[String(c.from)] : c.from)} → {show(c.label === "Tipo" ? TYPES[String(c.to)] : c.to)}</p>)}
                                 {i.notes.map((n) => <p key={n} className="text-amber-700">{n}</p>)}
                               </td>
                             </tr>

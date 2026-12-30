@@ -17,12 +17,15 @@ const UNITS = [
   ['KGM', /^(kg|kgs|kilo|kilos|kilogramos?)$/], ['GRM', /^(g|gr|grs|gramos?)$/], ['LBR', /^(lb|lbs|libras?)$/], ['TNE', /^(t|ton|toneladas?)$/],
   ['LTR', /^(l|lt|lts|litros?)$/], ['MLT', /^(ml|mililitros?)$/], ['GLL', /^(gl|gal|galon|galones)$/],
   ['MTR', /^(m|mt|mts|metros?)$/], ['CMT', /^(cm|cms|centimetros?)$/], ['MTK', /^(m2|metros? cuadrados?)$/], ['MTQ', /^(m3|metros? cubicos?)$/],
-  ['DZN', /^(doc|docena|docenas)$/], ['PR', /^(par|pares)$/], ['PK', /^(paq|paquetes?)$/], ['BX', /^(caja|cajas|cj)$/], ['HUR', /^(h|hr|hrs|horas?)$/], ['DAY', /^(dia|dias)$/]
+  ['DZN', /^(doc|docena|docenas)$/], ['PR', /^(par|pares)$/], ['PK', /^(paq|paquetes?)$/], ['BX', /^(caja|cajas|cj)$/], ['HUR', /^(h|hr|hrs|horas?)$/], ['DAY', /^(dia|dias)$/], ['MON', /^(mes|meses)$/], ['ANN', /^(ano|anos|anual)$/]
 ]
 export function unitCode(unit) {
   const name = String(unit ?? '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f.]/g, '')
   return UNITS.find(([, pattern]) => pattern.test(name))?.[0] ?? '94'
 }
+
+// La DIAN recibe hasta 300 letras en cada descripción, y hasta tres por línea.
+const descriptions = (value) => (value.match(/[\s\S]{1,300}/g) ?? []).slice(0, 3).map((part) => el('cbc:Description', part))
 
 const money = (name, value) => el(name, { currencyID: 'COP' }, amount(value))
 const taxScheme = ([id, name]) => el('cac:TaxScheme', [el('cbc:ID', id), el('cbc:Name', name)])
@@ -106,7 +109,7 @@ function lineGroup(kind, line, index) {
     money('cbc:LineExtensionAmount', line.net),
     ...(kind === 'INVOICE' ? [el('cbc:FreeOfChargeIndicator', 'false'), discount, taxes] : [taxes, discount]),
     el('cac:Item', [
-      el('cbc:Description', line.description),
+      ...descriptions(line.description),
       el('cac:SellersItemIdentification', [el('cbc:ID', line.code)]),
       el('cac:StandardItemIdentification', [el('cbc:ID', { schemeID: '999', schemeName: 'Estándar de adopción del contribuyente' }, line.code)])
     ]),

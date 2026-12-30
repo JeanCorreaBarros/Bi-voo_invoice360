@@ -111,7 +111,7 @@ export function modernTemplate(doc, invoice, logo, qrImage) {
   const vencimientoMostrar =
     invoice.dueDate
       ? formatDate(invoice.dueDate)
-      : invoice.vencimiento || ''
+      : Number(invoice.vencimiento) ? invoice.vencimiento : 'De contado'
 
   doc.text(`Vence: ${vencimientoMostrar}`, 480, 135)
 
@@ -163,7 +163,9 @@ export function modernTemplate(doc, invoice, logo, qrImage) {
 
   invoice.details.forEach(item => {
 
-    if (y > 700) {
+    // Una descripción larga no se parte entre dos hojas.
+    const height = doc.fontSize(9).heightOfString(item.itemName || '', { width: 200 })
+    if (y > 700 || y + height > 760) {
 
       doc.addPage()
       y = 80

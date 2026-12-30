@@ -92,7 +92,7 @@ const FAQS = [
   },
   {
     q: "¿Puedo vender por kilos, metros o litros con decimales?",
-    a: "Sí, hasta con 2 decimales. En Inventario > Catálogo edita el producto y activa «Permite decimales». Los demás productos siguen manejando solo cantidades enteras.",
+    a: "Sí, hasta con 2 decimales. En Inventario > Productos y servicios edita el producto y activa «Permite decimales». Los demás productos siguen manejando solo cantidades enteras.",
   },
   {
     q: "¿Cómo puedo restablecer mi contraseña?",
