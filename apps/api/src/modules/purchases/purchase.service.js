@@ -1,15 +1,20 @@
 import { causePurchase } from '../../lib/accountingHooks.js'
 import { parseQuantity } from '../../lib/quantity.js'
 import { endOfRange } from '../../lib/dates.js'
-import { taxPercentOf } from '../../lib/tax.js'
+import { DEFAULT_TAX, lineTax, parseTaxPercent, taxOf } from '../../lib/tax.js'
 import { round2, voidEntriesOfDocument } from '../accounting/journalEntry.service.js'
 
 function priceLine(item, product) {
   const cost = Number(item.cost)
   if (!Number.isFinite(cost) || cost < 0) throw new Error(`El costo de "${product.name}" no es válido`)
-  const taxPercent = taxPercentOf(product, item.taxPercent)
+  // Un producto que se vende con consumo se compra casi siempre con IVA.
+  const sellsWithConsumption = product.taxKind === 'INC' && !item.taxKind
+  const { taxKind, taxPercent } = taxOf(product, sellsWithConsumption
+    ? { taxKind: 'IVA', taxPercent: parseTaxPercent(item.taxPercent) ?? DEFAULT_TAX }
+    : { taxKind: item.taxKind, taxPercent: item.taxPercent })
   const net = round2(cost * item.quantity)
-  return { cost, taxPercent, net, tax: round2(net * taxPercent / 100) }
+  const tax = lineTax(net, taxPercent)
+  return { cost, taxKind, taxPercent, net, tax, consumption: taxKind === 'INC' ? tax : 0 }
 }
 
 // Devolver más mercancía de la que queda dejaría existencias negativas.
@@ -27,6 +32,7 @@ export const createPurchase = async (db, data, userId) => {
 
     let subtotal = 0
     let tax = 0
+    let consumption = 0
     let total = 0
 
     const productsCache = []
@@ -48,12 +54,14 @@ export const createPurchase = async (db, data, userId) => {
       const line = priceLine(item, product)
       subtotal = round2(subtotal + line.net)
       tax = round2(tax + line.tax)
+      consumption = round2(consumption + line.consumption)
       total = round2(subtotal + tax)
 
       productsCache.push({
         product,
         quantity: item.quantity,
         cost: line.cost,
+        taxKind: line.taxKind,
         taxPercent: line.taxPercent,
         total: line.net
       })
@@ -66,6 +74,7 @@ export const createPurchase = async (db, data, userId) => {
         invoiceNumber: data.invoiceNumber,
         subtotal,
         tax,
+        consumptionTax: consumption,
         total,
         status: 'DRAFT'
       }
@@ -81,6 +90,7 @@ export const createPurchase = async (db, data, userId) => {
           productId: item.product.id,
           quantity: item.quantity,
           cost: item.cost,
+          taxKind: item.taxKind,
           taxPercent: item.taxPercent,
           total: item.total
         }
@@ -115,7 +125,8 @@ export const createPurchase = async (db, data, userId) => {
       date: purchase.date,
       userId,
       subtotal,
-      tax
+      tax,
+      consumption
     })
 
     return purchase
@@ -304,6 +315,7 @@ export const updatePurchase = async (db, id, data, userId) => {
 
     let subtotal = 0
     let tax = 0
+    let consumption = 0
     let total = 0
 
     // 🔥 3. Insertar nuevos detalles y actualizar stock
@@ -323,6 +335,7 @@ export const updatePurchase = async (db, id, data, userId) => {
       const line = priceLine(item, product)
       subtotal = round2(subtotal + line.net)
       tax = round2(tax + line.tax)
+      consumption = round2(consumption + line.consumption)
       total = round2(subtotal + tax)
 
       await tx.purchaseDetail.create({
@@ -331,6 +344,7 @@ export const updatePurchase = async (db, id, data, userId) => {
           productId: item.productId,
           quantity: item.quantity,
           cost: line.cost,
+          taxKind: line.taxKind,
           taxPercent: line.taxPercent,
           total: line.net
         }
@@ -364,7 +378,7 @@ export const updatePurchase = async (db, id, data, userId) => {
 
     // El comprobante automático se reemplaza por uno con los valores nuevos.
     if (await voidEntriesOfDocument(tx, { source: 'PURCHASE', sourceId: id }) > 0) {
-      const entry = await causePurchase(tx, { purchaseId: id, date: existing.date, userId, subtotal, tax, replacing: true })
+      const entry = await causePurchase(tx, { purchaseId: id, date: existing.date, userId, subtotal, tax, consumption, replacing: true })
       if (!entry) throw new Error('Completa las cuentas en Contabilidad → Configuración Contable antes de editar esta compra')
     }
 
@@ -377,6 +391,7 @@ export const updatePurchase = async (db, id, data, userId) => {
         invoiceNumber: data.invoiceNumber,
         subtotal,
         tax,
+        consumptionTax: consumption,
         total
       }
     })

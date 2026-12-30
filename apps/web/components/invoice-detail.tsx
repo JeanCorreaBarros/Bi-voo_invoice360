@@ -374,6 +374,14 @@ export function InvoiceDetail({ invoice, onRefresh }: InvoiceDetailProps) {
                 ${invoice.subtotal.toLocaleString("es-CO", { minimumFractionDigits: 2 })}
               </span>
             </div>
+            {invoice.adjustments?.map(([label, value]) => (
+              <div key={label} className="flex justify-between items-center px-4 py-2.5">
+                <span className="text-xs text-gray-500 font-sans font-medium">{label}</span>
+                <span className="text-sm font-semibold text-gray-700 font-sans">
+                  {value < 0 && "-"}${Math.abs(value).toLocaleString("es-CO", { minimumFractionDigits: 2 })}
+                </span>
+              </div>
+            ))}
             <div className="flex justify-between items-center px-4 py-2.5">
               <span className="text-xs text-gray-500 font-sans font-medium">Total</span>
               <span className="text-sm font-semibold text-gray-700 font-sans">

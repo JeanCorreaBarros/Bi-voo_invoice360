@@ -134,6 +134,10 @@ model Product {
   cost        Float?      @default(0)
   // IVA en %. Vacío = sin definir (ver src/lib/tax.js).
   taxPercent  Float?
+  // Qué impuesto lleva: IVA | INC (impuesto nacional al consumo).
+  taxKind     String      @default("IVA") @db.VarChar(10)
+  // Solo los tres renglones del AIU, que el programa crea la primera vez (ver src/lib/aiu.js).
+  aiuConcept  String?     @unique @db.VarChar(20)
   // Con IVA 0: excluido (true) o exento (false). La DIAN los trata distinto.
   taxExcluded Boolean     @default(false)
   stock       Decimal     @default(0) @db.Decimal(14, 2)
@@ -356,7 +360,9 @@ model Invoice {
   withheldAmount         Decimal  @default(0) @db.Decimal(14, 2) // retenciones ya descontadas de orderTotalAmountDue
   orderTotalBeforeTax    Decimal  @db.Decimal(14, 2)
   orderTotalDesc         Decimal  @default(0.00) @db.Decimal(14, 2)
-  orderTotalTax          Decimal  @db.Decimal(14, 2)
+  orderTotalTax          Decimal  @db.Decimal(14, 2) // IVA + consumo
+  consumptionTax         Decimal  @default(0) @db.Decimal(14, 2) // la parte de orderTotalTax que es impuesto al consumo
+  aiu                    Json? // contrato con AIU (ver src/lib/aiu.js)
   paymentForms           Int?     @default(0)
   paymentMethods         Int?     @default(0)
   plazoPago              String?  @default("0") @db.VarChar(50)
@@ -433,6 +439,8 @@ model InvoiceDetail {
   orderItemQuantity    Decimal?  @db.Decimal(14, 2)
   orderItemPrice       Decimal?  @db.Decimal(14, 2)
   orderItemIva         Decimal?  @db.Decimal(14, 2)
+  taxKind              String?   @db.VarChar(10) // de qué es orderItemIva: IVA | INC | NONE (sin base). Vacío en facturas viejas: IVA
+  taxPercent           Float?
   orderItemDesc        Decimal?  @db.Decimal(14, 2)
   orderItemFinalAmount Decimal?  @db.Decimal(14, 2)
   createdAt            DateTime? @default(now()) @map("created_at")
@@ -480,17 +488,17 @@ enum RecurringFrequency {
 // los datos del receptor). El job de apps/api/src/jobs/invoiceScheduler.js
 // la usa para generar facturas reales cuando nextRunAt vence.
 model RecurringInvoiceTemplate {
-  id        String             @id @default(cuid())
-  name      String
-  active    Boolean            @default(true)
-  frequency RecurringFrequency
-  nextRunAt DateTime
+  id         String             @id @default(cuid())
+  name       String
+  active     Boolean            @default(true)
+  frequency  RecurringFrequency
+  nextRunAt  DateTime
   // Día pactado del mes: el 31 cae el 28 en febrero y vuelve al 31 en marzo.
   dayOfMonth Int?
   endsAt     DateTime?
-  lastRunAt DateTime?
-  lastError String?
-  runCount  Int                @default(0)
+  lastRunAt  DateTime?
+  lastError  String?
+  runCount   Int                @default(0)
 
   orderPrefix String
   userId      String
@@ -519,6 +527,7 @@ model RecurringInvoiceTemplate {
   note              String?
 
   items Json
+  aiu   Json?
 
   generatedInvoices Invoice[]
 
@@ -590,9 +599,10 @@ model Purchase {
   invoiceNumber String?
   date          DateTime @default(now())
 
-  subtotal Decimal @db.Decimal(14, 2)
-  tax      Decimal @db.Decimal(14, 2)
-  total    Decimal @db.Decimal(14, 2)
+  subtotal       Decimal @db.Decimal(14, 2)
+  tax            Decimal @db.Decimal(14, 2) // IVA + consumo
+  consumptionTax Decimal @default(0) @db.Decimal(14, 2)
+  total          Decimal @db.Decimal(14, 2)
 
   status PurchaseStatus @default(DRAFT)
 
@@ -617,6 +627,7 @@ model PurchaseDetail {
   quantity   Decimal @db.Decimal(14, 2)
   cost       Decimal @db.Decimal(14, 2)
   total      Decimal @db.Decimal(14, 2)
+  taxKind    String  @default("IVA") @db.VarChar(10) // IVA | INC
   taxPercent Float? // vacío en compras anteriores: 19 %
 
   purchase Purchase @relation(fields: [purchaseId], references: [id])
@@ -862,6 +873,8 @@ model CreditNote {
   amount Decimal  @db.Decimal(14, 2) // con IVA
   tax    Decimal? @db.Decimal(14, 2) // vacío en notas anteriores, que no lo llevaban
 
+  consumptionTax Decimal @default(0) @db.Decimal(14, 2) // la parte de tax que es impuesto al consumo
+
   // usuario que creó la nota
   createdBy String?
   user      User?   @relation(fields: [createdBy], references: [id])
@@ -882,9 +895,11 @@ model CreditNoteDetail {
   productId String
   product   Product @relation(fields: [productId], references: [id])
 
-  quantity Float
-  price    Float // sin IVA
-  tax      Float?
+  quantity   Float
+  price      Float // sin IVA
+  tax        Float?
+  taxKind    String? @db.VarChar(10)
+  taxPercent Float?
 }
 
 // Nota débito: aumenta el valor de una factura ya emitida (cobros
@@ -901,6 +916,8 @@ model DebitNote {
 
   amount Decimal  @db.Decimal(14, 2) // con IVA
   tax    Decimal? @db.Decimal(14, 2)
+
+  consumptionTax Decimal @default(0) @db.Decimal(14, 2)
 
   createdBy String?
   user      User?   @relation(fields: [createdBy], references: [id])
@@ -925,6 +942,7 @@ model DebitNoteDetail {
   quantity    Float  @default(1)
   price       Float
   taxPercent  Float?
+  taxKind     String @default("IVA") @db.VarChar(10)
 }
 
 // Documento soporte: lo emite la EMPRESA (no el proveedor) cuando compra
@@ -1184,6 +1202,8 @@ model AccountingSettings {
   salesAccountId                   String? // Ingresos por ventas (crédito)
   servicesAccountId                String? // Ingresos por servicios (crédito). Vacía: van a la de ventas
   salesTaxAccountId                String? // IVA por pagar (crédito en venta, débito en compra)
+  consumptionTaxAccountId          String? // Impuesto nacional al consumo por pagar (crédito en venta)
+  purchaseTaxToCost                Boolean @default(false) // la empresa no descuenta el IVA de sus compras: va al costo
   accountsReceivableAccountId      String? // Clientes / cartera (débito en venta)
   inventoryAccountId               String? // Inventario de mercancías (débito en compra, crédito en costo de venta)
   costOfSalesAccountId             String? // Costo de mercancía vendida (débito en costo de venta)
@@ -1580,10 +1600,12 @@ model SalesDocument {
   deliveryAddress String?
   carrier         String? @db.VarChar(200)
 
-  subtotal Decimal @db.Decimal(14, 2)
-  discount Decimal @default(0) @db.Decimal(14, 2)
-  tax      Decimal @db.Decimal(14, 2)
-  total    Decimal @db.Decimal(14, 2)
+  subtotal       Decimal @db.Decimal(14, 2)
+  discount       Decimal @default(0) @db.Decimal(14, 2)
+  tax            Decimal @db.Decimal(14, 2) // IVA + consumo
+  consumptionTax Decimal @default(0) @db.Decimal(14, 2)
+  aiu            Json?
+  total          Decimal @db.Decimal(14, 2)
 
   sourceId Int?
   source   SalesDocument?  @relation("DocumentSource", fields: [sourceId], references: [id])
@@ -1622,6 +1644,7 @@ model SalesDocumentLine {
   price      Decimal @db.Decimal(14, 2) // sin IVA
   discount   Decimal @default(0) @db.Decimal(14, 2) // en pesos, de toda la línea
   taxPercent Float
+  taxKind    String  @default("IVA") @db.VarChar(10) // IVA | INC | NONE
   tax        Decimal @db.Decimal(14, 2)
   total      Decimal @db.Decimal(14, 2)
 

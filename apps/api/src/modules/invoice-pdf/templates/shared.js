@@ -1,3 +1,4 @@
+import { aiuSummary, withholdingBase } from '../../../lib/aiu.js'
 import { formatDay } from '../../../lib/dates.js'
 
 export const formatDate = formatDay
@@ -8,10 +9,30 @@ export const formatMoney = (value) =>
 // Retenciones viejas guardan textos ("RTE00") en vez del porcentaje.
 export const percent = (value) => Number(value) || 0
 
-export function withheldOf(invoice, base, tax) {
+/** IVA y consumo por aparte, con la tarifa del consumo: la norma pide discriminarlo. */
+export function taxRows(lines, { moneyOf = (l) => Number(l.orderItemIva || 0) } = {}) {
+  let iva = 0
+  const consumption = new Map()
+  for (const line of lines) {
+    if (line.taxKind === 'INC') consumption.set(line.taxPercent, (consumption.get(line.taxPercent) ?? 0) + moneyOf(line))
+    else iva += moneyOf(line)
+  }
+  const rows = [...consumption].map(([rate, value]) => [`Consumo${rate ? ` ${rate} %` : ''}`, value])
+  return { iva, rows: iva > 0 || rows.length === 0 ? [['IVA', iva], ...rows] : rows, totalLabel: rows.length ? 'Total con impuestos' : 'Total con IVA' }
+}
+
+/** Nota de los contratos con AIU: objeto y base del IVA. */
+export function aiuLine(invoice) {
+  if (!invoice.aiu) return null
+  const taxable = invoice.details.filter((d) => d.taxKind === 'IVA').reduce((s, d) => s + Number(d.orderItemPrice) * Number(d.orderItemQuantity) - Number(d.orderItemDesc || 0), 0)
+  return `Contrato: ${aiuSummary(invoice.aiu, taxable)}`
+}
+
+export function withheldOf(invoice, total, tax) {
+  const base = withholdingBase(invoice.aiu, total)
   const of = (value, field) => Math.round(value * percent(invoice[field])) / 100
   return {
-    retefuente: of(base, 'retencion'), reteica: of(base, 'reteica'), reteiva: of(tax, 'reteiva'), autoret: of(base, 'autoretencion')
+    retefuente: of(base, 'retencion'), reteica: of(base, 'reteica'), reteiva: of(tax, 'reteiva'), autoret: of(total, 'autoretencion')
   }
 }
 
@@ -37,6 +58,9 @@ export function paymentBlock(doc, invoice, x, y, width) {
       accountLines(account).forEach((text) => line(text, { gap: 1 }))
       y += 4
     }
+  }
+  if (invoice.aiu) {
+    line(aiuLine(invoice), { gap: 4 })
   }
   if (invoice.company?.invoiceFooter) {
     y += 2

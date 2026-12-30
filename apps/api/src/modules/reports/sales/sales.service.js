@@ -6,6 +6,7 @@ export const getSalesSummaryService = async (db, { from, to }) => {
       orderTotalAfterTax: true,
       orderTotalAmountDue: true,
       orderTotalTax: true,
+      consumptionTax: true,
       orderTotalBeforeTax: true
     },
     _count: {

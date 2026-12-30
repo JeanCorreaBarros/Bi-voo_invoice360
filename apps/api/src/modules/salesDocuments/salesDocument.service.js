@@ -1,7 +1,9 @@
+import { Prisma } from '../../generated/tenant/index.js'
 import { toBusinessDay } from '../../lib/dates.js'
 import { parseQuantity, roundQty } from '../../lib/quantity.js'
 import { consumeStock, returnDocumentStock } from '../../lib/stockConsumption.js'
-import { taxPercentOf } from '../../lib/tax.js'
+import { applyAiu, readAiu } from '../../lib/aiu.js'
+import { consumptionOf, lineTax, taxOf } from '../../lib/tax.js'
 import { round2 } from '../accounting/journalEntry.service.js'
 import { createInvoiceCore } from '../invoices/invoice.service.js'
 import { getOrCreateDefaultWarehouse } from '../warehouses/warehouse.service.js'
@@ -48,7 +50,7 @@ const isExpired = (doc) => doc.type === 'QUOTE' && doc.status === 'OPEN' && doc.
 
 const LINES = {
   orderBy: { id: 'asc' },
-  include: { product: { select: { id: true, name: true, sku: true, type: true, allowsDecimals: true, stock: true, active: true } }, ...LINE_USAGE }
+  include: { product: { select: { id: true, name: true, sku: true, type: true, allowsDecimals: true, stock: true, active: true, aiuConcept: true, taxKind: true, taxPercent: true } }, ...LINE_USAGE }
 }
 
 export async function listDocuments(db, query) {
@@ -157,34 +159,45 @@ async function lockDocuments(tx, ids) {
   return docs
 }
 
-const lineAmounts = (quantity, price, discount, taxPercent) => {
+const lineAmounts = (quantity, price, discount, { taxKind, taxPercent }) => {
   const gross = round2(price * quantity)
   if (discount > gross) throw new Error('El descuento no puede superar el valor de la línea')
-  const tax = round2((gross - discount) * taxPercent / 100)
-  return { quantity, price, discount, taxPercent, tax, total: round2(gross - discount + tax) }
+  const tax = lineTax(gross - discount, taxPercent)
+  return { quantity, price, discount, taxKind, taxPercent, tax, total: round2(gross - discount + tax) }
 }
 
-export async function buildLines(tx, items) {
+/** Líneas de un documento. Con `aiu`, el costo directo y después los renglones del AIU. */
+export async function buildLines(tx, items, aiu = null) {
   if (!Array.isArray(items) || items.length === 0) throw new Error('Agrega al menos un producto')
   const lines = []
   for (const item of items) {
     const product = await tx.product.findUnique({ where: { id: String(item.productId ?? '') } })
     if (!product) throw new Error('Uno de los productos no existe')
+    if (product.aiuConcept) throw new Error('Los renglones del AIU los calcula el programa: marca «Contrato con AIU»')
     if (!product.active) throw new Error(`"${product.name}" está inactivo`)
     const price = money(item.price ?? product.price, `El precio de "${product.name}"`)
     lines.push({
       productId: product.id,
       name: product.name,
       description: text(item.description, 500) || null,
-      ...lineAmounts(parseQuantity(item.quantity, { product }), price, money(item.discount, `El descuento de "${product.name}"`), taxPercentOf(product, item.taxPercent))
+      ...lineAmounts(parseQuantity(item.quantity, { product }), price, money(item.discount, `El descuento de "${product.name}"`), aiu ? { taxKind: 'NONE', taxPercent: 0 } : taxOf(product, item))
     })
   }
-  return lines
+  if (!aiu) return { lines, aiu: null }
+
+  const { direct, extras, aiu: saved } = await applyAiu(tx, lines, aiu)
+  return {
+    aiu: saved,
+    lines: [
+      ...lines.map((l, i) => ({ ...l, ...lineAmounts(l.quantity, direct[i].price, direct[i].discount, l) })),
+      ...extras.map(({ product, name, quantity, price, discount, ...tax }) => ({ productId: product.id, name, description: null, ...lineAmounts(quantity, price, discount, tax) }))
+    ]
+  }
 }
 
 export const totalsOf = (lines) => {
   const sum = (pick) => round2(lines.reduce((total, l) => total + pick(l), 0))
-  return { subtotal: sum((l) => round2(l.price * l.quantity)), discount: sum((l) => l.discount), tax: sum((l) => l.tax), total: sum((l) => l.total) }
+  return { subtotal: sum((l) => round2(l.price * l.quantity)), discount: sum((l) => l.discount), tax: sum((l) => l.tax), consumptionTax: consumptionOf(lines), total: sum((l) => l.total) }
 }
 
 async function header(tx, type, body) {
@@ -235,7 +248,9 @@ export async function createDocument(db, type, body, userId) {
   const id = await db.$transaction(async (tx) => {
     const data = await header(tx, type, body)
     if (type === 'DELIVERY_NOTE') Object.assign(data, await deliveryData(tx, body, data.customerAddress))
-    return (await insertDocument(tx, type, userId, data, await buildLines(tx, body.items))).id
+    if (type === 'DELIVERY_NOTE' && body.aiu) throw new Error('Una remisión no lleva AIU: es la entrega de mercancía')
+    const { lines, aiu } = await buildLines(tx, body.items, readAiu(body.aiu))
+    return (await insertDocument(tx, type, userId, { ...data, ...(aiu && { aiu }) }, lines)).id
   }, { timeout: 20000 })
   return getDocument(db, id)
 }
@@ -248,10 +263,10 @@ export async function updateDocument(db, id, body) {
     if (doc.progress !== 'NONE') throw new Error(`No se puede editar: parte de ${TYPES[doc.type].the} ya se convirtió`)
     if (doc.sourceId) throw new Error('Viene de una cotización: anúlala, corrige la cotización y vuelve a convertirla')
     const data = await header(tx, doc.type, body)
-    const lines = await buildLines(tx, body.items)
+    const { lines, aiu } = await buildLines(tx, body.items, readAiu(body.aiu))
     await tx.salesDocumentLine.deleteMany({ where: { documentId: doc.id } })
     // Cambió lo ofrecido: lo que el cliente había aceptado o rechazado ya no aplica.
-    await tx.salesDocument.update({ where: { id: doc.id }, data: { ...data, ...totalsOf(lines), status: 'OPEN', lines: { create: lines } } })
+    await tx.salesDocument.update({ where: { id: doc.id }, data: { ...data, ...totalsOf(lines), aiu: aiu ?? Prisma.DbNull, status: 'OPEN', lines: { create: lines } } })
   }, { timeout: 20000 })
   return getDocument(db, id)
 }
@@ -285,7 +300,7 @@ function takeFrom(line, quantity) {
   const discount = quantity === pending.quantity
     ? pending.discount
     : Math.min(pending.discount, round2(Number(line.discount) * quantity / Number(line.quantity)))
-  return { productId: line.productId, name: line.name, description: line.description, ...lineAmounts(quantity, Number(line.price), discount, line.taxPercent) }
+  return { productId: line.productId, name: line.name, description: line.description, ...lineAmounts(quantity, Number(line.price), discount, line) }
 }
 
 /** Cotización → prefactura o remisión; prefactura → remisión. Admite entregas parciales. */
@@ -306,11 +321,16 @@ export async function convertDocument(db, id, body, userId) {
       if (quantity > 0) lines.push({ ...takeFrom(line, quantity), sourceLineId: line.id })
     }
     if (lines.length === 0) throw new Error('Escribe la cantidad de al menos un producto')
+    // Por partes, el AIU dejaría de corresponder al costo directo.
+    if (doc.aiu && type === 'DELIVERY_NOTE') throw new Error('Un contrato con AIU no pasa a remisión: pásalo a prefactura o factúralo')
+    if (doc.aiu && doc.lines.some((l) => !lines.some((n) => n.sourceLineId === l.id && n.quantity === Number(l.quantity)))) {
+      throw new Error('Un contrato con AIU se convierte completo. Para cobrar un avance, haz la factura por el valor del acta')
+    }
 
     const { customerId, customerName, customerNit, customerAddress, customerPhone, customerEmail, paymentTermDays, sellerId } = doc
     const data = {
       customerId, customerName, customerNit, customerAddress, customerPhone, customerEmail, paymentTermDays, sellerId,
-      date: day(body.date || undefined), note: body.note === undefined ? doc.note : text(body.note) || null, sourceId: doc.id
+      date: day(body.date || undefined), note: body.note === undefined ? doc.note : text(body.note) || null, sourceId: doc.id, ...(doc.aiu && { aiu: doc.aiu })
     }
     if (type === 'DELIVERY_NOTE') Object.assign(data, await deliveryData(tx, body, customerAddress))
     const created = await insertDocument(tx, type, userId, data, lines)
@@ -359,9 +379,9 @@ export async function invoiceDocuments(db, body, userId) {
       warehouseId: warehouse?.warehouseId,
       items: taken.map((t) => ({
         productId: t.productId, descripcion: [t.name, t.description].filter(Boolean).join(': '), orderItemQuantity: t.quantity, orderItemPrice: t.price,
-        orderItemDesc: t.discount, orderItemIva: t.tax
+        orderItemDesc: t.discount, orderItemIva: t.tax, taxKind: t.taxKind, taxPercent: t.taxPercent
       }))
-    }, { alreadyDelivered: delivered })
+    }, { alreadyDelivered: delivered, savedAiu: first.aiu })
 
     await tx.salesDocumentInvoiceLine.createMany({
       data: taken.map((t) => ({ lineId: t.lineId, invoiceId: invoice.id, quantity: t.quantity, discount: t.discount }))

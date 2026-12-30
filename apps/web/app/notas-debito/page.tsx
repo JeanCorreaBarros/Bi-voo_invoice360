@@ -4,7 +4,8 @@ import { NoteActions, type NoteDian } from "@/components/note-actions"
 import { InvoicePicker, type PickedInvoice } from "@/components/invoice-picker"
 import { useCan } from "@/lib/access"
 import { apiJson } from "@/lib/api-client"
-import { TAX_RATES, sumLines } from "@/lib/tax"
+import { readTax, sumLines, taxRows } from "@/lib/tax"
+import { TaxSelect } from "@/components/tax-fields"
 import { useEffect, useState } from "react"
 import toast, { Toaster } from "react-hot-toast"
 import { Plus, FilePlus2, X } from "lucide-react"
@@ -50,19 +51,19 @@ function CreateDialog({ onCreated }: { onCreated: () => void }) {
   const invoiceId = invoice?.id
   const [reason, setReason] = useState("")
   const [concept, setConcept] = useState("")
-  const [lines, setLines] = useState<{ description: string; quantity: string; price: string; taxPercent: string }[]>([{ description: "", quantity: "1", price: "", taxPercent: "0" }])
+  const [lines, setLines] = useState<{ description: string; quantity: string; price: string; tax: string }[]>([{ description: "", quantity: "1", price: "", tax: "0%" }])
   const [saving, setSaving] = useState(false)
 
-  const addLine = () => setLines([...lines, { description: "", quantity: "1", price: "", taxPercent: "0" }])
+  const addLine = () => setLines([...lines, { description: "", quantity: "1", price: "", tax: "0%" }])
   const removeLine = (idx: number) => setLines(lines.filter((_, i) => i !== idx))
-  const updateLine = (idx: number, field: "description" | "quantity" | "price" | "taxPercent", value: string) => {
+  const updateLine = (idx: number, field: "description" | "quantity" | "price" | "tax", value: string) => {
     setLines(lines.map((l, i) => (i === idx ? { ...l, [field]: value } : l)))
   }
 
-  const totals = sumLines(lines.map((l) => ({ net: Math.round(Number(l.quantity || 0) * Number(l.price || 0) * 100) / 100, taxPercent: Number(l.taxPercent) })))
+  const totals = sumLines(lines.map((l) => ({ net: Math.round(Number(l.quantity || 0) * Number(l.price || 0) * 100) / 100, ...readTax(l.tax) })))
 
   const submit = async () => {
-    const items = lines.filter((l) => l.description.trim() && Number(l.price) > 0).map((l) => ({ description: l.description, quantity: Number(l.quantity || 1), price: Number(l.price), taxPercent: Number(l.taxPercent) }))
+    const items = lines.filter((l) => l.description.trim() && Number(l.price) > 0).map((l) => ({ description: l.description, quantity: Number(l.quantity || 1), price: Number(l.price), ...readTax(l.tax) }))
     if (!invoiceId || !reason.trim() || items.length === 0) {
       toast.error("Selecciona factura, motivo y al menos un ítem con valor")
       return
@@ -78,7 +79,7 @@ function CreateDialog({ onCreated }: { onCreated: () => void }) {
       const result = await res.json()
       if (!res.ok || !result.ok) throw new Error(result?.message || "No se pudo crear la nota débito")
       toast.success("Nota débito creada — factura ajustada")
-      setInvoice(null); setReason(""); setConcept(""); setLines([{ description: "", quantity: "1", price: "", taxPercent: "0" }])
+      setInvoice(null); setReason(""); setConcept(""); setLines([{ description: "", quantity: "1", price: "", tax: "0%" }])
       setOpen(false)
       onCreated()
     } catch (err) {
@@ -99,7 +100,7 @@ function CreateDialog({ onCreated }: { onCreated: () => void }) {
         <DialogHeader>
           <DialogTitle>Nueva Nota Débito</DialogTitle>
         </DialogHeader>
-        <div className="space-y-4">
+        <div className="min-w-0 space-y-4">
           <InvoicePicker value={invoice} onChange={setInvoice} />
 
           <div className="space-y-1.5">
@@ -110,13 +111,11 @@ function CreateDialog({ onCreated }: { onCreated: () => void }) {
           <div className="space-y-2">
             <Label className="text-[11px] font-bold text-gray-500 uppercase tracking-widest">Ítems a cobrar</Label>
             {lines.map((line, idx) => (
-              <div key={idx} className="flex flex-wrap sm:flex-nowrap items-center gap-2">
-                <Input placeholder="Descripción" value={line.description} onChange={(e) => updateLine(idx, "description", e.target.value)} className="h-10 w-full sm:flex-1" />
+              <div key={idx} className="flex flex-wrap items-center gap-2">
+                <Input placeholder="Descripción" value={line.description} onChange={(e) => updateLine(idx, "description", e.target.value)} className="h-10 w-full" />
                 <Input type="number" min="0" step="any" placeholder="Cant." value={line.quantity} onChange={(e) => updateLine(idx, "quantity", e.target.value)} className="h-10 w-16" />
-                <Input type="number" min="0" placeholder="Valor" value={line.price} onChange={(e) => updateLine(idx, "price", e.target.value)} className="h-10 w-28 flex-1 sm:flex-none" />
-                <select aria-label="IVA" value={line.taxPercent} onChange={(e) => updateLine(idx, "taxPercent", e.target.value)} className="h-10 rounded-md border border-input bg-white px-2 text-sm">
-                  {TAX_RATES.map((r) => <option key={r} value={r}>IVA {r} %</option>)}
-                </select>
+                <Input type="number" min="0" placeholder="Valor" value={line.price} onChange={(e) => updateLine(idx, "price", e.target.value)} className="h-10 w-28 flex-1" />
+                <TaxSelect aria-label="Impuesto" value={line.tax} onChange={(tax) => updateLine(idx, "tax", tax)} className="h-10 rounded-md border border-input bg-white px-2 text-sm" />
                 <Button variant="ghost" size="sm" onClick={() => removeLine(idx)} className="text-red-500 hover:bg-red-50 shrink-0">
                   <X className="h-4 w-4" />
                 </Button>
@@ -127,7 +126,7 @@ function CreateDialog({ onCreated }: { onCreated: () => void }) {
             </Button>
             <div className="rounded-xl bg-gray-50 p-3 text-sm text-gray-600 space-y-1">
               <div className="flex justify-between"><span>Subtotal</span><span>{money(totals.subtotal)}</span></div>
-              <div className="flex justify-between"><span>IVA</span><span>{money(totals.iva)}</span></div>
+              {taxRows(totals).map(([label, value]) => <div key={label} className="flex justify-between"><span>{label}</span><span>{money(value)}</span></div>)}
               <div className="flex justify-between font-bold text-gray-900"><span>Total a cobrar</span><span>{money(totals.total)}</span></div>
             </div>
           </div>
@@ -199,7 +198,7 @@ export default function NotasDebitoPage() {
               <table className="w-full">
                 <thead>
                   <tr className="bg-gray-50 border-b border-gray-100">
-                    {["Factura", "Cliente", "Concepto", "IVA", "Valor", "Fecha", "Usuario", ""].map((h) => (
+                    {["Factura", "Cliente", "Concepto", "Impuesto", "Valor", "Fecha", "Usuario", ""].map((h) => (
                       <th key={h} className="px-5 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider whitespace-nowrap">{h}</th>
                     ))}
                   </tr>

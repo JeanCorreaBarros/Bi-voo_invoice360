@@ -17,6 +17,7 @@ const FIELD_GROUPS: { title: string; fields: { key: string; label: string }[] }[
       { key: "salesAccountId", label: "Ingresos por venta de productos" },
       { key: "servicesAccountId", label: "Ingresos por servicios" },
       { key: "salesTaxAccountId", label: "IVA por pagar / descontable" },
+      { key: "consumptionTaxAccountId", label: "Impuesto al consumo por pagar" },
       { key: "accountsReceivableAccountId", label: "Cartera (clientes)" },
     ],
   },
@@ -73,6 +74,7 @@ const selectClass =
 export default function ConfiguracionContablePage() {
   const [accounts, setAccounts] = useState<Account[]>([])
   const [settings, setSettings] = useState<Record<string, string>>({})
+  const [taxToCost, setTaxToCost] = useState(false)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
 
@@ -102,6 +104,7 @@ export default function ConfiguracionContablePage() {
           }
         }
         setSettings(flat)
+        setTaxToCost(Boolean(data.purchaseTaxToCost))
       } catch (err) {
         console.error(err)
         toast.error("Error al cargar la configuración contable")
@@ -118,7 +121,7 @@ export default function ConfiguracionContablePage() {
       const res = await fetch(`${apiBase}accounting/settings`, {
         method: "PUT",
         headers: { "Content-Type": "application/json", ...authHeaders() },
-        body: JSON.stringify(settings),
+        body: JSON.stringify({ ...settings, purchaseTaxToCost: taxToCost }),
       })
       const data = await res.json()
       if (!res.ok || !data.ok) {
@@ -178,6 +181,15 @@ export default function ConfiguracionContablePage() {
                   </div>
                 ))}
               </div>
+              {group.title === "Compras" && (
+                <label className="flex items-start gap-3 text-sm text-gray-800 cursor-pointer max-w-2xl">
+                  <input type="checkbox" checked={taxToCost} onChange={(e) => setTaxToCost(e.target.checked)} className="mt-1 h-4 w-4 accent-[hsl(209,79%,27%)]" />
+                  <span>
+                    <b>El IVA de las compras va al costo</b>
+                    <span className="block text-xs text-gray-600">Márcalo si la empresa no es responsable de IVA, como un restaurante que solo cobra impuesto al consumo: ese IVA no se puede descontar. El impuesto al consumo que pagas siempre va al costo.</span>
+                  </span>
+                </label>
+              )}
             </div>
           ))}
 

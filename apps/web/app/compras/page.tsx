@@ -3,7 +3,8 @@
 import { formatDay } from "@/lib/dates"
 import { useCan } from "@/lib/access"
 import { apiJson } from "@/lib/api-client"
-import { DEFAULT_TAX, sumLines, taxRatesWith } from "@/lib/tax"
+import { DEFAULT_TAX_CODE, readTax, sumLines, taxCode, taxLabel, taxRows, type TaxKind } from "@/lib/tax"
+import { TaxSelect } from "@/components/tax-fields"
 import { DashboardHeader } from "@/components/dashboard-header"
 import { useState, useEffect, useRef } from "react"
 import { Ban, Plus, Trash2, X, Edit2, Search, ChevronLeft, ChevronRight, User, Hash, Phone, Mail, MapPin, Box, DollarSign, FileText, Sparkles } from "lucide-react"
@@ -29,10 +30,15 @@ interface Product {
   sku: string
   price: number
   cost?: number | null
+  taxKind?: TaxKind
   taxPercent?: number | null
   type?: string
   stock: number
 }
+
+// Lo que se vende con impuesto al consumo se compra casi siempre con IVA.
+const purchaseTax = (product?: Product) => (!product || product.taxKind === "INC" ? DEFAULT_TAX_CODE : taxCode(product))
+const savedTax = (d: PurchaseDetail) => readTax(taxCode(d))
 
 interface Supplier {
   id: string
@@ -49,6 +55,7 @@ interface PurchaseItem {
   productName: string
   quantity: number | string
   cost: number | string
+  taxKind?: TaxKind
   taxPercent: number
 }
 
@@ -59,6 +66,7 @@ interface PurchaseDetail {
   quantity: string | number
   cost: string | number
   total: string | number
+  taxKind?: TaxKind
   taxPercent?: number | null
   product?: {
     id: string
@@ -92,7 +100,7 @@ interface CreateModalState {
   items: PurchaseItem[]
   selectedProduct: string
   selectedProductCost: number
-  selectedTax: number
+  selectedTax: string
   quantity: number
 }
 
@@ -287,7 +295,7 @@ function ProductsSection({
   onRemoveItem: (i: number) => void
   onProductSelect: (id: string) => void
 }) {
-  const totals = sumLines(form.items.map((i) => ({ net: Math.round(Number(i.quantity) * Number(i.cost) * 100) / 100, taxPercent: i.taxPercent })))
+  const totals = sumLines(form.items.map((i) => ({ net: Math.round(Number(i.quantity) * Number(i.cost) * 100) / 100, taxKind: i.taxKind, taxPercent: i.taxPercent })))
   return (
     <div className="space-y-4">
       <div className="border border-gray-100 rounded-2xl p-4 sm:p-5 bg-gray-50/50 space-y-4">
@@ -330,7 +338,7 @@ function ProductsSection({
           </div>
 
           <div className="md:col-span-3">
-            <label className="block text-xs font-semibold text-gray-500 mb-1.5 ml-1">Costo Unit. (sin IVA)</label>
+            <label className="block text-xs font-semibold text-gray-500 mb-1.5 ml-1">Costo Unit. (sin impuesto)</label>
             <div className="relative">
               <span className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 text-sm">$</span>
               <input
@@ -345,15 +353,13 @@ function ProductsSection({
           </div>
 
           <div className="md:col-span-2">
-            <label htmlFor="purchase-tax" className="block text-xs font-semibold text-gray-500 mb-1.5 ml-1">IVA</label>
-            <select
+            <label htmlFor="purchase-tax" className="block text-xs font-semibold text-gray-500 mb-1.5 ml-1">Impuesto</label>
+            <TaxSelect
               id="purchase-tax"
               value={form.selectedTax}
-              onChange={(e) => setForm({ ...form, selectedTax: Number(e.target.value) })}
+              onChange={(selectedTax) => setForm({ ...form, selectedTax })}
               className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 text-sm focus:ring-2 focus:ring-[hsl(209,79%,27%)] outline-none transition-all"
-            >
-              {taxRatesWith(form.selectedTax).map((r) => <option key={r} value={r}>{r} %</option>)}
-            </select>
+            />
           </div>
         </div>
 
@@ -383,7 +389,7 @@ function ProductsSection({
                     <th className="px-5 py-4 text-left font-bold text-[11px] uppercase tracking-wider">Producto</th>
                     <th className="px-5 py-4 text-center font-bold text-[11px] uppercase tracking-wider">Cant.</th>
                     <th className="px-5 py-4 text-center font-bold text-[11px] uppercase tracking-wider">Costo</th>
-                    <th className="px-5 py-4 text-center font-bold text-[11px] uppercase tracking-wider">IVA</th>
+                    <th className="px-5 py-4 text-center font-bold text-[11px] uppercase tracking-wider">Impuesto</th>
                     <th className="px-5 py-4 text-end font-bold text-[11px] uppercase tracking-wider">Subtotal</th>
                     <th className="px-5 py-4 text-center w-12"></th>
                   </tr>
@@ -400,7 +406,7 @@ function ProductsSection({
                       <td className="px-5 py-4 font-medium text-gray-800">{item.productName}</td>
                       <td className="px-5 py-4 text-center text-gray-600">{item.quantity}</td>
                       <td className="px-5 py-4 text-center text-gray-600">${Number(item.cost).toFixed(2)}</td>
-                      <td className="px-5 py-4 text-center text-gray-600">{item.taxPercent} %</td>
+                      <td className="px-5 py-4 text-center text-gray-600">{taxLabel(item)}</td>
                       <td className="px-5 py-4 text-end font-bold text-[hsl(209,79%,20%)]">
                         ${(Number(item.quantity) * Number(item.cost)).toFixed(2)}
                       </td>
@@ -435,7 +441,7 @@ function ProductsSection({
                       <div className="flex items-center gap-3 text-xs text-gray-500">
                         <span>Cant: <span className="font-semibold text-gray-700">{item.quantity}</span></span>
                         <span>Costo: <span className="font-semibold text-gray-700">${Number(item.cost).toFixed(2)}</span></span>
-                        <span>IVA: <span className="font-semibold text-gray-700">{item.taxPercent} %</span></span>
+                        <span className="font-semibold text-gray-700">{taxLabel(item)}</span>
                       </div>
                     </div>
                     <div className="text-right">
@@ -459,7 +465,7 @@ function ProductsSection({
             <div className="pt-2 flex justify-end">
               <div className="w-full sm:w-72 space-y-1 bg-[hsl(209,79%,27%,0.05)] px-5 py-3 rounded-2xl border border-[hsl(209,79%,27%,0.1)] text-sm text-gray-600">
                 <div className="flex justify-between"><span>Subtotal</span><span>${totals.subtotal.toFixed(2)}</span></div>
-                <div className="flex justify-between"><span>IVA</span><span>${totals.iva.toFixed(2)}</span></div>
+                {taxRows(totals).map(([label, value]) => <div key={label} className="flex justify-between"><span>{label}</span><span>${value.toFixed(2)}</span></div>)}
                 <div className="flex justify-between items-baseline font-black text-[hsl(209,79%,27%)]"><span>Total compra</span><span className="text-xl">${totals.total.toFixed(2)}</span></div>
               </div>
             </div>
@@ -492,7 +498,7 @@ function CreatePurchaseModal({ isOpen, onClose, onPurchaseCreated }: {
     items: [],
     selectedProduct: "",
     selectedProductCost: 0,
-    selectedTax: DEFAULT_TAX,
+    selectedTax: DEFAULT_TAX_CODE,
     quantity: 1,
   })
   const apiBase = process.env.NEXT_PUBLIC_API_URL || "https://plasticoslc.com/api"
@@ -538,7 +544,7 @@ function CreatePurchaseModal({ isOpen, onClose, onPurchaseCreated }: {
     if (form.quantity <= 0) { toast.error("La cantidad debe ser mayor a 0"); return }
     const product = products.find(p => p.id === form.selectedProduct)
     if (!product) return
-    setForm({ ...form, items: [...form.items, { productId: form.selectedProduct, productName: product.name, quantity: form.quantity, cost: form.selectedProductCost, taxPercent: form.selectedTax }], selectedProduct: "", selectedProductCost: 0, selectedTax: DEFAULT_TAX, quantity: 1 })
+    setForm({ ...form, items: [...form.items, { productId: form.selectedProduct, productName: product.name, quantity: form.quantity, cost: form.selectedProductCost, ...readTax(form.selectedTax) }], selectedProduct: "", selectedProductCost: 0, selectedTax: DEFAULT_TAX_CODE, quantity: 1 })
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -557,7 +563,7 @@ function CreatePurchaseModal({ isOpen, onClose, onPurchaseCreated }: {
       toast.success("Compra creada exitosamente")
       onPurchaseCreated()
       onClose()
-      setForm({ supplierId: "", supplierName: "", supplierNit: "", invoiceNumber: "", items: [], selectedProduct: "", selectedProductCost: 0, selectedTax: DEFAULT_TAX, quantity: 1 })
+      setForm({ supplierId: "", supplierName: "", supplierNit: "", invoiceNumber: "", items: [], selectedProduct: "", selectedProductCost: 0, selectedTax: DEFAULT_TAX_CODE, quantity: 1 })
       setSelectedSupplier(null)
       setSearchTerm('')
     } catch (err: any) {
@@ -634,7 +640,7 @@ function CreatePurchaseModal({ isOpen, onClose, onPurchaseCreated }: {
                 onRemoveItem={(i) => setForm({ ...form, items: form.items.filter((_, idx) => idx !== i) })}
                 onProductSelect={(id) => {
                   const product = products.find(p => p.id === id)
-                  setForm({ ...form, selectedProduct: id, selectedProductCost: product?.cost ?? 0, selectedTax: product?.taxPercent ?? DEFAULT_TAX })
+                  setForm({ ...form, selectedProduct: id, selectedProductCost: product?.cost ?? 0, selectedTax: purchaseTax(product) })
                 }}
               />
             </section>
@@ -687,7 +693,7 @@ function EditPurchaseModal({ isOpen, purchase, onClose, onPurchaseUpdated }: {
   const [loading, setLoading] = useState(false)
   const [form, setForm] = useState<CreateModalState>({
     supplierId: "", supplierName: "", supplierNit: "", invoiceNumber: "",
-    items: [], selectedProduct: "", selectedProductCost: 0, selectedTax: DEFAULT_TAX, quantity: 1,
+    items: [], selectedProduct: "", selectedProductCost: 0, selectedTax: DEFAULT_TAX_CODE, quantity: 1,
   })
   const apiBase = process.env.NEXT_PUBLIC_API_URL || "https://plasticoslc.com/api"
 
@@ -703,9 +709,9 @@ function EditPurchaseModal({ isOpen, purchase, onClose, onPurchaseUpdated }: {
           productName: d.product?.name || '',
           quantity: Number(d.quantity),
           cost: Number(d.cost),
-          taxPercent: d.taxPercent ?? DEFAULT_TAX,
+          ...savedTax(d),
         })) || [],
-        selectedProduct: "", selectedProductCost: 0, selectedTax: DEFAULT_TAX, quantity: 1,
+        selectedProduct: "", selectedProductCost: 0, selectedTax: DEFAULT_TAX_CODE, quantity: 1,
       })
       setSearchTerm(purchase.supplierName)
     }
@@ -752,7 +758,7 @@ function EditPurchaseModal({ isOpen, purchase, onClose, onPurchaseUpdated }: {
     if (form.quantity <= 0) { toast.error("La cantidad debe ser mayor a 0"); return }
     const product = products.find(p => p.id === form.selectedProduct)
     if (!product) return
-    setForm({ ...form, items: [...form.items, { productId: form.selectedProduct, productName: product.name, quantity: form.quantity, cost: form.selectedProductCost, taxPercent: form.selectedTax }], selectedProduct: "", selectedProductCost: 0, selectedTax: DEFAULT_TAX, quantity: 1 })
+    setForm({ ...form, items: [...form.items, { productId: form.selectedProduct, productName: product.name, quantity: form.quantity, cost: form.selectedProductCost, ...readTax(form.selectedTax) }], selectedProduct: "", selectedProductCost: 0, selectedTax: DEFAULT_TAX_CODE, quantity: 1 })
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -843,7 +849,7 @@ function EditPurchaseModal({ isOpen, purchase, onClose, onPurchaseUpdated }: {
                 onRemoveItem={(i) => setForm({ ...form, items: form.items.filter((_, idx) => idx !== i) })}
                 onProductSelect={(id) => {
                   const product = products.find(p => p.id === id)
-                  setForm({ ...form, selectedProduct: id, selectedProductCost: product?.cost ?? 0, selectedTax: product?.taxPercent ?? DEFAULT_TAX })
+                  setForm({ ...form, selectedProduct: id, selectedProductCost: product?.cost ?? 0, selectedTax: purchaseTax(product) })
                 }}
               />
             </section>
@@ -906,7 +912,7 @@ export default function ComprasPage() {
             productName: detail.product?.name || '',
             quantity: Number(detail.quantity),
             cost: Number(detail.cost),
-            taxPercent: detail.taxPercent ?? DEFAULT_TAX,
+            ...savedTax(detail),
           })),
         })))
       }

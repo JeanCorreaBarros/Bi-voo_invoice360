@@ -1,4 +1,5 @@
 import { createInvoiceCore } from '../invoices/invoice.service.js'
+import { VISIBLE } from '../products/product.service.js'
 import { createPaymentCore } from '../payments/payment.service.js'
 
 // Cliente genérico "consumidor final" cuando el POS no captura un cliente
@@ -88,6 +89,7 @@ export async function searchProducts(db, { q, limit } = {}) {
 
   const where = {
     active: true,
+    ...VISIBLE,
     ...(query
       ? {
           OR: [
@@ -114,7 +116,8 @@ export async function searchProducts(db, { q, limit } = {}) {
       stock: true,
       allowsDecimals: true,
       category: true,
-      taxPercent: true
+      taxPercent: true,
+      taxKind: true
     }
   })
 }

@@ -1,11 +1,13 @@
+import type { SavedAiu, TaxKind } from "@/lib/tax"
+
 export type DocType = "QUOTE" | "PROFORMA" | "DELIVERY_NOTE"
 export type DocState = "OPEN" | "ACCEPTED" | "REJECTED" | "EXPIRED" | "PARTIAL" | "DONE" | "CANCELLED"
 
 export type DocRef = { id: number; type: DocType; code: string; status: string }
 export type DocLine = {
   id: number; productId: string; name: string; description: string | null
-  quantity: number; pending: number; price: string; discount: string; taxPercent: number; tax: string; total: string
-  product: { sku: string; type: string; allowsDecimals: boolean; stock: number }
+  quantity: number; pending: number; price: string; discount: string; taxKind: TaxKind; taxPercent: number; tax: string; total: string
+  product: { sku: string; type: string; allowsDecimals: boolean; stock: number; taxKind: TaxKind; taxPercent: number | null }
 }
 export type SalesDoc = {
   id: number; type: DocType; code: string; state: DocState; status: string; progress: "NONE" | "PARTIAL" | "DONE"
@@ -13,7 +15,7 @@ export type SalesDoc = {
   customerId: string | null; customerName: string; customerNit: string; customerAddress: string; customerPhone: string; customerEmail: string
   paymentTermDays: number; note: string | null; sellerId: string | null; seller: string | null
   warehouseId: string | null; warehouse: string | null; deliveryAddress: string | null; carrier: string | null
-  subtotal: string; discount: string; tax: string; total: string
+  subtotal: string; discount: string; tax: string; total: string; aiu: SavedAiu | null
   cancelReason: string | null; emailedAt: string | null; emailedTo: string | null
   user: { name: string } | null; source: DocRef | null; children: DocRef[]; lines: DocLine[]
   invoices: { id: number; code: string; status: string }[]

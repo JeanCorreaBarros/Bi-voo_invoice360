@@ -3,7 +3,8 @@
 import { useState, useEffect, useRef } from "react"
 import { CustomerDialog } from "@/components/customer-dialog"
 import { WithholdingFields, WithholdingTotals } from "@/components/withholding-fields"
-import { withholdings } from "@/lib/tax"
+import { AiuFields, TaxSelect } from "@/components/tax-fields"
+import { documentTotals, lineTax, readTax, taxCode, taxLabel, taxRows, withholdings, type AiuForm } from "@/lib/tax"
 import { formatDay, today as todayISO } from "@/lib/dates"
 import { useAiEvent } from "@/hooks/use-ai-event"
 import { AiSuggestButton } from "@/components/ai-suggest-button"
@@ -132,10 +133,12 @@ export default function NuevaFacturaPage() {
             total: 0,
         },
     ])
-    const [total, setTotal] = useState(0)
-    const [subtotal, setSubtotal] = useState(0)
-    const [impuestos, setImpuestos] = useState(0)
-    const [descuento, setDescuento] = useState(0)
+    const [aiu, setAiu] = useState<AiuForm | null>(null)
+    // Lo mismo que calcula la API al guardar.
+    const totals = documentTotals(items.map((i) => ({
+        quantity: i.cantidad, price: i.precio, discount: Math.min(i.descuento || 0, i.precio * i.cantidad), tax: i.impuesto,
+    })), aiu)
+    const { total, tax: impuestos, net: subtotal, discount: descuento } = totals
     const [cliente, setCliente] = useState("")
     const [identificacion, setIdentificacion] = useState("")
     const [telefono, setTelefono] = useState("")
@@ -151,7 +154,7 @@ export default function NuevaFacturaPage() {
     const [reteica, setReteica] = useState("0")
     const [reteiva, setReteiva] = useState("0")
     const [autoretencion, setAutoretencion] = useState("0")
-    const withheld = withholdings(subtotal, impuestos, { retencion, reteica, reteiva })
+    const withheld = withholdings(totals.withholdingBase, totals.iva, { retencion, reteica, reteiva })
     const [notes, setNotes] = useState("Notas Internas...")
     const [clientsList, setClientsList] = useState<any[]>([])
     const [clientsLoading, setClientsLoading] = useState(false)
@@ -367,32 +370,6 @@ export default function NuevaFacturaPage() {
         fetchResolutions();
     }, [tipoDocumento]) // depends on tipoDocumento since getOrderPrefix uses it
 
-    useEffect(() => {
-        // Calcular totales cuando cambian los items
-        let newSubtotal = 0
-        let newImpuestos = 0
-        let totalDescuentos = 0
-
-        items.forEach((item) => {
-            const itemSubtotal = item.precio * item.cantidad
-            const itemDescuento = Math.min(item.descuento || 0, itemSubtotal)
-            totalDescuentos += itemDescuento
-
-            const itemTotal = itemSubtotal - itemDescuento
-            newSubtotal += itemTotal
-
-            if (item.impuesto) {
-                const impuestoValue = Number.parseFloat(item.impuesto.replace("%", "")) / 100
-                newImpuestos += itemTotal * impuestoValue
-            }
-        })
-
-        setSubtotal(newSubtotal)
-        setImpuestos(newImpuestos)
-        setDescuento(totalDescuentos)
-        setTotal(newSubtotal + newImpuestos)
-    }, [items])
-
 
     const addItem = () => {
         setItems([
@@ -426,7 +403,7 @@ export default function NuevaFacturaPage() {
                         descripcion: value.productName,
                         precio: value.precio,
                         // Sin IVA definido en el producto se deja el que estaba.
-                        impuesto: value.taxPercent != null ? `${value.taxPercent}%` : item.impuesto,
+                        impuesto: value.taxPercent != null ? taxCode(value) : item.impuesto,
                     };
                 }
 
@@ -475,8 +452,7 @@ export default function NuevaFacturaPage() {
         const baseTotal = item.precio * item.cantidad
         const discount = Math.min(item.descuento || 0, baseTotal) // don't allow discount > baseTotal
         const totalConDescuento = baseTotal - discount
-        const taxPercent = Number(String(item.impuesto || "0").replace("%", "")) / 100
-        const taxAmount = totalConDescuento * taxPercent
+        const taxAmount = aiu ? 0 : lineTax(totalConDescuento, readTax(item.impuesto).taxPercent)
         return totalConDescuento + taxAmount
     }
 
@@ -702,7 +678,7 @@ export default function NuevaFacturaPage() {
                 orderSubtotalBeforeTax: subtotal || 0,
                 orderTotalBeforeTax: subtotal || 0,
                 orderTotalTax: impuestos || 0,
-                orderTaxPer: items && items[0] ? String(items[0].impuesto).replace("%", "") : "0",
+                orderTaxPer: items && items[0] ? String(readTax(items[0].impuesto).taxPercent) : "0",
                 orderTotalAfterTax: total || 0,
                 orderAmountPaid: 0,
                 orderTotalAmountDue: total || 0,
@@ -718,12 +694,13 @@ export default function NuevaFacturaPage() {
                 plazoPago: getPlazoPago(),
                 vencimiento: getPlazoPago(),
                 status: "DRAFT",
+                aiu,
                 items: items.map((it) => {
                     const baseTotal = (Number(it.precio) || 0) * (Number(it.cantidad) || 0)
                     const itemDescAmount = Math.min(Number(it.descuento) || 0, baseTotal)
                     const totalAfterDiscount = baseTotal - itemDescAmount
-                    const taxPercent = Number(String(it.impuesto || "0").replace("%", "")) || 0
-                    const taxAmount = totalAfterDiscount * (taxPercent / 100)
+                    const tax = readTax(it.impuesto)
+                    const taxAmount = lineTax(totalAfterDiscount, tax.taxPercent)
                     const finalAmount = totalAfterDiscount + taxAmount
                     return {
                         productId: it.productId || it.referencia || `ITEM-${Date.now()}`,
@@ -736,6 +713,7 @@ export default function NuevaFacturaPage() {
                         descripcion: it.descripcion || "",
                         orderItemQuantity: Number(it.cantidad) || 0,
                         orderItemPrice: Number(it.precio) || 0,
+                        ...tax,
                         orderItemIva: Number(taxAmount.toFixed(2)),
                         orderItemDesc: Number(itemDescAmount.toFixed(2)),
                         orderItemFinalAmount: Number(finalAmount.toFixed(2)),
@@ -783,6 +761,7 @@ export default function NuevaFacturaPage() {
                 setMedioPago("Efectivo");
                 setShowPaymentMethodDialog(false);
                 setMetodoPagoDetalle("");
+                setAiu(null)
                 setItems([
                     {
                         id: Date.now(),
@@ -876,7 +855,7 @@ export default function NuevaFacturaPage() {
                 orderSubtotalBeforeTax: subtotal || 0,
                 orderTotalBeforeTax: subtotal || 0,
                 orderTotalTax: impuestos || 0,
-                orderTaxPer: items && items[0] ? String(items[0].impuesto).replace("%", "") : "0",
+                orderTaxPer: items && items[0] ? String(readTax(items[0].impuesto).taxPercent) : "0",
                 orderTotalAfterTax: total || 0,
                 orderAmountPaid: 0,
                 orderTotalAmountDue: total || 0,
@@ -892,12 +871,13 @@ export default function NuevaFacturaPage() {
                 plazoPago: getPlazoPago(),
                 vencimiento: getPlazoPago(),
                 status: "PENDING",
+                aiu,
                 items: items.map((it) => {
                     const baseTotal = (Number(it.precio) || 0) * (Number(it.cantidad) || 0)
                     const itemDescAmount = Math.min(Number(it.descuento) || 0, baseTotal)
                     const totalAfterDiscount = baseTotal - itemDescAmount
-                    const taxPercent = Number(String(it.impuesto || "0").replace("%", "")) || 0
-                    const taxAmount = totalAfterDiscount * (taxPercent / 100)
+                    const tax = readTax(it.impuesto)
+                    const taxAmount = lineTax(totalAfterDiscount, tax.taxPercent)
                     const finalAmount = totalAfterDiscount + taxAmount
                     return {
                         productId: it.productId || it.referencia || `ITEM-${Date.now()}`,
@@ -910,6 +890,7 @@ export default function NuevaFacturaPage() {
                         descripcion: it.descripcion || "",
                         orderItemQuantity: Number(it.cantidad) || 0,
                         orderItemPrice: Number(it.precio) || 0,
+                        ...tax,
                         orderItemIva: Number(taxAmount.toFixed(2)),
                         orderItemDesc: Number(itemDescAmount.toFixed(2)),
                         orderItemFinalAmount: Number(finalAmount.toFixed(2)),
@@ -955,6 +936,7 @@ export default function NuevaFacturaPage() {
                 setMedioPago("Efectivo");
                 setShowPaymentMethodDialog(false);
                 setMetodoPagoDetalle("");
+                setAiu(null)
                 setItems([
                     {
                         id: Date.now(),
@@ -1481,7 +1463,7 @@ export default function NuevaFacturaPage() {
                                                                             key={p.id}
                                                                             className="px-4 py-3 hover:bg-blue-50 cursor-pointer border-b border-gray-50 last:border-0 transition-colors"
                                                                             onMouseDown={() => {
-                                                                                updateItem(item.id, "referencia", { __selectedProduct: true, productId: p.id, productName: p.name, productSku: p.sku, precio: p.price, taxPercent: p.taxPercent });
+                                                                                updateItem(item.id, "referencia", { __selectedProduct: true, productId: p.id, productName: p.name, productSku: p.sku, precio: p.price, taxPercent: p.taxPercent, taxKind: p.taxKind });
                                                                                 setShowProductDropdown(null);
                                                                             }}
                                                                         >
@@ -1523,16 +1505,13 @@ export default function NuevaFacturaPage() {
                                                 />
                                             </td>
                                             <td className="py-4 px-2">
-                                                <select
+                                                <TaxSelect
+                                                    aria-label="Impuesto"
                                                     className="border border-gray-200 bg-white rounded-md px-3 py-2 w-full text-sm focus:ring-2 focus:ring-blue-500 outline-none transition-all appearance-none cursor-pointer"
                                                     value={item.impuesto}
-                                                    onChange={(e) => updateItem(item.id, "impuesto", e.target.value)}
-                                                >
-                                                    {!["0%", "5%", "19%"].includes(item.impuesto) && <option>{item.impuesto}</option>}
-<option>0%</option>
-                                                    <option>5%</option>
-                                                    <option>19%</option>
-                                                </select>
+                                                    none={Boolean(aiu)}
+                                                    onChange={(code) => updateItem(item.id, "impuesto", code)}
+                                                />
                                             </td>
                                             <td className="py-4 px-2">
                                                 <textarea
@@ -1645,7 +1624,7 @@ export default function NuevaFacturaPage() {
                                                                 key={p.id}
                                                                 className="px-3 py-2 hover:bg-gray-100 cursor-pointer border-b last:border-0"
                                                                 onMouseDown={() => {
-                                                                    updateItem(item.id, "referencia", { __selectedProduct: true, productId: p.id, productName: p.name, productSku: p.sku, precio: p.price, taxPercent: p.taxPercent });
+                                                                    updateItem(item.id, "referencia", { __selectedProduct: true, productId: p.id, productName: p.name, productSku: p.sku, precio: p.price, taxPercent: p.taxPercent, taxKind: p.taxKind });
                                                                     setShowProductDropdown(null);
                                                                 }}
                                                             >
@@ -1694,16 +1673,13 @@ export default function NuevaFacturaPage() {
                                         </div>
                                         <div>
                                             <label className="text-xs text-gray-500 block mb-1">Impuesto</label>
-                                            <select
+                                            <TaxSelect
+                                                aria-label="Impuesto"
                                                 className="border bg-white rounded px-3 py-2 w-full"
                                                 value={item.impuesto}
-                                                onChange={(e) => updateItem(item.id, "impuesto", e.target.value)}
-                                            >
-                                                {!["0%", "5%", "19%"].includes(item.impuesto) && <option>{item.impuesto}</option>}
-<option>0%</option>
-                                                <option>5%</option>
-                                                <option>19%</option>
-                                            </select>
+                                                none={Boolean(aiu)}
+                                                onChange={(code) => updateItem(item.id, "impuesto", code)}
+                                            />
                                         </div>
                                     </div>
 
@@ -1762,6 +1738,10 @@ export default function NuevaFacturaPage() {
                         </motion.button>
                     </motion.div>
 
+                    <div className={`mb-6 ${currentStep === 2 ? "" : "hidden md:block"}`}>
+                        <AiuFields value={aiu} onChange={setAiu} totals={totals} />
+                    </div>
+
                     {/* Totals */}
                     <motion.div variants={itemVariants} className={`flex justify-end mb-6 ${currentStep === 3 ? "" : "hidden md:flex"}`}>
                         <div className="w-full md:w-64 space-y-2 bg-gray-50 p-4 rounded-lg md:bg-transparent md:p-0">
@@ -1773,15 +1753,17 @@ export default function NuevaFacturaPage() {
                                 <span>Descuento</span>
                                 <span>{formatCurrency(descuento)}</span>
                             </div>
-                            <div className="flex justify-between">
-                                <span>Impuestos</span>
-                                <span>{formatCurrency(impuestos)}</span>
+                            {taxRows(totals).map(([label, value]) => (
+                            <div key={label} className="flex justify-between">
+                                <span>{label}</span>
+                                <span>{formatCurrency(value)}</span>
                             </div>
+                            ))}
                             <div className="flex justify-between font-semibold text-lg border-t pt-2 mt-2">
                                 <span>Total</span>
                                 <span>{formatCurrency(total)}</span>
                             </div>
-                            <WithholdingTotals base={subtotal} tax={impuestos} total={total} percents={{ retencion, reteica, reteiva }} money={formatCurrency} />
+                            <WithholdingTotals base={totals.withholdingBase} tax={totals.iva} total={total} percents={{ retencion, reteica, reteiva }} money={formatCurrency} />
                         </div>
                     </motion.div>
 
@@ -2207,28 +2189,24 @@ export default function NuevaFacturaPage() {
                                                     <th className="py-3 px-4 text-[10px] font-black uppercase tracking-wider text-gray-600 text-center">Cant</th>
                                                     <th className="py-3 px-4 text-[10px] font-black uppercase tracking-wider text-gray-600 text-right">Precio</th>
                                                     <th className="py-3 px-4 text-[10px] font-black uppercase tracking-wider text-gray-600 text-right">Desc</th>
-                                                    <th className="py-3 px-4 text-[10px] font-black uppercase tracking-wider text-gray-600 text-right">IVA</th>
+                                                    <th className="py-3 px-4 text-[10px] font-black uppercase tracking-wider text-gray-600 text-right">Impuesto</th>
                                                     <th className="py-3 px-4 text-[10px] font-black uppercase tracking-wider text-gray-600 text-right">Total</th>
                                                 </tr>
                                             </thead>
                                             <tbody className="divide-y divide-gray-100">
-                                                {items.map((item, idx) => {
-                                                    const baseTotal = (item.precio || 0) * (item.cantidad || 0);
-                                                    const desc = item.descuento || 0;
-                                                    const totalAfterDesc = baseTotal - desc;
-                                                    const ivaVal = Number(String(item.impuesto || "0").replace("%", "")) / 100;
-                                                    const ivaAmt = totalAfterDesc * ivaVal;
-                                                    const totalItem = totalAfterDesc + ivaAmt;
+                                                {totals.rows.map((row, idx) => {
+                                                    const net = Math.round(row.price * row.quantity * 100) / 100 - row.discount;
+                                                    const totalItem = net + (row.taxKind === "NONE" ? 0 : lineTax(net, row.taxPercent));
                                                     return (
-                                                        <tr key={item.id} className="text-sm">
+                                                        <tr key={idx} className="text-sm">
                                                             <td className="py-4 px-4 font-bold text-gray-900">
-                                                                <div>{item.descripcion || "Item sin descripción"}</div>
-                                                                <div className="text-[10px] font-medium text-gray-400 uppercase mt-0.5">{item.referencia}</div>
+                                                                <div>{row.name || items[idx]?.descripcion || "Item sin descripción"}</div>
+                                                                <div className="text-[10px] font-medium text-gray-400 uppercase mt-0.5">{items[idx]?.referencia}</div>
                                                             </td>
-                                                            <td className="py-4 px-4 text-center font-bold text-gray-600">{item.cantidad || 0}</td>
-                                                            <td className="py-4 px-4 text-right font-medium text-gray-600">{formatCurrency(item.precio || 0).replace("$", "")}</td>
-                                                            <td className="py-4 px-4 text-right font-medium text-red-400">-{formatCurrency(desc).replace("$", "")}</td>
-                                                            <td className="py-4 px-4 text-right font-medium text-gray-500">{item.impuesto}</td>
+                                                            <td className="py-4 px-4 text-center font-bold text-gray-600">{row.quantity}</td>
+                                                            <td className="py-4 px-4 text-right font-medium text-gray-600">{formatCurrency(row.price).replace("$", "")}</td>
+                                                            <td className="py-4 px-4 text-right font-medium text-red-400">-{formatCurrency(row.discount).replace("$", "")}</td>
+                                                            <td className="py-4 px-4 text-right font-medium text-gray-500">{taxLabel(row)}</td>
                                                             <td className="py-4 px-4 text-right font-black text-gray-900">{formatCurrency(totalItem).replace("$", "")}</td>
                                                         </tr>
                                                     );
@@ -2249,13 +2227,15 @@ export default function NuevaFacturaPage() {
                                                 <span>Descuentos:</span>
                                                 <span>-{formatCurrency(descuento)}</span>
                                             </div>
-                                            <div className="flex justify-between items-center text-sm font-bold text-gray-700">
-                                                <span>IVA:</span>
-                                                <span className="text-gray-900">{formatCurrency(impuestos)}</span>
-                                            </div>
+                                            {taxRows(totals).map(([label, value]) => (
+                                                <div key={label} className="flex justify-between items-center text-sm font-bold text-gray-700">
+                                                    <span>{label}:</span>
+                                                    <span className="text-gray-900">{formatCurrency(value)}</span>
+                                                </div>
+                                            ))}
                                             <div className="h-[1px] bg-gray-200 my-2"></div>
                                             <div className="flex justify-between items-center text-sm font-black text-gray-900">
-                                                <span>Total con IVA:</span>
+                                                <span>{totals.consumption.length ? "Total con impuestos" : "Total con IVA"}:</span>
                                                 <span>{formatCurrency(total)}</span>
                                             </div>
                                             <div className="h-[1px] bg-gray-200 my-2"></div>

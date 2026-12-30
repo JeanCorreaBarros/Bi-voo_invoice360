@@ -15,7 +15,7 @@ import {
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Banknote, CreditCard, Wifi, MoreHorizontal, Plus, Minus, Trash2, UserPlus, X } from "lucide-react"
 import toast from "react-hot-toast"
-import { sumLines } from "@/lib/tax"
+import { sumLines, taxRows } from "@/lib/tax"
 import type { CartLine, PosCustomer } from "./pos-types"
 import { CASH_DENOMINATIONS, money } from "./pos-types"
 
@@ -68,7 +68,7 @@ export function PosPaymentDialog({
 
   const totals = useMemo(() => {
     const productsCount = cart.reduce((s, l) => s + l.quantity, 0)
-    return { ...sumLines(cart.map((l) => ({ net: l.price * l.quantity, taxPercent: l.taxPercent }))), productsCount }
+    return { ...sumLines(cart.map((l) => ({ net: l.price * l.quantity, taxKind: l.taxKind, taxPercent: l.taxPercent }))), productsCount }
   }, [cart])
 
   const cardTotal = cardRows.reduce((s, r) => s + (Number(r.valor) || 0), 0)
@@ -465,10 +465,12 @@ export function PosPaymentDialog({
                   <span>Subtotal:</span>
                   <span>{money(totals.subtotal)}</span>
                 </div>
-                <div className="flex justify-between text-gray-500">
-                  <span>Total IVA:</span>
-                  <span>{money(totals.iva)}</span>
-                </div>
+                {taxRows(totals).map(([label, value]) => (
+                  <div key={label} className="flex justify-between text-gray-500">
+                    <span>{label}:</span>
+                    <span>{money(value)}</span>
+                  </div>
+                ))}
               </div>
 
               <div className="rounded-xl bg-[hsl(209,79%,35%,0.08)] px-3.5 py-3 flex items-center justify-between">

@@ -66,6 +66,7 @@ interface FullInvoiceDetail {
     orderTotalAfterTax: string
     orderTotalBeforeTax: string
     orderTotalTax: string
+    consumptionTax?: string
     orderSubtotalBeforeTax: string
     orderTotalAmountDue: string
     withheldAmount?: string
@@ -607,7 +608,7 @@ export default function CarteraPage() {
                                                     <span className="font-bold font-sans">{formatCurrency(selectedInvoice.orderSubtotalBeforeTax)}</span>
                                                 </div>
                                                 <div className="flex justify-between items-center text-sm">
-                                                    <span className="text-white/40 font-medium font-sans">IVA ({selectedInvoice.orderTaxPer || 0}%)</span>
+                                                    <span className="text-white/40 font-medium font-sans">{Number(selectedInvoice.consumptionTax) > 0 ? "IVA y consumo" : "IVA"}</span>
                                                     <span className="font-bold font-sans">{formatCurrency(selectedInvoice.orderTotalTax)}</span>
                                                 </div>
                                                 <div className="flex justify-between items-center text-sm">

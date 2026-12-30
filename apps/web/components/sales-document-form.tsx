@@ -11,39 +11,41 @@ import { SearchPicker } from "@/components/search-picker"
 import { apiJson } from "@/lib/api-client"
 import { toDay, today } from "@/lib/dates"
 import { DOC_INFO, PAYMENT_TERMS, pesos, units, type DocOptions, type DocType, type SalesDoc } from "@/lib/sales-documents"
-import { DEFAULT_TAX, lineTax, taxRatesWith } from "@/lib/tax"
+import { AiuFields, TaxSelect } from "@/components/tax-fields"
+import { aiuForm, DEFAULT_TAX_CODE, documentTotals, lineTax, readTax, taxCode, taxRows, type AiuForm, type SavedAiu, type Tax, type TaxKind } from "@/lib/tax"
 
-export type Product = { id: string; name: string; sku: string; price: number; stock: number; type: string; taxPercent: number | null; allowsDecimals: boolean; active: boolean }
+export type Product = { id: string; name: string; sku: string; price: number; stock: number; type: string; taxKind?: TaxKind; taxPercent: number | null; allowsDecimals: boolean; active: boolean }
 type Customer = { id: string; name: string; nit: string | null; address: string | null; active: boolean }
-export type Line = { key: number; productId: string; quantity: string; price: string; discount: string; taxPercent: string; description: string }
+export type Line = { key: number; productId: string; quantity: string; price: string; discount: string; tax: string; description: string }
 
 const PRIMARY = "bg-[hsl(209,79%,27%)] hover:bg-[hsl(209,79%,32%)] text-white"
 const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100
 let nextKey = 0
-export const emptyLine = (): Line => ({ key: ++nextKey, productId: "", quantity: "1", price: "", discount: "", taxPercent: String(DEFAULT_TAX), description: "" })
+export const emptyLine = (): Line => ({ key: ++nextKey, productId: "", quantity: "1", price: "", discount: "", tax: DEFAULT_TAX_CODE, description: "" })
 const inDays = (n: number) => toDay(new Date(Date.now() + n * 86400000))
 
 function amounts(l: Line) {
   const gross = round2((Number(l.price) || 0) * (Number(l.quantity) || 0))
   const discount = round2(Number(l.discount) || 0)
-  const tax = lineTax(gross - discount, Number(l.taxPercent))
+  const tax = lineTax(gross - discount, readTax(l.tax).taxPercent)
   return { gross, discount, tax, total: round2(gross - discount + tax) }
 }
 
-export const totalsOf = (lines: Line[]) => lines.map(amounts).reduce((s, a) => ({
-    gross: round2(s.gross + a.gross), discount: round2(s.discount + a.discount), tax: round2(s.tax + a.tax), total: round2(s.total + a.total),
-  }), { gross: 0, discount: 0, tax: 0, total: 0 })
+export const totalsOf = (lines: Line[], aiu: AiuForm | null = null) =>
+  documentTotals(lines.map((l) => ({ quantity: Number(l.quantity) || 0, price: Number(l.price) || 0, discount: round2(Number(l.discount) || 0), tax: l.tax })), aiu)
 
 /** Lo que se envía a la API de cada línea que ya tiene producto. */
 export const itemsOf = (lines: Line[]) => lines.filter((l) => l.productId).map((l) => ({
-  productId: l.productId, quantity: Number(l.quantity), price: Number(l.price || 0), discount: Number(l.discount || 0), taxPercent: Number(l.taxPercent), description: l.description,
+  productId: l.productId, quantity: Number(l.quantity), price: Number(l.price || 0), discount: Number(l.discount || 0), ...readTax(l.tax), description: l.description,
 }))
 
-export const linesFrom = (items: { productId: string; quantity: number; price: number | string; discount: number | string; taxPercent: number | null; description: string | null }[]): Line[] =>
-  items.map((l) => ({ key: ++nextKey, productId: l.productId, quantity: String(l.quantity), price: String(Number(l.price)), discount: Number(l.discount) ? String(Number(l.discount)) : "", taxPercent: String(l.taxPercent ?? DEFAULT_TAX), description: l.description ?? "" }))
+type SavedLine = Tax & { productId: string; quantity: number; price: number | string; discount: number | string; description: string | null; product?: Tax }
+/** Con AIU, los precios vuelven como se escribieron y sin los renglones que calcula el programa. */
+export const linesFrom = (items: SavedLine[], aiu?: SavedAiu | null): Line[] =>
+  (aiu ? items.slice(0, aiu.inputs.length).map((l, i) => ({ ...l, ...aiu.inputs[i] })) : items).map((l) => ({ key: ++nextKey, productId: l.productId, quantity: String(l.quantity), price: String(Number(l.price)), discount: Number(l.discount) ? String(Number(l.discount)) : "", tax: taxCode(l.taxKind === "NONE" ? l.product ?? {} : l), description: l.description ?? "" }))
 
-export function LineItems({ lines, onChange, products, checkStock = false, hint }: {
-  lines: Line[]; onChange: (lines: Line[]) => void; products: Product[]; checkStock?: boolean; hint?: string
+export function LineItems({ lines, onChange, products, checkStock = false, untaxed = false, hint }: {
+  lines: Line[]; onChange: (lines: Line[]) => void; products: Product[]; checkStock?: boolean; untaxed?: boolean; hint?: string
 }) {
   const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products])
   const productOptions = useMemo(() => products.map((p) => ({
@@ -52,7 +54,7 @@ export function LineItems({ lines, onChange, products, checkStock = false, hint 
   const setLine = (key: number, patch: Partial<Line>) => onChange(lines.map((l) => (l.key === key ? { ...l, ...patch } : l)))
   const pickProduct = (key: number, id: string) => {
     const p = byId.get(id)
-    if (p) setLine(key, { productId: id, price: String(p.price), taxPercent: String(p.taxPercent ?? DEFAULT_TAX) })
+    if (p) setLine(key, { productId: id, price: String(p.price), tax: taxCode(p) })
   }
 
   return (
@@ -64,23 +66,21 @@ export function LineItems({ lines, onChange, products, checkStock = false, hint 
         const a = amounts(l)
         const short = checkStock && p && !["SERVICE", "KIT"].includes(p.type) && Number(l.quantity) > p.stock
         return (
-          <div key={l.key} role="group" aria-label={`Producto ${i + 1}`} className="grid grid-cols-2 lg:grid-cols-[minmax(0,1fr)_90px_130px_120px_90px_130px_40px] gap-3 items-end border-b border-gray-100 pb-4 last:border-0">
+          <div key={l.key} role="group" aria-label={`Producto ${i + 1}`} className="grid grid-cols-2 lg:grid-cols-[minmax(0,1fr)_90px_130px_110px_130px_130px_40px] gap-3 items-end border-b border-gray-100 pb-4 last:border-0">
             <div className="col-span-2 lg:col-span-1">
               <label htmlFor={`p-${l.key}`} className={LABEL}>Producto o servicio</label>
               <SearchPicker id={`p-${l.key}`} value={l.productId} options={productOptions} onSelect={(id) => pickProduct(l.key, id)} placeholder="Busca por nombre o código" />
             </div>
             <Num id={`q-${l.key}`} label="Cantidad" value={l.quantity} step={!p || p.allowsDecimals || p.type === "SERVICE" ? "0.01" : "1"} onChange={(v) => setLine(l.key, { quantity: v })} />
-            <Num id={`v-${l.key}`} label="Precio sin IVA" value={l.price} onChange={(v) => setLine(l.key, { price: v })} />
+            <Num id={`v-${l.key}`} label="Precio sin impuesto" value={l.price} onChange={(v) => setLine(l.key, { price: v })} />
             <Num id={`d-${l.key}`} label="Descuento $" value={l.discount} placeholder="0" onChange={(v) => setLine(l.key, { discount: v })} />
             <div>
-              <label htmlFor={`t-${l.key}`} className={LABEL}>IVA</label>
-              <select id={`t-${l.key}`} value={l.taxPercent} onChange={(e) => setLine(l.key, { taxPercent: e.target.value })} className={FIELD}>
-                {taxRatesWith(Number(l.taxPercent)).map((r) => <option key={r} value={String(r)}>{r}%</option>)}
-              </select>
+              <label htmlFor={`t-${l.key}`} className={LABEL}>Impuesto</label>
+              <TaxSelect id={`t-${l.key}`} value={l.tax} none={untaxed} onChange={(tax) => setLine(l.key, { tax })} />
             </div>
             <div className="text-right lg:pb-3">
               <span className="block lg:hidden text-xs text-gray-600">Total</span>
-              <span className="text-sm font-bold text-gray-900 tabular-nums">{pesos(a.total)}</span>
+              <span className="text-sm font-bold text-gray-900 tabular-nums">{pesos(untaxed ? a.gross - a.discount : a.total)}</span>
             </div>
             <Button type="button" variant="ghost" size="icon" disabled={lines.length === 1} onClick={() => onChange(lines.filter((x) => x.key !== l.key))} aria-label={`Quitar producto ${i + 1}`} className="text-red-600 justify-self-end">
               <Trash2 className="h-4 w-4" />
@@ -110,8 +110,9 @@ export function SalesDocumentForm({ type, doc, onSaved, onCancel }: {
     warehouseId: "", deliveryAddress: "", carrier: "",
   })
   const [lines, setLines] = useState<Line[]>(() => doc
-    ? linesFrom(doc.lines)
+    ? linesFrom(doc.lines, doc.aiu)
     : [emptyLine()])
+  const [aiu, setAiu] = useState<AiuForm | null>(() => aiuForm(doc?.aiu))
   const [newCustomer, setNewCustomer] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
@@ -129,7 +130,7 @@ export function SalesDocumentForm({ type, doc, onSaved, onCancel }: {
   const customerOptions = useMemo(() => customers.map((c) => ({ id: c.id, label: c.name, detail: c.nit ?? undefined })), [customers])
 
   const pickCustomer = (id: string, list = customers) => set({ customerId: id, deliveryAddress: list.find((c) => c.id === id)?.address ?? "" })
-  const totals = totalsOf(lines)
+  const totals = totalsOf(lines, aiu)
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -140,7 +141,7 @@ export function SalesDocumentForm({ type, doc, onSaved, onCancel }: {
     try {
       const body = {
         ...form, type, paymentTermDays: Number(form.paymentTermDays),
-        items,
+        items, aiu,
       }
       const res = await apiJson(doc ? `sales-documents/${doc.id}` : "sales-documents", { method: doc ? "PUT" : "POST", body: JSON.stringify(body) })
       toast.success(`${info.name} ${res.data.code} guardada`)
@@ -181,14 +182,15 @@ export function SalesDocumentForm({ type, doc, onSaved, onCancel }: {
         )}
       </section>
 
-      <LineItems lines={lines} onChange={setLines} products={products} checkStock={type === "DELIVERY_NOTE"} />
+      <LineItems lines={lines} onChange={setLines} products={products} checkStock={type === "DELIVERY_NOTE"} untaxed={Boolean(aiu)} />
+      {type !== "DELIVERY_NOTE" && <AiuFields value={aiu} onChange={setAiu} totals={totals} />}
 
       <div className="grid gap-5 lg:grid-cols-[1fr_340px]">
         <section className="bg-white rounded-2xl border border-gray-200 p-4 sm:p-5">
           <label htmlFor="doc-note" className={LABEL}>Notas para el cliente (opcional)</label>
           <textarea id="doc-note" rows={4} maxLength={2000} value={form.note} onChange={(e) => set({ note: e.target.value })} className={`${FIELD} h-auto py-2.5`} placeholder="Tiempo de entrega, garantía, condiciones..." />
         </section>
-        <section className="bg-white rounded-2xl border border-gray-200 p-4 sm:p-5"><Totals subtotal={totals.gross} discount={totals.discount} tax={totals.tax} total={totals.total} /></section>
+        <section className="bg-white rounded-2xl border border-gray-200 p-4 sm:p-5"><Totals subtotal={totals.gross} discount={totals.discount} taxes={taxRows(totals)} total={totals.total} /></section>
       </div>
 
       {error && <p role="alert" className="text-sm font-semibold text-red-700">{error}</p>}
@@ -214,8 +216,8 @@ function Num({ id, label, value, onChange, step = "0.01", placeholder }: { id: s
   )
 }
 
-export function Totals({ subtotal, discount, tax, total }: { subtotal: number | string; discount: number | string; tax: number | string; total: number | string }) {
-  const rows: [string, string][] = [["Subtotal", pesos(subtotal)], ...(Number(discount) > 0 ? [["Descuentos", `-${pesos(discount)}`] as [string, string]] : []), ["IVA", pesos(tax)]]
+export function Totals({ subtotal, discount, taxes, total }: { subtotal: number | string; discount: number | string; taxes: [string, number][]; total: number | string }) {
+  const rows: [string, string][] = [["Subtotal", pesos(subtotal)], ...(Number(discount) > 0 ? [["Descuentos", `-${pesos(discount)}`] as [string, string]] : []), ...taxes.map(([label, value]) => [label, pesos(value)] as [string, string])]
   return (
     <dl className="space-y-2 text-sm text-gray-700 tabular-nums">
       {rows.map(([k, v]) => <div key={k} className="flex justify-between gap-4"><dt>{k}</dt><dd>{v}</dd></div>)}

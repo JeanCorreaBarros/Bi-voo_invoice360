@@ -1,5 +1,7 @@
 import { splitNit, verificationDigit } from '../../lib/parties.js'
 import { toBusinessDay } from '../../lib/dates.js'
+import { contractNote } from '../../lib/aiu.js'
+import { CONSUMPTION_RATES } from '../../lib/tax.js'
 import { round2 } from './codes.js'
 import { unitCode } from './ubl.js'
 
@@ -58,22 +60,25 @@ export async function customerOf(db, invoice) {
   }
 }
 
-// La factura guarda el IVA en pesos: la tarifa se reconoce por el valor.
-function percentOf(net, tax, product, name) {
+// Las facturas viejas guardan solo los pesos: la tarifa se reconoce por el valor.
+function percentOf(net, tax, product, name, kind, saved) {
   if (tax === 0) return 0
-  const rates = [product?.taxPercent, 19, 5, 16].filter((r) => r > 0)
+  const rates = [saved, product?.taxPercent, ...(kind === 'INC' ? CONSUMPTION_RATES : [19, 5, 16])].filter((r) => r > 0)
   const found = rates.find((r) => Math.abs(round2((net * r) / 100) - tax) <= 0.02) ?? rates.find((r) => Math.abs((net * r) / 100 - tax) <= 1)
-  if (!found) throw new Error(`El IVA de «${name}» no corresponde a ninguna tarifa. Corrige la línea en la factura`)
+  if (!found) throw new Error(`El impuesto de «${name}» no corresponde a ninguna tarifa. Corrige la línea en la factura`)
   return found
 }
 
-function lineOf({ product, name, code, quantity, price, discount = 0, tax, excluded }) {
+function lineOf({ product, name, code, quantity, price, discount = 0, tax, excluded, taxKind, taxPercent, note }) {
   const net = round2(round2(quantity * price) - discount)
   if (net <= 0) throw new Error(`«${name}» queda en $0. La DIAN pide tratar los regalos y muestras de otra forma: quita esa línea o ponle su valor`)
-  const percent = percentOf(net, tax, product, name)
+  const kind = taxKind === 'INC' ? 'INC' : 'IVA'
+  const percent = percentOf(net, tax, product, name, kind, taxPercent)
   return {
     description: name, code: product?.sku || code || 'SIN-CODIGO', unit: unitCode(product?.unit),
-    quantity, price, discount, net, tax, percent, excluded: tax === 0 && (excluded ?? product?.taxExcluded ?? false)
+    quantity, price, discount, net, tax, percent, kind, note,
+    // Lo que no hace parte de la base de un AIU no informa impuesto (regla FAX01).
+    excluded: tax === 0 && (taxKind === 'NONE' || (excluded ?? product?.taxExcluded ?? false))
   }
 }
 
@@ -96,15 +101,23 @@ export function resolutionOf(resolution, invoice, today) {
 
 const text = (value, max) => String(value ?? '').trim().slice(0, max) || null
 
+// La DIAN pide el objeto del contrato en la administración. Si el AIU no la
+// trae por aparte, va en su primer renglón.
+function withContract(details, aiu) {
+  const first = aiu && (details.find((d) => d.product?.aiuConcept === 'ADMINISTRATION') ?? details.find((d) => d.product?.aiuConcept))
+  return details.map((d) => ({ ...d, note: d === first ? contractNote(aiu) : null }))
+}
+
 /** `invoice` con details.product y payments. */
 export async function invoiceSource(db, invoice, supplier, now) {
   if (invoice.openingBalanceId) throw new Error('Es un saldo inicial del programa anterior, no una factura de Bi360')
   if (invoice.status === 'CANCELLED') throw new Error('La factura está anulada')
   if (invoice.status === 'DRAFT') throw new Error('La factura es un borrador: cámbiale el estado primero')
   const resolution = resolutionOf(await db.resolution.findFirst({ where: { prefix: invoice.orderPrefix } }), invoice, now.date)
-  const lines = invoice.details.map((d) => lineOf({
+  const lines = withContract(invoice.details, invoice.aiu).map((d) => lineOf({
     product: d.product, name: text(d.itemName || d.product?.name || d.descripcion, 600) ?? 'Producto', code: d.itemCode,
-    quantity: Number(d.orderItemQuantity), price: Number(d.orderItemPrice), discount: Number(d.orderItemDesc ?? 0), tax: Number(d.orderItemIva ?? 0)
+    quantity: Number(d.orderItemQuantity), price: Number(d.orderItemPrice), discount: Number(d.orderItemDesc ?? 0), tax: Number(d.orderItemIva ?? 0),
+    taxKind: d.taxKind, taxPercent: d.taxPercent, note: d.note
   }))
   if (!lines.length) throw new Error('La factura no tiene productos')
   const discount = Number(invoice.orderTotalDesc ?? 0)
@@ -117,7 +130,7 @@ export async function invoiceSource(db, invoice, supplier, now) {
   const due = invoice.dueDate ? toBusinessDay(invoice.dueDate.toISOString()) : now.date
   return {
     kind: 'INVOICE', number: `${invoice.orderPrefix}${invoice.orderId}`, ...now, supplier, customer: await customerOf(db, invoice), resolution,
-    lines, discount, note: text(invoice.note, 2000),
+    lines, discount, isAiu: Boolean(invoice.aiu), note: text(invoice.note, 2000),
     isCredit, dueDate: due > now.date ? due : now.date,
     paymentMethod: METHODS[invoice.paymentMethods] ?? PAID_WITH[invoice.payments?.[0]?.method] ?? UNDEFINED_METHOD
   }
@@ -125,8 +138,9 @@ export async function invoiceSource(db, invoice, supplier, now) {
 
 export async function creditNoteSource(db, note, supplier, reference, now) {
   if (note.details.some((d) => d.tax === null)) throw new Error('Esta nota se hizo antes de que las notas llevaran IVA y no se puede enviar')
-  const lines = note.details.map((d) => lineOf({
-    product: d.product, name: text(d.product.name, 300), quantity: Number(d.quantity), price: Number(d.price), tax: round2(d.tax)
+  const lines = withContract(note.details, note.invoice.aiu).map((d) => lineOf({
+    product: d.product, name: text(d.product.name, 300), quantity: Number(d.quantity), price: Number(d.price), tax: round2(d.tax),
+    taxKind: d.taxKind, taxPercent: d.taxPercent, note: d.note
   }))
   const whole = lines.reduce((s, l) => s + l.net + l.tax, 0) >= Number(note.invoice.orderTotalAfterTax) - Number(note.invoice.orderTotalDesc) - 1
   return {
@@ -142,7 +156,7 @@ export async function debitNoteSource(db, note, supplier, reference, now) {
     const net = round2(Number(d.quantity) * Number(d.price))
     return lineOf({
       product: d.product, name: text(d.description, 300) ?? 'Cobro adicional', code: `ND${note.id}`,
-      quantity: Number(d.quantity), price: Number(d.price), tax: round2((net * Number(d.taxPercent ?? 0)) / 100), excluded: true
+      quantity: Number(d.quantity), price: Number(d.price), tax: round2((net * Number(d.taxPercent ?? 0)) / 100), excluded: true, taxKind: d.taxKind, taxPercent: d.taxPercent
     })
   })
   const words = `${note.concept ?? ''} ${note.reason}`

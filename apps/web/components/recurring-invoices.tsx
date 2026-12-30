@@ -11,11 +11,13 @@ import { MobileBottomNav } from "@/components/mobile-bottom-nav"
 import { FIELD, LABEL, SelectField } from "@/components/party-fields"
 import { emptyLine, itemsOf, LineItems, linesFrom, Totals, totalsOf, type Line, type Product } from "@/components/sales-document-form"
 import { SearchPicker } from "@/components/search-picker"
+import { AiuFields } from "@/components/tax-fields"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { WithholdingFields, WithholdingTotals } from "@/components/withholding-fields"
 import { apiJson } from "@/lib/api-client"
 import { formatDay, today } from "@/lib/dates"
+import { aiuForm, taxLabel, taxRows, type AiuForm, type SavedAiu, type TaxKind } from "@/lib/tax"
 import { PAYMENT_TERMS, pesos, termLabel, units, type DocOptions } from "@/lib/sales-documents"
 
 const PRIMARY = "bg-[hsl(209,79%,27%)] hover:bg-[hsl(209,79%,32%)] text-white"
@@ -27,13 +29,13 @@ const FREQUENCIES: [string, string][] = [
 const frequencyLabel = (f: string) => FREQUENCIES.find(([v]) => v === f)?.[1] ?? f
 const INVOICE_STATUS: Record<string, string> = { PENDING: "Pendiente", PARTIAL: "Abonada", PAID: "Pagada", OVERDUE: "Vencida", CANCELLED: "Anulada" }
 
-type Item = { productId: string; name: string; description: string | null; quantity: number; price: number; discount: number; taxPercent: number | null }
+type Item = { productId: string; name: string; description: string | null; quantity: number; price: number; discount: number; taxKind?: TaxKind; taxPercent: number | null }
 type Recurring = {
   id: string; name: string; active: boolean; finished: boolean; frequency: string; nextRunAt: string; endsAt: string | null
   lastRunAt: string | null; lastError: string | null; runCount: number; orderPrefix: string; sellerId: string | null
   customerId: string | null; orderReceiverName: string; orderReceiverNit: string; paymentTermDays: number
   reteFuentePercent: number | null; reteIcaPercent: number | null; reteIvaPercent: number | null
-  note: string | null; items: Item[]; total: number; user: { name: string } | null
+  note: string | null; items: Item[]; aiu: Omit<SavedAiu, "base" | "inputs"> | null; total: number; user: { name: string } | null
   generatedInvoices?: { id: number; orderPrefix: string; orderId: number; orderDate: string; status: string; orderTotalAmountDue: string; orderTotalAfterTax: string }[]
 }
 type Customer = { id: string; name: string; nit: string | null; active: boolean }
@@ -174,8 +176,7 @@ function Detail({ id, onBack }: { id: string; onBack: () => void }) {
   }, onBack)
 
   const invoices = r.generatedInvoices ?? []
-  const base = r.items.reduce((s, i) => s + i.price * i.quantity - i.discount, 0)
-  const discount = r.items.reduce((s, i) => s + i.discount, 0)
+  const totals = totalsOf(linesFrom(r.items), aiuForm(r.aiu))
   const facts: [string, string][] = [
     ["Cliente", `${r.orderReceiverName} · ${r.orderReceiverNit}`], ["Cada cuánto", frequencyLabel(r.frequency)],
     ["Próxima factura", r.active ? formatDay(r.nextRunAt) : "—"], ["Hasta", r.endsAt ? formatDay(r.endsAt) : "Sin fecha final"],
@@ -208,16 +209,17 @@ function Detail({ id, onBack }: { id: string; onBack: () => void }) {
           <ul className="divide-y divide-gray-100 text-sm">
             {r.items.map((i, n) => (
               <li key={n} className="flex justify-between gap-4 py-3">
-                <span className="min-w-0"><b className="text-gray-900">{i.name}</b>{i.description && <span className="block text-gray-600 break-words">{i.description}</span>}<span className="block text-gray-600">{units(i.quantity)} × {pesos(i.price)} · IVA {i.taxPercent ?? 0}%{i.discount > 0 && ` · descuento ${pesos(i.discount)}`}</span></span>
+                <span className="min-w-0"><b className="text-gray-900">{i.name}</b>{i.description && <span className="block text-gray-600 break-words">{i.description}</span>}<span className="block text-gray-600">{units(i.quantity)} × {pesos(i.price)} · {taxLabel(r.aiu ? { taxKind: "NONE" } : i)}{i.discount > 0 && ` · descuento ${pesos(i.discount)}`}</span></span>
                 <b className="text-gray-900 whitespace-nowrap tabular-nums">{pesos(i.price * i.quantity - i.discount)}</b>
               </li>
             ))}
           </ul>
+          {r.aiu && <p className="mt-3 text-sm text-gray-700 border-t border-gray-100 pt-3">Contrato con AIU: {r.aiu.contract}</p>}
           {r.note && <p className="mt-3 text-sm text-gray-700 whitespace-pre-line border-t border-gray-100 pt-3">{r.note}</p>}
         </section>
         <section className={`${CARD} p-4 sm:p-5 h-fit`}>
-          <Totals subtotal={base + discount} discount={discount} tax={r.total - base} total={r.total} />
-          <WithholdingTotals base={base} tax={r.total - base} total={r.total} money={pesos} percents={{ retencion: String(r.reteFuentePercent ?? 0), reteica: String(r.reteIcaPercent ?? 0), reteiva: String(r.reteIvaPercent ?? 0) }} />
+          <Totals subtotal={totals.gross} discount={totals.discount} taxes={taxRows(totals)} total={totals.total} />
+          <WithholdingTotals base={totals.withholdingBase} tax={totals.iva} total={totals.total} money={pesos} percents={{ retencion: String(r.reteFuentePercent ?? 0), reteica: String(r.reteIcaPercent ?? 0), reteiva: String(r.reteIvaPercent ?? 0) }} />
         </section>
       </div>
       <section className={`${CARD} p-4 sm:p-5`}>
@@ -268,6 +270,7 @@ function Form({ current, onSaved, onCancel }: { current?: Recurring; onSaved: (r
     retencion: String(current?.reteFuentePercent ?? 0), reteica: String(current?.reteIcaPercent ?? 0), reteiva: String(current?.reteIvaPercent ?? 0),
   })
   const [lines, setLines] = useState<Line[]>(() => (current ? linesFrom(current.items) : [emptyLine()]))
+  const [aiu, setAiu] = useState<AiuForm | null>(() => aiuForm(current?.aiu))
   const [newCustomer, setNewCustomer] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
@@ -283,7 +286,7 @@ function Form({ current, onSaved, onCancel }: { current?: Recurring; onSaved: (r
   }, [])
 
   const customerOptions = useMemo(() => customers.map((c) => ({ id: c.id, label: c.name, detail: c.nit ?? undefined })), [customers])
-  const totals = totalsOf(lines)
+  const totals = totalsOf(lines, aiu)
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -294,7 +297,7 @@ function Form({ current, onSaved, onCancel }: { current?: Recurring; onSaved: (r
     try {
       const res = await apiJson(current ? `recurring-invoice-templates/${current.id}` : "recurring-invoice-templates", {
         method: current ? "PUT" : "POST",
-        body: JSON.stringify({ ...form, ...percents, paymentTermDays: Number(form.paymentTermDays), items }),
+        body: JSON.stringify({ ...form, ...percents, paymentTermDays: Number(form.paymentTermDays), items, aiu }),
       })
       toast.success("Factura recurrente guardada")
       onSaved(res.data)
@@ -336,7 +339,8 @@ function Form({ current, onSaved, onCancel }: { current?: Recurring; onSaved: (r
         <SelectField label="Vendedor (opcional)" value={form.sellerId} options={(options?.sellers ?? []).map((s) => [s.id, s.name])} empty="Sin vendedor" onChange={(sellerId) => set({ sellerId })} />
       </section>
 
-      <LineItems lines={lines} onChange={setLines} products={products} hint="Si escribes {mes} en el detalle o en las notas, cada factura pone el mes que cobra. Ej: Arriendo de {mes}." />
+      <LineItems lines={lines} onChange={setLines} products={products} untaxed={Boolean(aiu)} hint="Si escribes {mes} en el detalle o en las notas, cada factura pone el mes que cobra. Ej: Arriendo de {mes}." />
+      <AiuFields value={aiu} onChange={setAiu} totals={totals} />
 
       <section className={`${CARD} p-4 sm:p-5`}>
         <WithholdingFields value={{ ...percents, autoretencion: "" }} withOwn={false} onChange={(key, v) => setPercents((p) => ({ ...p, [key]: v }))} />
@@ -347,8 +351,8 @@ function Form({ current, onSaved, onCancel }: { current?: Recurring; onSaved: (r
           <textarea id="rec-note" rows={4} maxLength={2000} value={form.note} onChange={(e) => set({ note: e.target.value })} className={`${FIELD} h-auto py-2.5`} />
         </section>
         <section className={`${CARD} p-4 sm:p-5`}>
-          <Totals subtotal={totals.gross} discount={totals.discount} tax={totals.tax} total={totals.total} />
-          <WithholdingTotals base={totals.gross - totals.discount} tax={totals.tax} total={totals.total} percents={percents} money={pesos} />
+          <Totals subtotal={totals.gross} discount={totals.discount} taxes={taxRows(totals)} total={totals.total} />
+          <WithholdingTotals base={totals.withholdingBase} tax={totals.iva} total={totals.total} percents={percents} money={pesos} />
         </section>
       </div>
 

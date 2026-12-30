@@ -1,5 +1,9 @@
+import { Prisma } from '../../generated/tenant/index.js'
+import { readAiu, splitAiu } from '../../lib/aiu.js'
 import { toBusinessDay } from '../../lib/dates.js'
+import { lineTax, taxOf } from '../../lib/tax.js'
 import { withholdingPercents } from '../../lib/withholdings.js'
+import { round2 } from '../accounting/journalEntry.service.js'
 import { buildLines, PAYMENT_FORMS, termDays, totalsOf } from '../salesDocuments/salesDocument.service.js'
 
 const MONTHS = { MONTHLY: 1, BIMONTHLY: 2, QUARTERLY: 3, SEMIANNUAL: 6, YEARLY: 12 }
@@ -49,7 +53,10 @@ async function readTemplate(db, body, current) {
 
   const days = termDays(body.paymentTermDays)
   const percents = withholdingPercents(body)
-  const lines = await buildLines(db, body.items)
+  // Con AIU se guarda el costo directo: los renglones los calcula cada factura.
+  const aiu = readAiu(body.aiu)
+  const { lines } = await buildLines(db, body.items)
+  if (aiu) splitAiu(lines, aiu) // avisa ahora si el valor no da para un AIU
   // El día pactado solo cambia si se cambia la fecha: una plantilla del 31 que
   // va en 28 de febrero no se queda en 28 por editarle el precio.
   const dayOfMonth = unchanged && current.frequency === body.frequency ? current.dayOfMonth : Number(next.slice(8))
@@ -61,7 +68,8 @@ async function readTemplate(db, body, current) {
     plazoPago: String(days), paymentForms: PAYMENT_FORMS[days],
     reteFuentePercent: percents.retefuente, reteIcaPercent: percents.reteica, reteIvaPercent: percents.reteiva,
     note: text(body.note, 2000) || null,
-    items: lines.map(({ productId, name: label, description, quantity, price, discount, taxPercent }) => ({ productId, name: label, description, quantity, price, discount, taxPercent }))
+    items: lines.map(({ productId, name: label, description, quantity, price, discount, taxKind, taxPercent }) => ({ productId, name: label, description, quantity, price, discount, taxKind, taxPercent })),
+    aiu: aiu ?? Prisma.DbNull
   }
 }
 
@@ -69,16 +77,19 @@ async function readTemplate(db, body, current) {
 export const linesOf = (template) => template.items.map((i) => ({
   productId: i.productId, name: i.name ?? i.itemName ?? '', description: i.description ?? null,
   quantity: Number(i.quantity ?? i.orderItemQuantity ?? 0), price: Number(i.price ?? i.orderItemPrice ?? 0),
-  discount: Number(i.discount ?? i.orderItemDesc ?? 0), taxPercent: i.taxPercent ?? null
+  discount: Number(i.discount ?? i.orderItemDesc ?? 0), taxKind: i.taxKind, taxPercent: i.taxPercent ?? null
 }))
 
 function present(template) {
   const items = linesOf(template)
-  const amounts = items.map((i) => ({ ...i, tax: Math.round((i.price * i.quantity - i.discount) * Number(i.taxPercent ?? 0)) / 100, total: 0 }))
-  const { subtotal, discount, tax } = totalsOf(amounts)
+  const taxed = template.aiu ? splitAiu(items, template.aiu) : null
+  const amounts = taxed
+    ? [...taxed.direct.map((l) => ({ ...l, tax: 0 })), ...taxed.extras]
+    : items.map((i) => ({ ...i, tax: lineTax(round2(i.price * i.quantity) - i.discount, taxOf(null, { taxKind: i.taxKind, taxPercent: i.taxPercent ?? 0 }).taxPercent) }))
+  const { subtotal, discount, tax } = totalsOf(amounts.map((l) => ({ ...l, total: 0 })))
   return {
     ...template, items, nextRunAt: dayOf(template.nextRunAt), endsAt: template.endsAt && dayOf(template.endsAt),
-    paymentTermDays: Number(template.plazoPago || 0), total: subtotal - discount + tax,
+    paymentTermDays: Number(template.plazoPago || 0), total: round2(subtotal - discount + tax),
     finished: !template.active && Boolean(template.endsAt) && template.nextRunAt > template.endsAt
   }
 }

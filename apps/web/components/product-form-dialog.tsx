@@ -8,7 +8,7 @@ import toast from "react-hot-toast"
 import { Briefcase, Package } from "lucide-react"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { apiJson } from "@/lib/api-client"
-import { taxRatesWith } from "@/lib/tax"
+import { readTax, TAX_CODES, taxCode, taxLabel, type TaxKind } from "@/lib/tax"
 
 export interface CatalogItem {
   id: string
@@ -21,6 +21,7 @@ export interface CatalogItem {
   unit?: string | null
   price: number
   cost?: number | null
+  taxKind?: TaxKind
   taxPercent?: number | null
   taxExcluded?: boolean
   stock: number
@@ -31,7 +32,7 @@ export interface CatalogItem {
 
 const EMPTY = {
   service: false, name: "", sku: "", price: "", stock: "", cost: "", category: "", brand: "", unit: "UND", barcode: "",
-  minStock: "", maxStock: "", allowsDecimals: false, taxPercent: "19", taxExcluded: false,
+  minStock: "", maxStock: "", allowsDecimals: false, tax: "19%", // «» sin definir, «excluded» excluido de IVA
 }
 type Form = typeof EMPTY
 type TextKey = { [K in keyof Form]: Form[K] extends string ? K : never }[keyof Form]
@@ -45,7 +46,7 @@ const formOf = (item: CatalogItem | null, service: boolean): Form => item
   ? {
       service: item.type === "SERVICE", name: item.name, sku: item.sku, price: text(item.price), stock: text(item.stock), cost: text(item.cost),
       category: text(item.category), brand: text(item.brand), unit: text(item.unit), barcode: text(item.barcode), minStock: text(item.minStock),
-      maxStock: text(item.maxStock), allowsDecimals: Boolean(item.allowsDecimals), taxPercent: text(item.taxPercent), taxExcluded: Boolean(item.taxExcluded),
+      maxStock: text(item.maxStock), allowsDecimals: Boolean(item.allowsDecimals), tax: item.taxExcluded ? "excluded" : item.taxPercent == null ? "" : taxCode(item),
     }
   : { ...EMPTY, service, unit: service ? "Hora" : "UND" }
 
@@ -79,7 +80,7 @@ export function ProductFormDialog({ open, item, startAsService = false, chooseTy
         body: JSON.stringify({
           type: service ? "SERVICE" : item && item.type !== "SERVICE" ? item.type : "PRODUCT",
           name: form.name.trim(), sku: form.sku.trim(), price: Number(form.price), cost: Number(form.cost) || 0,
-          taxPercent: form.taxPercent === "" ? null : Number(form.taxPercent), taxExcluded: form.taxExcluded,
+          ...(form.tax === "" ? { taxKind: "IVA", taxPercent: null } : readTax(form.tax === "excluded" ? "0%" : form.tax)), taxExcluded: form.tax === "excluded",
           category: form.category.trim() || null, unit: form.unit.trim() || (service ? "Servicio" : "UND"),
           ...(service ? {} : {
             stock: Number(form.stock) || 0, brand: form.brand.trim() || null, barcode: form.barcode.trim() || null,
@@ -136,7 +137,7 @@ export function ProductFormDialog({ open, item, startAsService = false, chooseTy
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
               <div className="sm:col-span-2">{field("name", "Nombre", { required: true, placeholder: service ? "Ej: Mantenimiento de aire acondicionado" : "Ej: Camiseta básica negra" })}</div>
               {field("sku", "SKU / Referencia", { required: true, placeholder: service ? "SER-001" : "TSH-001" })}
-              {field("price", "Precio de venta (sin IVA)", { ...money, required: true })}
+              {field("price", "Precio de venta (sin impuesto)", { ...money, required: true })}
               {service ? (
                 <>
                   {field("unit", "Se cobra por", { list: "service-units", placeholder: "Hora, día, mes…" })}
@@ -145,15 +146,15 @@ export function ProductFormDialog({ open, item, startAsService = false, chooseTy
               ) : field("stock", item ? "Stock actual" : "Stock inicial", { type: "number", min: "0", step: form.allowsDecimals ? "0.01" : "1", required: true, placeholder: "0" })}
 
               <div className="space-y-1.5">
-                <label htmlFor="product-tax" className={LABEL}>IVA</label>
-                <select id="product-tax" value={form.taxPercent === "0" && form.taxExcluded ? "excluded" : form.taxPercent} className={FIELD}
-                  onChange={(e) => set({ taxPercent: e.target.value === "excluded" ? "0" : e.target.value, taxExcluded: e.target.value === "excluded" })}>
-                  {form.taxPercent === "" && <option value="">Sin definir (POS y compras usan 19 %)</option>}
-                  {taxRatesWith(form.taxPercent === "" ? null : Number(form.taxPercent)).map((r) => (
-                    <option key={r} value={String(r)}>{r === 0 ? "0 % (exento)" : `${r} %`}</option>
+                <label htmlFor="product-tax" className={LABEL}>Impuesto</label>
+                <select id="product-tax" value={form.tax} className={FIELD} onChange={(e) => set({ tax: e.target.value })}>
+                  {form.tax === "" && <option value="">Sin definir (POS y compras usan IVA 19 %)</option>}
+                  {[...(["", "excluded", ...TAX_CODES].includes(form.tax) ? [] : [form.tax]), ...TAX_CODES].map((code) => (
+                    <option key={code} value={code}>{taxLabel(readTax(code))}{code === "0%" ? " (exento)" : code === "INC 8%" ? " (restaurantes)" : ""}</option>
                   ))}
                   <option value="excluded">Excluido de IVA</option>
                 </select>
+                {form.tax.startsWith("INC") && <p className="text-xs text-gray-600 ml-1">El impuesto al consumo no se mezcla con el IVA: sale aparte en la factura y va a su propia cuenta.</p>}
               </div>
               {field("cost", service ? "Lo que te cuesta prestarlo" : "Costo unitario", { ...money, placeholder: service ? "Opcional" : "0.00" })}
               {field("category", "Categoría", { placeholder: service ? "Ej: Mantenimiento" : "Ej: Empaques" })}

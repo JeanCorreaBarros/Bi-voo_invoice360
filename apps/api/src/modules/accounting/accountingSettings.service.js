@@ -2,6 +2,7 @@ const FIELDS = [
   'salesAccountId',
   'servicesAccountId',
   'salesTaxAccountId',
+  'consumptionTaxAccountId',
   'accountsReceivableAccountId',
   'inventoryAccountId',
   'costOfSalesAccountId',
@@ -27,6 +28,8 @@ export async function updateAccountingSettings(db, data) {
   for (const field of FIELDS) {
     if (data[field] !== undefined) update[field] = data[field] || null
   }
+
+  if (data.purchaseTaxToCost !== undefined) update.purchaseTaxToCost = Boolean(data.purchaseTaxToCost)
 
   return existing
     ? db.accountingSettings.update({ where: { id: existing.id }, data: update })

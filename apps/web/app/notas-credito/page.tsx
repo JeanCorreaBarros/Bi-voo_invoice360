@@ -4,6 +4,7 @@ import { NoteActions, type NoteDian } from "@/components/note-actions"
 import { InvoicePicker, type PickedInvoice } from "@/components/invoice-picker"
 import { useCan } from "@/lib/access"
 import { apiJson } from "@/lib/api-client"
+import { sumLines, taxRows, type TaxKind } from "@/lib/tax"
 import { useEffect, useState } from "react"
 import toast, { Toaster } from "react-hot-toast"
 import { Plus, FileMinus, X } from "lucide-react"
@@ -18,7 +19,7 @@ import {
 
 const apiBase = process.env.NEXT_PUBLIC_API_URL || "https://plasticoslc.com/api/"
 
-type Returnable = { productId: string; name: string; allowsDecimals: boolean; sold: number; returned: number; net: number; tax: number }
+type Returnable = { productId: string; name: string; allowsDecimals: boolean; sold: number; returned: number; net: number; tax: number; taxKind: TaxKind; aiu: boolean }
 type CreditNote = {
   id: number
   reason: string
@@ -64,8 +65,7 @@ function CreateDialog({ onCreated }: { onCreated: () => void }) {
   // Mismo cálculo de la API: lo devuelto hasta ahora menos lo devuelto antes.
   const share = (value: number, l: Returnable, quantity: number) =>
     Math.round((value * (l.returned + quantity)) / l.sold * 100) / 100 - Math.round((value * l.returned) / l.sold * 100) / 100
-  const subtotal = lines.reduce((s, l) => s + share(l.net, l, Number(l.quantity) || 0), 0)
-  const tax = lines.reduce((s, l) => s + share(l.tax, l, Number(l.quantity) || 0), 0)
+  const totals = sumLines(lines.map((l) => ({ net: share(l.net, l, Number(l.quantity) || 0), tax: share(l.tax, l, Number(l.quantity) || 0), taxKind: l.taxKind, taxPercent: 0 })))
   const available = (l: Returnable) => Math.round((l.sold - l.returned) * 100) / 100
   const overLimit = lines.some((l) => Number(l.quantity) > available(l))
 
@@ -108,12 +108,16 @@ function CreateDialog({ onCreated }: { onCreated: () => void }) {
         <DialogHeader>
           <DialogTitle>Nueva Nota Crédito</DialogTitle>
         </DialogHeader>
-        <div className="space-y-4">
+        <div className="min-w-0 space-y-4">
           <InvoicePicker value={invoice} onChange={setInvoice} />
 
           {invoiceId && lines.length > 0 && (
             <div className="space-y-2">
-              <Label className="text-[11px] font-bold text-gray-500 uppercase tracking-widest">Cantidad a devolver por ítem</Label>
+              <div className="flex items-center justify-between gap-2">
+                <Label className="text-[11px] font-bold text-gray-500 uppercase tracking-widest">Cantidad a devolver por ítem</Label>
+                <Button type="button" variant="outline" size="sm" onClick={() => setLines(lines.map((l) => ({ ...l, quantity: available(l) > 0 ? String(available(l)) : "" })))}>Devolver todo</Button>
+              </div>
+              {lines.some((l) => l.aiu) && <p className="text-xs text-gray-600">Es un contrato con AIU: si acreditas una parte, pon la misma proporción en el costo directo y en cada renglón del AIU (la mitad es 0,5).</p>}
               {lines.map((l, idx) => (
                 <div key={l.productId} className="flex items-center gap-2 text-sm">
                   <span className="flex-1 min-w-0">
@@ -134,9 +138,9 @@ function CreateDialog({ onCreated }: { onCreated: () => void }) {
                 </div>
               ))}
               <div className="rounded-xl bg-gray-50 p-3 text-sm text-gray-600 space-y-1">
-                <div className="flex justify-between"><span>Subtotal</span><span>{money(subtotal)}</span></div>
-                <div className="flex justify-between"><span>IVA</span><span>{money(tax)}</span></div>
-                <div className="flex justify-between font-bold text-gray-900"><span>Total a descontar</span><span>{money(subtotal + tax)}</span></div>
+                <div className="flex justify-between"><span>Subtotal</span><span>{money(totals.subtotal)}</span></div>
+                {taxRows(totals).map(([label, value]) => <div key={label} className="flex justify-between"><span>{label}</span><span>{money(value)}</span></div>)}
+                <div className="flex justify-between font-bold text-gray-900"><span>Total a descontar</span><span>{money(totals.total)}</span></div>
               </div>
             </div>
           )}
@@ -208,7 +212,7 @@ export default function NotasCreditoPage() {
               <table className="w-full">
                 <thead>
                   <tr className="bg-gray-50 border-b border-gray-100">
-                    {["Factura", "Cliente", "Motivo", "IVA", "Valor", "Fecha", "Usuario", ""].map((h) => (
+                    {["Factura", "Cliente", "Motivo", "Impuesto", "Valor", "Fecha", "Usuario", ""].map((h) => (
                       <th key={h} className="px-5 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider whitespace-nowrap">{h}</th>
                     ))}
                   </tr>

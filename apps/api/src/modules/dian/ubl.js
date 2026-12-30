@@ -4,7 +4,9 @@ import { signDocument } from './sign.js'
 import { DEPARTMENTS } from './departments.js'
 
 const DIAN_AGENCY = { schemeAgencyID: '195', schemeAgencyName: 'CO, DIAN (Dirección de Impuestos y Aduanas Nacionales)' }
-const TAXES = { IVA: ['01', 'IVA'], NONE: ['ZZ', 'No aplica'] }
+// Tablas 13.2.2 y 13.2.6.2 del Anexo Técnico 1.9.
+const TAXES = { IVA: ['01', 'IVA'], INC: ['04', 'INC'], BOTH: ['ZA', 'IVA e INC'], NONE: ['ZZ', 'No aplica'] }
+const AIU_OPERATION = '09'
 
 const KINDS = {
   INVOICE: { root: 'Invoice', line: 'InvoiceLine', quantity: 'InvoicedQuantity', total: 'LegalMonetaryTotal', operation: '10', profile: 'DIAN 2.1: Factura Electrónica de Venta' },
@@ -50,7 +52,7 @@ const taxParty = (party, withAddress) => el('cac:PartyTaxScheme', [
   identity('cbc:CompanyID', party),
   el('cbc:TaxLevelCode', party.responsibility),
   withAddress && address('cac:RegistrationAddress', party),
-  taxScheme(party.chargesIva ? TAXES.IVA : TAXES.NONE)
+  taxScheme(party.chargesConsumption ? (party.chargesIva ? TAXES.BOTH : TAXES.INC) : party.chargesIva ? TAXES.IVA : TAXES.NONE)
 ])
 
 function partyGroup(name, party, prefix) {
@@ -76,10 +78,10 @@ function partyGroup(name, party, prefix) {
   ])
 }
 
-const taxSubtotal = ({ base, tax, percent }) => el('cac:TaxSubtotal', [
+const taxSubtotal = ({ kind, base, tax, percent }) => el('cac:TaxSubtotal', [
   money('cbc:TaxableAmount', base),
   money('cbc:TaxAmount', tax),
-  el('cac:TaxCategory', [el('cbc:Percent', amount(percent)), taxScheme(TAXES.IVA)])
+  el('cac:TaxCategory', [el('cbc:Percent', amount(percent)), taxScheme(TAXES[kind])])
 ])
 const taxTotal = (groups) => el('cac:TaxTotal', [money('cbc:TaxAmount', groups.reduce((s, g) => s + g.tax, 0)), ...groups.map(taxSubtotal)])
 
@@ -102,9 +104,10 @@ const decimal = (value) => {
 function lineGroup(kind, line, index) {
   const names = KINDS[kind]
   const discount = line.discount > 0 && discountGroup('Descuento', line.discount, round2(line.net + line.discount))
-  const taxes = !line.excluded && taxTotal([{ base: line.net, tax: line.tax, percent: line.percent }])
+  const taxes = !line.excluded && taxTotal([{ kind: line.kind ?? 'IVA', base: line.net, tax: line.tax, percent: line.percent }])
   return el(`cac:${names.line}`, [
     el('cbc:ID', String(index + 1)),
+    line.note && el('cbc:Note', line.note),
     el(`cbc:${names.quantity}`, { unitCode: line.unit }, decimal(line.quantity)),
     money('cbc:LineExtensionAmount', line.net),
     ...(kind === 'INVOICE' ? [el('cbc:FreeOfChargeIndicator', 'false'), discount, taxes] : [taxes, discount]),
@@ -124,29 +127,33 @@ export function totalsOf(document) {
   const groups = new Map()
   for (const line of document.lines) {
     if (line.excluded) continue
-    const group = groups.get(line.percent) ?? { percent: line.percent, base: 0, tax: 0 }
+    const kind = line.kind ?? 'IVA'
+    const key = `${kind} ${line.percent}`
+    const group = groups.get(key) ?? { kind, percent: line.percent, base: 0, tax: 0 }
     group.base = round2(group.base + line.net)
     group.tax = round2(group.tax + line.tax)
-    groups.set(line.percent, group)
+    groups.set(key, group)
   }
   const net = round2(document.lines.reduce((s, l) => s + l.net, 0))
-  const iva = round2([...groups.values()].reduce((s, g) => s + g.tax, 0))
+  const taxOf = (kind) => round2([...groups.values()].filter((g) => g.kind === kind).reduce((s, g) => s + g.tax, 0))
+  const [iva, consumption] = [taxOf('IVA'), taxOf('INC')]
   const discount = round2(document.discount ?? 0)
   return {
-    groups: [...groups.values()], net, iva, discount,
+    groups: [...groups.values()], net, iva, consumption, discount,
     taxable: round2([...groups.values()].reduce((s, g) => s + g.base, 0)),
-    withTax: round2(net + iva),
-    total: round2(net + iva - discount)
+    withTax: round2(net + iva + consumption),
+    total: round2(net + iva + consumption - discount)
   }
 }
 
 /** Factura o nota firmada, lista para enviar. Devuelve también su CUFE o CUDE. */
 export function buildDocument(document, { software, signer }) {
-  const { kind, environment, number, date, time, supplier, customer, resolution, reference } = document
+  const { kind, environment, number, date, time, customer, resolution, reference } = document
   const names = KINDS[kind]
   const isNote = kind !== 'INVOICE'
   const totals = totalsOf(document)
-  const summary = { number, date, time, net: totals.net, iva: totals.iva, total: totals.total, supplierId: supplier.id, customerId: customer.id, environment }
+  const supplier = { ...document.supplier, chargesConsumption: totals.groups.some((g) => g.kind === 'INC') }
+  const summary = { number, date, time, net: totals.net, iva: totals.iva, consumption: totals.consumption, total: totals.total, supplierId: supplier.id, customerId: customer.id, environment }
   const uuid = uniqueCode({ ...summary, secret: isNote ? software.pin : resolution.technicalKey })
   const qr = qrText({ ...summary, uuid, isNote })
 
@@ -171,7 +178,7 @@ export function buildDocument(document, { software, signer }) {
 
   const body = [
     el('cbc:UBLVersionID', 'UBL 2.1'),
-    el('cbc:CustomizationID', names.operation),
+    el('cbc:CustomizationID', document.isAiu ? AIU_OPERATION : names.operation),
     el('cbc:ProfileID', names.profile),
     el('cbc:ProfileExecutionID', environmentCode(environment)),
     el('cbc:ID', number),
@@ -197,7 +204,8 @@ export function buildDocument(document, { software, signer }) {
       document.isCredit && el('cbc:PaymentDueDate', document.dueDate)
     ]),
     totals.discount > 0 && discountGroup('Descuento general', totals.discount, totals.net, '01'),
-    totals.groups.length > 0 && taxTotal(totals.groups),
+    // Un grupo por impuesto, con sus tarifas adentro (reglas FAS01a y FAS01b).
+    ...['IVA', 'INC'].map((tax) => totals.groups.filter((g) => g.kind === tax)).filter((g) => g.length).map(taxTotal),
     el(`cac:${names.total}`, [
       money('cbc:LineExtensionAmount', totals.net),
       money('cbc:TaxExclusiveAmount', totals.taxable),

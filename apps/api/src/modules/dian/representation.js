@@ -49,8 +49,8 @@ export async function renderNote(db, kind, id) {
     const quantity = Number(d.quantity)
     const net = Math.round(quantity * Number(d.price) * 100) / 100
     const tax = credit ? Number(d.tax ?? 0) : Math.round(net * Number(d.taxPercent ?? 0)) / 100
-    const taxPercent = credit ? (net > 0 ? Math.round((tax / net) * 100) : 0) : Number(d.taxPercent ?? 0)
-    return { name: credit ? d.product.name : d.description, quantity, price: Number(d.price), discount: 0, taxPercent, net, tax, total: net + tax }
+    const taxPercent = Number(d.taxPercent ?? (net > 0 ? Math.round((tax / net) * 100) : 0))
+    return { name: credit ? d.product.name : d.description, quantity, price: Number(d.price), discount: 0, taxPercent, taxKind: d.taxKind, net, tax, total: net + tax }
   })
   const sum = (key) => lines.reduce((s, l) => s + l[key], 0)
   const invoice = note.invoice

@@ -4,6 +4,7 @@ import { formatDay } from "@/lib/dates"
 import { useCan } from "@/lib/access"
 import { useState, useEffect, useCallback } from "react"
 import { type Invoice } from "@/lib/invoice-data"
+import { sumLines, taxRows } from "@/lib/tax"
 import { InvoiceDetail } from "./invoice-detail"
 import { Search, Filter, MoreVertical, ChevronDown, X, CreditCard } from "lucide-react"
 import { RegisterPaymentDialog } from "@/components/register-payment-dialog"
@@ -84,6 +85,10 @@ export function InvoiceList() {
             unitPrice: Number(detail.orderItemPrice || 0),
           })),
           subtotal: Number(inv.orderSubtotalBeforeTax || 0),
+          adjustments: [
+            ["Descuentos", -(inv.details || []).reduce((sum: number, d: any) => sum + Number(d.orderItemDesc || 0), 0)] as [string, number],
+            ...taxRows(sumLines((inv.details || []).map((d: any) => ({ net: 0, tax: Number(d.orderItemIva || 0), taxKind: d.taxKind, taxPercent: d.taxPercent })))),
+          ].filter(([, value]) => value !== 0),
           total: Number(inv.orderTotalAfterTax || 0),
           withheld: Number(inv.withheldAmount || 0),
           balanceDue: Math.max(0, Math.round((

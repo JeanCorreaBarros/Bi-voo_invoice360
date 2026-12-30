@@ -6,6 +6,7 @@ const DEFAULT_CODES = {
   salesAccountId: '413595', // Comercio al por Mayor y al por Menor
   servicesAccountId: '417005', // Actividades de Servicios
   salesTaxAccountId: '240810', // Impuesto a las Ventas por Pagar (IVA)
+  consumptionTaxAccountId: '249505', // Impuesto nacional al consumo por pagar
   accountsReceivableAccountId: '130505', // Clientes Nacionales
   inventoryAccountId: '143505', // Inventario de Mercancías
   costOfSalesAccountId: '613505', // Costo de Mercancía Vendida

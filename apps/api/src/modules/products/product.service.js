@@ -1,6 +1,6 @@
 import { parseStock, recordInitialStock } from '../../lib/stockConsumption.js'
 import { hasFraction } from '../../lib/quantity.js'
-import { parseTaxPercent } from '../../lib/tax.js'
+import { productTax } from '../../lib/tax.js'
 import { moveStockInTx } from './inventory.service.js'
 
 const TYPES = ['PRODUCT', 'SERVICE', 'RAW_MATERIAL', 'FINISHED_PRODUCT', 'KIT']
@@ -8,12 +8,15 @@ const TYPES = ['PRODUCT', 'SERVICE', 'RAW_MATERIAL', 'FINISHED_PRODUCT', 'KIT']
 // Un servicio no se guarda en bodega: ni existencia, ni mínimos, ni lotes.
 export const SERVICE_FIELDS = { minStock: 0, maxStock: null, tracksBatches: false }
 
-export async function createProduct(db, data, userId) {
+// Los renglones del AIU los crea el programa (src/lib/aiu.js): no se ven ni se editan.
+export const VISIBLE = { aiuConcept: null }
+
+export async function createProduct(db, { aiuConcept, ...data }, userId) {
   if (data.type !== undefined && !TYPES.includes(data.type)) throw new Error('Elige si es un producto o un servicio')
   if (data.type === 'SERVICE') data = { ...data, ...SERVICE_FIELDS, stock: 0 }
   const stock = parseStock(data.stock, data)
   return db.$transaction(async (tx) => {
-    const product = await tx.product.create({ data: { ...data, stock, taxPercent: parseTaxPercent(data.taxPercent) } })
+    const product = await tx.product.create({ data: { ...data, stock, ...productTax(data.taxKind, data.taxPercent) } })
     await recordInitialStock(tx, product, userId)
     return product
   })
@@ -23,8 +26,8 @@ export async function listProducts(db, { active } = {}) {
   return db.product.findMany({
     where:
       active === undefined
-        ? {}
-        : { active }
+        ? VISIBLE
+        : { active, ...VISIBLE }
   })
 }
 
@@ -45,7 +48,7 @@ async function checkTypeChange(db, product, type) {
 }
 
 // Editar producto
-export async function updateProduct(db, id, { stock, ...data }, userId) {
+export async function updateProduct(db, id, { stock, aiuConcept, ...data }, userId) {
   // Validar que exista
   const product = await db.product.findUnique({
     where: { id }
@@ -54,6 +57,8 @@ export async function updateProduct(db, id, { stock, ...data }, userId) {
   if (!product) {
     throw new Error('Producto no encontrado')
   }
+
+  if (product.aiuConcept) throw new Error('Este renglón lo maneja el programa para los contratos con AIU')
 
   const type = data.type ?? product.type
   if (!TYPES.includes(type)) throw new Error('Elige si es un producto o un servicio')
@@ -64,8 +69,10 @@ export async function updateProduct(db, id, { stock, ...data }, userId) {
     stock = product.type === 'SERVICE' ? undefined : 0
   }
 
-  if (data.taxPercent !== undefined) data.taxPercent = parseTaxPercent(data.taxPercent)
   if (data.taxExcluded !== undefined) data.taxExcluded = Boolean(data.taxExcluded)
+  if (data.taxPercent !== undefined || data.taxKind !== undefined) {
+    Object.assign(data, productTax(data.taxKind ?? product.taxKind, data.taxPercent !== undefined ? data.taxPercent : product.taxPercent))
+  }
 
   return db.$transaction(async (tx) => {
     if (data.allowsDecimals === false && product.allowsDecimals && hasFraction(stock ?? product.stock)) {

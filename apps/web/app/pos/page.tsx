@@ -5,7 +5,7 @@ import toast from "react-hot-toast"
 import { useAuth } from "@/lib/auth-context"
 import Link from "next/link"
 import { useCan } from "@/lib/access"
-import { sumLines } from "@/lib/tax"
+import { sumLines, taxRows } from "@/lib/tax"
 import { DashboardHeader } from "@/components/dashboard-header"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -159,6 +159,7 @@ export default function PosPage() {
           quantity: product.allowsDecimals && product.type === "PRODUCT" ? Math.min(1, product.stock) : 1,
           stock: product.stock,
           allowsDecimals: product.allowsDecimals,
+          taxKind: product.taxKind,
           taxPercent: product.taxPercent,
           type: product.type,
         },
@@ -198,7 +199,7 @@ export default function PosPage() {
   }
 
   const totals = useMemo(
-    () => sumLines(cart.map((l) => ({ net: l.price * l.quantity, taxPercent: l.taxPercent }))),
+    () => sumLines(cart.map((l) => ({ net: l.price * l.quantity, taxKind: l.taxKind, taxPercent: l.taxPercent }))),
     [cart]
   )
 
@@ -387,10 +388,12 @@ export default function PosPage() {
               <span>Subtotal</span>
               <span>{money(totals.subtotal)}</span>
             </div>
-            <div className="flex justify-between text-sm text-gray-500">
-              <span>IVA</span>
-              <span>{money(totals.iva)}</span>
-            </div>
+            {taxRows(totals).map(([label, value]) => (
+              <div key={label} className="flex justify-between text-sm text-gray-500">
+                <span>{label}</span>
+                <span>{money(value)}</span>
+              </div>
+            ))}
             <div className="flex justify-between font-bold text-gray-900 text-base pt-1">
               <span>Total</span>
               <span>{money(totals.total)}</span>

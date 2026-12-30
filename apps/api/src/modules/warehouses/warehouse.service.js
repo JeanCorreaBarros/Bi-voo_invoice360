@@ -36,7 +36,7 @@ export async function deactivateWarehouse(db, id) {
 export async function getStockByWarehouse(db) {
   const [warehouses, products, movements] = await Promise.all([
     db.warehouse.findMany({ orderBy: [{ isDefault: 'desc' }, { name: 'asc' }] }),
-    db.product.findMany({ where: { active: true }, select: { id: true, name: true, sku: true, unit: true } }),
+    db.product.findMany({ where: { active: true, aiuConcept: null }, select: { id: true, name: true, sku: true, unit: true } }),
     db.inventoryMovement.findMany({ select: { productId: true, warehouseId: true, type: true, quantity: true } })
   ])
 

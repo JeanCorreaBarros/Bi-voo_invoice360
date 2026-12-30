@@ -13,6 +13,7 @@ import { SalesDocumentForm, Totals } from "@/components/sales-document-form"
 import { SendDocumentDialog } from "@/components/send-invoice-dialog"
 import { Button } from "@/components/ui/button"
 import { useCan } from "@/lib/access"
+import { sumLines, taxLabel, taxRows } from "@/lib/tax"
 import { useAuth } from "@/lib/auth-context"
 import { sellsProducts } from "@/lib/nav-access"
 import { api, apiJson } from "@/lib/api-client"
@@ -226,7 +227,7 @@ function Detail({ id, onBack }: { id: string; onBack: () => void }) {
 
       <div className="flex flex-wrap gap-2">
         {usable && can("invoice.create") && <Button className={PRIMARY} onClick={() => setDialog("invoice")}><FileText className="h-4 w-4" /> Facturar</Button>}
-        {usable && doc.type !== "DELIVERY_NOTE" && sellsProducts(user) && can("deliveryNote.manage") && <Button variant="outline" onClick={() => setDialog("DELIVERY_NOTE")}><Truck className="h-4 w-4" /> Hacer remisión</Button>}
+        {usable && doc.type !== "DELIVERY_NOTE" && !doc.aiu && sellsProducts(user) && can("deliveryNote.manage") && <Button variant="outline" onClick={() => setDialog("DELIVERY_NOTE")}><Truck className="h-4 w-4" /> Hacer remisión</Button>}
         {usable && doc.type === "QUOTE" && manage && <Button variant="outline" onClick={() => setDialog("PROFORMA")}><FileText className="h-4 w-4" /> Pasar a prefactura</Button>}
         {answerable && doc.status !== "ACCEPTED" && <Button variant="outline" disabled={busy} onClick={() => answer("ACCEPTED")}><Check className="h-4 w-4" /> La aceptó</Button>}
         {answerable && doc.status !== "REJECTED" && <Button variant="outline" disabled={busy} onClick={() => answer("REJECTED")}><X className="h-4 w-4" /> La rechazó</Button>}
@@ -256,17 +257,18 @@ function Detail({ id, onBack }: { id: string; onBack: () => void }) {
                 <div className="min-w-0">
                   <p className="font-semibold text-gray-900">{l.name}</p>
                   {l.description && <p className="text-gray-700 break-words">{l.description}</p>}
-                  <p className="text-gray-600">{units(l.quantity)} × {pesos(l.price)}{Number(l.discount) > 0 && ` − ${pesos(l.discount)}`} · IVA {l.taxPercent}%</p>
+                  <p className="text-gray-600">{units(l.quantity)} × {pesos(l.price)}{Number(l.discount) > 0 && ` − ${pesos(l.discount)}`} · {taxLabel(l)}</p>
                   {showPending && <p className={l.pending > 0 ? "text-amber-800" : "text-emerald-800"}>{l.pending > 0 ? `Pendiente: ${units(l.pending)}` : "Completo"}</p>}
                 </div>
                 <span className="font-bold text-gray-900 whitespace-nowrap tabular-nums">{pesos(l.total)}</span>
               </div>
             ))}
           </section>
+          {doc.aiu && <section className={`${CARD} p-4 sm:p-5 text-sm`}><h2 className="font-bold text-gray-900 mb-1">Contrato con AIU</h2><p className="text-gray-800 break-words">{doc.aiu.contract}</p></section>}
           {doc.note && <section className={`${CARD} p-4 sm:p-5 text-sm`}><h2 className="font-bold text-gray-900 mb-1">Notas</h2><p className="text-gray-800 whitespace-pre-wrap break-words">{doc.note}</p></section>}
         </div>
         <div className="space-y-5">
-          <section className={`${CARD} p-4 sm:p-5`}><Totals {...doc} /></section>
+          <section className={`${CARD} p-4 sm:p-5`}><Totals {...doc} taxes={taxRows(sumLines(doc.lines.map((l) => ({ net: 0, tax: Number(l.tax), taxKind: l.taxKind, taxPercent: l.taxPercent }))))} /></section>
           {(doc.source || doc.children.length > 0 || doc.invoices.length > 0) && (
             <section className={`${CARD} p-4 sm:p-5 text-sm`}>
               <h2 className="font-bold text-gray-900 mb-2">Documentos relacionados</h2>

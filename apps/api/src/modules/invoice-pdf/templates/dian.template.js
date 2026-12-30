@@ -1,4 +1,4 @@
-import { dianFooter, formatDate, formatMoney, paymentBlock, percent, withheldOf } from "./shared.js"
+import { dianFooter, formatDate, formatMoney, paymentBlock, percent, taxRows, withheldOf } from "./shared.js"
 
 export function dianTemplate(doc, invoice, logo, qrImage) {
 
@@ -148,7 +148,7 @@ export function dianTemplate(doc, invoice, logo, qrImage) {
     doc.text("Cant", 260, y, { width: 40, align: "right" });
     doc.text("Precio", 310, y, { width: 60, align: "right" });
     doc.text("Desc", 380, y, { width: 60, align: "right" });
-    doc.text("IVA", 450, y, { width: 60, align: "right" });
+    doc.text("Impuesto", 440, y, { width: 70, align: "right" });
     doc.text("Total", 510, y, { width: 60, align: "right" });
 
     y += 15;
@@ -227,7 +227,8 @@ export function dianTemplate(doc, invoice, logo, qrImage) {
 
   const totalConIva = subtotal - totalDescuentos + totalIva;
 
-  const { retefuente, reteica, reteiva, autoret } = withheldOf(invoice, subtotal - totalDescuentos, totalIva);
+  const taxes = taxRows(items);
+  const { retefuente, reteica, reteiva, autoret } = withheldOf(invoice, subtotal - totalDescuentos, taxes.iva);
 
   // La autorretención la paga la empresa: no baja lo que paga el cliente.
   const totalRetenciones = retefuente + reteica + reteiva;
@@ -245,10 +246,12 @@ export function dianTemplate(doc, invoice, logo, qrImage) {
   doc.text(`Descuentos: -$${formatMoney(totalDescuentos)}`, pageWidth - 220, y);
   y += 15;
 
-  doc.text(`IVA: $${formatMoney(totalIva)}`, pageWidth - 220, y);
-  y += 15;
+  for (const [label, value] of taxes.rows) {
+    doc.text(`${label}: $${formatMoney(value)}`, pageWidth - 220, y);
+    y += 15;
+  }
 
-  doc.text(`Total con IVA: $${formatMoney(totalConIva)}`, pageWidth - 220, y);
+  doc.text(`${taxes.totalLabel}: $${formatMoney(totalConIva)}`, pageWidth - 220, y);
   y += 15;
 
   if (retefuente > 0) {

@@ -1,5 +1,6 @@
 import PDFDocument from 'pdfkit'
-import { formatDate, formatMoney, paymentBlock } from '../invoice-pdf/templates/shared.js'
+import { aiuSummary } from '../../lib/aiu.js'
+import { formatDate, formatMoney, paymentBlock, taxRows } from '../invoice-pdf/templates/shared.js'
 import { addWatermark, companyLogo } from '../invoice-pdf/invoice-pdf.service.js'
 import { TYPES } from './salesDocument.service.js'
 
@@ -9,6 +10,9 @@ const WIDTH = 532
 const BOTTOM = 720
 
 export const termText = (days) => (days ? `Crédito ${days} días` : 'Contado')
+
+// «IVA 19%», «Cons. 8%» o una raya si no hace parte de la base (costo directo de un AIU).
+const taxLabel = (line) => (line.taxKind === 'NONE' ? '—' : line.taxKind === 'INC' ? `Cons. ${line.taxPercent}%` : `IVA ${line.taxPercent}%`)
 
 /** `withPrices: false` es la remisión que se entrega en bodega, sin valores. */
 export async function renderDocumentPDF(document, company, accounts, { withPrices = true, title, dian } = {}) {
@@ -70,7 +74,7 @@ export async function renderDocumentPDF(document, company, accounts, { withPrice
 
   // Productos
   const columns = withPrices
-    ? [['Producto', 50, 200], ['Cant', 252, 48], ['Precio', 302, 72], ['Desc', 376, 62], ['IVA', 440, 50], ['Total', 492, 72]]
+    ? [['Producto', 50, 200], ['Cant', 252, 48], ['Precio', 302, 72], ['Desc', 376, 62], ['Impuesto', 440, 50], ['Total', 492, 72]]
     : [['Producto', 50, 420], ['Cantidad', 472, 92]]
   const cells = (values, bold) => {
     doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(9)
@@ -93,7 +97,7 @@ export async function renderDocumentPDF(document, company, accounts, { withPrice
     room(height, true)
     const quantity = line.quantity.toLocaleString('es-CO', { maximumFractionDigits: 2 })
     cells(withPrices
-      ? [name, quantity, formatMoney(line.price), formatMoney(line.discount), `${line.taxPercent}%`, formatMoney(line.total)]
+      ? [name, quantity, formatMoney(line.price), formatMoney(line.discount), taxLabel(line), formatMoney(line.total)]
       : [name, quantity])
     y += height + 7
   }
@@ -109,9 +113,17 @@ export async function renderDocumentPDF(document, company, accounts, { withPrice
     }
     total('Subtotal', document.subtotal)
     if (Number(document.discount) > 0) total('Descuentos', document.discount, false, '-')
-    total('IVA', document.tax)
+    for (const [label, value] of taxRows(document.lines, { moneyOf: (l) => Number(l.tax) }).rows) total(label, value)
     total('Total', document.total, true)
     y += 6
+  }
+  if (withPrices && document.aiu) {
+    const taxable = document.lines.filter((l) => l.taxKind === 'IVA').reduce((s, l) => s + Number(l.price) * Number(l.quantity) - Number(l.discount), 0)
+    const note = `Contrato con AIU: ${aiuSummary(document.aiu, taxable)}`
+    doc.font('Helvetica').fontSize(9)
+    room(doc.heightOfString(note, { width: WIDTH }) + 10)
+    doc.text(note, LEFT, y, { width: WIDTH })
+    y = doc.y + 10
   }
   if (dian) {
     room(130)

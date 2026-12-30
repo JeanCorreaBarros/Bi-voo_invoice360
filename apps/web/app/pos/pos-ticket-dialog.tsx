@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { CheckCircle2, Printer, Plus } from "lucide-react"
 import type { PosCompanyInfo, SaleResult } from "./pos-types"
 import { money } from "./pos-types"
+import { sumLines, taxLabel, taxRows } from "@/lib/tax"
 
 const PAYMENT_LABELS: Record<string, string> = {
   CASH: "Efectivo",
@@ -32,15 +33,16 @@ export function PosTicketDialog({
   const { invoice, payments, change } = sale
 
   // Una línea por tarifa, sacada de lo que quedó en la factura.
-  const byRate = new Map<number, { percent: number; base: number; tax: number }>()
+  const byRate = new Map<string, { label: string; percent: number; base: number; tax: number }>()
   for (const d of invoice.details) {
     const base = Number(d.orderItemPrice) * Number(d.orderItemQuantity) - Number(d.orderItemDesc || 0)
     const tax = Number(d.orderItemIva || 0)
-    const percent = base > 0 ? Math.round((tax / base) * 100) : 0
-    const row = byRate.get(percent) ?? { percent, base: 0, tax: 0 }
+    const percent = d.taxPercent ?? (base > 0 ? Math.round((tax / base) * 100) : 0)
+    const label = percent === 0 ? "Sin IVA" : taxLabel({ taxKind: d.taxKind, taxPercent: percent })
+    const row = byRate.get(label) ?? { label, percent, base: 0, tax: 0 }
     row.base += base
     row.tax += tax
-    byRate.set(percent, row)
+    byRate.set(label, row)
   }
   const taxes = [...byRate.values()].sort((a, b) => b.percent - a.percent)
 
@@ -103,10 +105,12 @@ export function PosTicketDialog({
               <span>Descuentos</span>
               <span>{money(0)}</span>
             </div>
-            <div className="flex justify-between">
-              <span>IVA</span>
-              <span>{money(invoice.orderTotalTax)}</span>
-            </div>
+            {taxRows(sumLines(invoice.details.map((d) => ({ net: 0, tax: Number(d.orderItemIva || 0), taxKind: d.taxKind, taxPercent: d.taxPercent })))).map(([label, value]) => (
+              <div key={label} className="flex justify-between">
+                <span>{label}</span>
+                <span>{money(value)}</span>
+              </div>
+            ))}
             <div className="flex justify-between font-bold text-sm border-t border-dashed border-gray-400 pt-1">
               <span>Total</span>
               <span>{money(invoice.orderTotalAmountDue)}</span>
@@ -122,8 +126,8 @@ export function PosTicketDialog({
               <span>Vlr. Impto</span>
             </div>
             {taxes.map((t) => (
-              <div key={t.percent} className="flex justify-between text-[11px]">
-                <span>{t.percent === 0 ? "Sin IVA" : `IVA ${t.percent}%`}</span>
+              <div key={t.label} className="flex justify-between text-[11px]">
+                <span>{t.label}</span>
                 <span>{money(t.base)}</span>
                 <span>{money(t.tax)}</span>
               </div>

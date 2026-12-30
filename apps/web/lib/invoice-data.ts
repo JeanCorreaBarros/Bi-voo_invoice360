@@ -19,6 +19,8 @@ export interface Invoice {
   dueDate?: string
   lineItems: InvoiceLineItem[]
   subtotal: number
+  /** Descuentos de las líneas, IVA y consumo: lo que explica el paso de subtotal a total. */
+  adjustments?: [string, number][]
   total: number
   balanceDue: number
   withheld?: number

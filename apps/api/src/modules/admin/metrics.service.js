@@ -42,7 +42,7 @@ async function getTenantUsage(companyId) {
       db.user.count({ where: { active: true } }),
       db.invoice.count({ where: { openingBalanceId: null } }),
       db.customer.count(),
-      db.product.count(),
+      db.product.count({ where: { aiuConcept: null } }),
       db.invoice.findFirst({ orderBy: { createdAt: 'desc' }, select: { createdAt: true } })
     ])
 

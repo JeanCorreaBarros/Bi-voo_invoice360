@@ -3,6 +3,8 @@ import { parseQuantity } from '../../lib/quantity.js'
 import { causeCreditNote } from '../../lib/accountingHooks.js'
 import { settledStatus } from '../invoices/invoiceStatus.js'
 import { withholdingAmounts, withholdingPercents } from '../../lib/withholdings.js'
+import { consumptionOf } from '../../lib/tax.js'
+import { withholdingBase } from '../../lib/aiu.js'
 import { round2 } from '../accounting/journalEntry.service.js'
 
 // Lo vendido por producto en la factura, con su descuento e IVA reales. Los
@@ -11,10 +13,11 @@ function soldByProduct(invoice) {
   const sold = new Map()
   for (const d of invoice.details) {
     if (!d.productId) continue
-    const line = sold.get(d.productId) ?? { product: d.product, quantity: 0, net: 0, tax: 0 }
+    const line = sold.get(d.productId) ?? { product: d.product, quantity: 0, net: 0, tax: 0, taxKind: d.taxKind, taxPercent: d.taxPercent }
     line.quantity += Number(d.orderItemQuantity)
     line.net += Number(d.orderItemPrice) * Number(d.orderItemQuantity) - Number(d.orderItemDesc || 0)
     line.tax += Number(d.orderItemIva || 0)
+    if (d.taxPercent !== line.taxPercent) line.taxPercent = null // dos tarifas del mismo producto
     sold.set(d.productId, line)
   }
   return sold
@@ -57,7 +60,9 @@ export async function getReturnable(db, invoiceId) {
     sold: round2(l.quantity),
     returned: returnedOf(invoice, productId),
     net: l.net * factor,
-    tax: l.tax
+    tax: l.tax,
+    taxKind: l.taxKind ?? 'IVA',
+    aiu: Boolean(l.product.aiuConcept)
   }))
 }
 
@@ -91,7 +96,7 @@ export async function createCreditNote(db, data, userId) {
 
     const lines = []
     for (const [productId, quantity] of requested) {
-      const { product, quantity: total, net, tax } = sold.get(productId)
+      const { product, quantity: total, net, tax, taxKind, taxPercent } = sold.get(productId)
       const before = returnedOf(invoice, productId)
       const available = round2(total - before)
       if (quantity > available) {
@@ -102,17 +107,21 @@ export async function createCreditNote(db, data, userId) {
       const upTo = (value, q) => round2((value * q) / total)
       const lineNet = round2(upTo(net * discountFactor, before + quantity) - upTo(net * discountFactor, before))
       const lineTax = round2(upTo(tax, before + quantity) - upTo(tax, before))
-      lines.push({ product, quantity, net: lineNet, tax: lineTax })
+      lines.push({ product, quantity, net: lineNet, tax: lineTax, taxKind, taxPercent })
     }
 
     const subtotal = round2(lines.reduce((sum, l) => sum + l.net, 0))
     const tax = round2(lines.reduce((sum, l) => sum + l.tax, 0))
+    const consumption = consumptionOf(lines)
+    // En los contratos del 462-1 lo retenido se calculó solo sobre el AIU.
+    const aiuPart = round2(lines.filter((l) => l.product.aiuConcept).reduce((sum, l) => sum + l.net, 0))
+    const withheldBase = withholdingBase(invoice.aiu && { ...invoice.aiu, base: aiuPart }, subtotal)
     const due = Number(invoice.orderTotalAmountDue ?? invoice.orderTotalAfterTax)
     // Lo que el cliente había retenido por esta parte también se devuelve: la
     // nota vale completa, pero la cartera solo baja lo que se le iba a cobrar.
     const wasWithheld = Number(invoice.withheldAmount)
     const withheld = wasWithheld > 0
-      ? capWithheld(withholdingAmounts(withholdingPercents(invoice), { base: subtotal, tax }), wasWithheld, isEverythingReturned(invoice, sold, requested))
+      ? capWithheld(withholdingAmounts(withholdingPercents(invoice), { base: withheldBase, tax: round2(tax - consumption) }), wasWithheld, isEverythingReturned(invoice, sold, requested))
       : { total: 0 }
     const amount = Math.min(round2(subtotal + tax), round2(Math.max(0, due) + withheld.total))
     if (amount <= 0) throw new Error('La factura ya no tiene valor por acreditar')
@@ -123,13 +132,16 @@ export async function createCreditNote(db, data, userId) {
         reason: data.reason.trim(),
         amount,
         tax,
+        consumptionTax: consumption,
         createdBy: userId || undefined,
         details: {
           create: lines.map((l) => ({
             productId: l.product.id,
             quantity: l.quantity,
             price: l.net / l.quantity,
-            tax: l.tax
+            tax: l.tax,
+            taxKind: l.taxKind,
+            taxPercent: l.taxPercent
           }))
         }
       }
@@ -166,6 +178,7 @@ export async function createCreditNote(db, data, userId) {
       userId,
       amount,
       tax: Math.min(tax, amount),
+      consumption: Math.min(consumption, tax, amount),
       servicesShare: subtotal > 0 ? lines.filter((l) => l.product.type === 'SERVICE').reduce((sum, l) => sum + l.net, 0) / subtotal : 0,
       withheld,
       costShare: soldCost > 0 ? lines.reduce((sum, l) => sum + costOf(l.product, l.quantity), 0) / soldCost : 0

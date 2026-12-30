@@ -83,6 +83,7 @@ const PUC = [
   { code: '240801', name: 'Retención en la Fuente', type: 'LIABILITY', nature: 'CREDIT', level: 3, parentCode: '24', allowsEntries: true },
   { code: '240810', name: 'Impuesto a las Ventas por Pagar (IVA)', type: 'LIABILITY', nature: 'CREDIT', level: 3, parentCode: '24', allowsEntries: true },
   { code: '240815', name: 'Impuesto de Industria y Comercio', type: 'LIABILITY', nature: 'CREDIT', level: 3, parentCode: '24', allowsEntries: true },
+  { code: '249505', name: 'Impuesto Nacional al Consumo por Pagar', type: 'LIABILITY', nature: 'CREDIT', level: 3, parentCode: '24', allowsEntries: true },
   { code: '247005', name: 'De Renta y Complementarios', type: 'LIABILITY', nature: 'CREDIT', level: 3, parentCode: '24', allowsEntries: true },
 
   { code: '25', name: 'Obligaciones Laborales', type: 'LIABILITY', nature: 'CREDIT', level: 2, parentCode: '2', allowsEntries: false },

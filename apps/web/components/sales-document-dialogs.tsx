@@ -62,7 +62,7 @@ export function ConvertDialog({ doc, to, onClose, onDone }: { doc: SalesDoc; to:
   return (
     <ActionDialog
       open={open} title={`Pasar ${doc.code} a ${DOC_INFO[type].name.toLowerCase()}`} action={`Crear ${DOC_INFO[type].name.toLowerCase()}`}
-      about={type === "DELIVERY_NOTE" ? "La mercancía sale del inventario al guardar. Si entregas por partes, escribe solo lo que sale hoy: el resto queda pendiente." : "Se copian los productos y precios. Si vas a cobrar solo una parte, cambia las cantidades: el resto queda pendiente."}
+      about={type === "DELIVERY_NOTE" ? "La mercancía sale del inventario al guardar. Si entregas por partes, escribe solo lo que sale hoy: el resto queda pendiente." : doc.aiu ? "Un contrato con AIU pasa completo. Para cobrar un avance de obra, haz una factura nueva por el valor del acta." : "Se copian los productos y precios. Si vas a cobrar solo una parte, cambia las cantidades: el resto queda pendiente."}
       onClose={onClose}
       onSubmit={async () => {
         const res = await apiJson(`sales-documents/${doc.id}/convert`, {
@@ -73,7 +73,7 @@ export function ConvertDialog({ doc, to, onClose, onDone }: { doc: SalesDoc; to:
         onDone(res.data)
       }}
     >
-      <div className="space-y-3">
+      {!doc.aiu && <div className="space-y-3">
         {pending.map((l) => (
           <div key={l.id} className="flex items-center gap-3">
             <label htmlFor={`c-${l.id}`} className="flex-1 min-w-0 text-sm text-gray-900">
@@ -83,7 +83,7 @@ export function ConvertDialog({ doc, to, onClose, onDone }: { doc: SalesDoc; to:
             <input id={`c-${l.id}`} type="number" min="0" max={l.pending} step={l.product.allowsDecimals || l.product.type === "SERVICE" ? "0.01" : "1"} value={quantities[l.id] ?? ""} onChange={(e) => setQuantities({ ...quantities, [l.id]: e.target.value })} className={FIELD.replace("w-full", "w-28 shrink-0")} />
           </div>
         ))}
-      </div>
+      </div>}
       {type === "DELIVERY_NOTE" && <DeliveryFields value={{ ...delivery, warehouseId: delivery.warehouseId || options?.warehouses[0]?.id || "" }} onChange={(p) => setDelivery({ ...delivery, ...p })} warehouses={options?.warehouses ?? []} />}
     </ActionDialog>
   )

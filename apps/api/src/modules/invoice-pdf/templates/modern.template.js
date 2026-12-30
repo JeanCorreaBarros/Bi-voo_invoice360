@@ -1,4 +1,4 @@
-import { dianFooter, formatDate, formatMoney, paymentBlock, percent, withheldOf } from "./shared.js"
+import { dianFooter, formatDate, formatMoney, paymentBlock, percent, taxRows, withheldOf } from "./shared.js"
 
 export function modernTemplate(doc, invoice, logo, qrImage) {
 
@@ -149,7 +149,7 @@ export function modernTemplate(doc, invoice, logo, qrImage) {
     doc.text('Cant', 260, y + 7, { width: 40, align: 'right' })
     doc.text('Precio', 310, y + 7, { width: 60, align: 'right' })
     doc.text('Desc', 380, y + 7, { width: 60, align: 'right' })
-    doc.text('IVA', 450, y + 7, { width: 60, align: 'right' })
+    doc.text('Impuesto', 440, y + 7, { width: 70, align: 'right' })
     doc.text('Total', 510, y + 7, { width: 60, align: 'right' })
 
     y += 35
@@ -225,7 +225,8 @@ export function modernTemplate(doc, invoice, logo, qrImage) {
   const iva = totalIvaCalculado
   const totalConIva = subtotal - descuentos + iva
 
-  const { retefuente, reteica, reteiva, autoret } = withheldOf(invoice, subtotal - descuentos, iva)
+  const taxes = taxRows(invoice.details)
+  const { retefuente, reteica, reteiva, autoret } = withheldOf(invoice, subtotal - descuentos, taxes.iva)
 
   // La autorretención la paga la empresa: no baja lo que paga el cliente.
   const totalRetenciones = retefuente + reteica + reteiva
@@ -249,12 +250,12 @@ export function modernTemplate(doc, invoice, logo, qrImage) {
 
   row('Subtotal:', `$${formatMoney(subtotal)}`)
   row('Descuentos:', `-$${formatMoney(descuentos)}`)
-  row('IVA:', `$${formatMoney(iva)}`)
+  taxes.rows.forEach(([label, value]) => row(`${label}:`, `$${formatMoney(value)}`))
 
   doc.moveTo(340, ty).lineTo(565, ty).stroke('#e5e7eb')
   ty += 10
 
-  row('Total con IVA:', `$${formatMoney(totalConIva)}`)
+  row(`${taxes.totalLabel}:`, `$${formatMoney(totalConIva)}`)
 
 
   if (retefuente > 0) row(`Retefuente (${percent(invoice.retencion)}%):`, `-$${formatMoney(retefuente)}`)

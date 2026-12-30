@@ -6,12 +6,14 @@ import { convert, isBlank } from '../openingBalances/values.js'
 import { hasFraction } from '../../lib/quantity.js'
 import { recordInitialStock } from '../../lib/stockConsumption.js'
 import { SERVICE_FIELDS } from './product.service.js'
+import { productTax } from '../../lib/tax.js'
 
 // Importa artículos al catálogo desde Excel o CSV. A diferencia de Saldos
 // Iniciales, no pide fecha de corte ni toca la contabilidad: crea artículos y,
 // si se pide, actualiza los datos de los que ya existen (nunca su existencia).
 
 const TYPES = { producto: 'PRODUCT', servicio: 'SERVICE', 'materia prima': 'RAW_MATERIAL', 'producto terminado': 'FINISHED_PRODUCT' }
+const TAX_KINDS = { iva: 'IVA', consumo: 'INC', 'impuesto al consumo': 'INC', 'impoconsumo': 'INC', inc: 'INC' }
 const YES_NO = { si: true, s: true, x: true, no: false, n: false }
 
 export const FIELDS = [
@@ -19,7 +21,8 @@ export const FIELDS = [
   { key: 'name', label: 'Nombre', type: 'text', width: 40 },
   { key: 'price', label: 'Precio de venta', type: 'money', width: 16 },
   { key: 'cost', label: 'Costo unitario', type: 'money', width: 16 },
-  { key: 'taxPercent', label: 'IVA %', type: 'quantity', width: 10 },
+  { key: 'taxPercent', label: 'Impuesto %', type: 'quantity', width: 13 },
+  { key: 'taxKind', label: 'Tipo de impuesto', type: 'option', options: ['IVA', 'Consumo'], width: 17 },
   { key: 'stock', label: 'Existencia inicial', type: 'quantity', width: 16 },
   { key: 'unit', label: 'Unidad', type: 'text', width: 10 },
   { key: 'category', label: 'Categoría', type: 'text', width: 20 },
@@ -37,6 +40,7 @@ const COLUMN_NAMES = {
   name: ['nombre del articulo', 'nombre articulo', ...NAMES.inventory.name],
   price: [...NAMES.inventory.price, 'pvp', 'precio publico', 'valor'],
   taxPercent: ['iva', 'iva porcentaje', 'porcentaje iva', 'porcentaje de iva', 'tarifa iva', 'impuesto', 'tarifa'],
+  taxKind: ['tipo de impuesto', 'tipo impuesto', 'clase de impuesto'],
   brand: ['marca', 'fabricante'],
   barcode: ['codigo de barras', 'codigo barras', 'ean', 'barras'],
   minStock: ['stock minimo', 'minimo', 'existencia minima', 'cantidad minima'],
@@ -44,7 +48,7 @@ const COLUMN_NAMES = {
   description: ['descripcion larga', 'detalle', 'observaciones']
 }
 // Lo que se puede actualizar en un artículo que ya existe.
-const UPDATABLE = ['name', 'price', 'cost', 'taxPercent', 'unit', 'category', 'brand', 'barcode', 'minStock', 'maxStock', 'allowsDecimals', 'type', 'description']
+const UPDATABLE = ['name', 'price', 'cost', 'taxPercent', 'taxKind', 'unit', 'category', 'brand', 'barcode', 'minStock', 'maxStock', 'allowsDecimals', 'type', 'description']
 const TX_OPTIONS = { maxWait: 15000, timeout: 180000 }
 
 const lock = (tx) => tx.$executeRaw`SELECT pg_advisory_xact_lock(360361)`
@@ -120,13 +124,21 @@ function readRow(cells, mapping, decimal) {
       errors.push(`${f.label}: ${error.message}`)
     }
   }
-  for (const [key, options, label] of [['type', TYPES, 'Tipo'], ['allowsDecimals', YES_NO, 'Permite decimales']]) {
+  for (const [key, options, label] of [['type', TYPES, 'Tipo'], ['taxKind', TAX_KINDS, 'Tipo de impuesto'], ['allowsDecimals', YES_NO, 'Permite decimales']]) {
     if (values[key] === undefined) continue
     const known = options[normalizeText(values[key])]
     if (known === undefined) errors.push(`${label}: "${values[key]}" no es una opción`)
     values[key] = known
   }
+  // Consumo sin tarifa: 8 %, la de restaurantes y bares.
+  if (values.taxKind === 'INC' && values.taxPercent === undefined) values.taxPercent = 8
   return { values, errors }
+}
+
+function checkTax(values, current, errors) {
+  if (values.taxKind === undefined && values.taxPercent === undefined) return
+  try { productTax(values.taxKind ?? current?.taxKind, values.taxPercent ?? current?.taxPercent) }
+  catch (error) { errors.push(error.message) }
 }
 
 /** Compara el archivo con el catálogo. No guarda nada. */
@@ -177,6 +189,8 @@ export async function reviewFile(db, buffer, options = {}) {
     seen.set(key, line)
 
     const current = existing.get(key)
+    if (current?.aiuConcept) return { ...item, action: 'error', errors: ['Ese SKU lo usa el programa para los contratos con AIU'] }
+    checkTax(values, current, errors)
     const owner = values.barcode && (barcodes.get(values.barcode) ?? null)
     if (owner && owner !== current) errors.push(`El código de barras ya lo tiene ${owner.sku ?? `la fila ${owner.line}`}`)
     else if (values.barcode) barcodes.set(values.barcode, current ?? { line })

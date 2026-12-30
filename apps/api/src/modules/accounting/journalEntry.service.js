@@ -130,6 +130,8 @@ export async function createJournalEntryInTx(tx, { type, date, description, sour
   const entryDate = toEntryDate(date)
   await assertPeriodOpen(tx, entryDate)
 
+  // Dos ventas al tiempo tomarían el mismo consecutivo: la segunda espera.
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('journal-entry-number'))`
   const last = await tx.journalEntry.findFirst({
     where: { type },
     orderBy: { number: 'desc' }

@@ -45,6 +45,7 @@ export const getSalesSummary = async (req, res) => {
     res.json({
       totalVentas: Number(result._sum.orderTotalAfterTax || 0),
       totalImpuestos: Number(result._sum.orderTotalTax || 0),
+      totalConsumo: Number(result._sum.consumptionTax || 0),
       cantidadFacturas: result._count.id || 0
     })
 

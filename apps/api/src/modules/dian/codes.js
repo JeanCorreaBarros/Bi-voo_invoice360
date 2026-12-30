@@ -11,16 +11,16 @@ export const environmentCode = (environment) => (environment === 'PRODUCTION' ? 
  * CUFE de una factura (con la clave técnica de la numeración) o CUDE de una
  * nota (con el PIN del software). `date` y `time` son los del documento.
  */
-export const uniqueCode = ({ number, date, time, net, iva, total, supplierId, customerId, secret, environment }) =>
-  sha384(`${number}${date}${time}${amount(net)}01${amount(iva)}040.00030.00${amount(total)}${supplierId}${customerId}${secret}${environmentCode(environment)}`)
+export const uniqueCode = ({ number, date, time, net, iva, consumption = 0, total, supplierId, customerId, secret, environment }) =>
+  sha384(`${number}${date}${time}${amount(net)}01${amount(iva)}04${amount(consumption)}030.00${amount(total)}${supplierId}${customerId}${secret}${environmentCode(environment)}`)
 
 export const softwareSecurityCode = (softwareId, pin, number) => sha384(`${softwareId}${pin}${number}`)
 
 export const portalUrl = (environment, uuid) =>
   `https://catalogo-vpfe${environment === 'PRODUCTION' ? '' : '-hab'}.dian.gov.co/document/searchqr?documentkey=${uuid}`
 
-export const qrText = ({ number, date, time, net, iva, total, supplierId, customerId, uuid, environment, isNote }) => [
+export const qrText = ({ number, date, time, net, iva, consumption = 0, total, supplierId, customerId, uuid, environment, isNote }) => [
   `NumFac: ${number}`, `FecFac: ${date}`, `HorFac: ${time}`, `NitFac: ${supplierId}`, `DocAdq: ${customerId}`,
-  `ValFac: ${amount(net)}`, `ValIva: ${amount(iva)}`, 'ValOtroIm: 0.00', `ValTolFac: ${amount(total)}`,
+  `ValFac: ${amount(net)}`, `ValIva: ${amount(iva)}`, `ValOtroIm: ${amount(consumption)}`, `ValTolFac: ${amount(total)}`,
   `${isNote ? 'CUDE' : 'CUFE'}: ${uuid}`, `QRCode: ${portalUrl(environment, uuid)}`
 ].join('\n')

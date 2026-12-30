@@ -27,6 +27,7 @@ function buildInvoicePayload(source) {
     reteIvaPercent: source.reteIvaPercent || undefined,
     vencimiento: source.plazoPago || undefined,
     note: source.note || undefined,
+    aiu: source.aiu || undefined,
     items: source.items
   }
 }
@@ -63,8 +64,9 @@ export async function runTemplate(db, id, { now = new Date(), early = false } = 
       } : {}),
       orderDate: `${toBusinessDay()}T00:00:00.000Z`,
       note: withMonth(template.note) || undefined,
+      aiu: template.aiu ? { ...template.aiu, contract: withMonth(template.aiu.contract) } : undefined,
       items: linesOf(template).map((l) => ({
-        productId: l.productId, orderItemQuantity: l.quantity, orderItemPrice: l.price, orderItemDesc: l.discount, taxPercent: l.taxPercent ?? undefined,
+        productId: l.productId, orderItemQuantity: l.quantity, orderItemPrice: l.price, orderItemDesc: l.discount, taxKind: l.taxKind, taxPercent: l.taxPercent ?? undefined,
         descripcion: withMonth(l.description && l.name ? `${l.name}: ${l.description}` : l.description || '')
       }))
     })

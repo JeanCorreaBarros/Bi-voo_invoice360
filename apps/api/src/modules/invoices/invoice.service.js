@@ -1,11 +1,11 @@
+import { Prisma } from '../../generated/tenant/index.js'
 import { causeInvoiceSale } from '../../lib/accountingHooks.js'
 import { consumeStock, reverseInvoiceStock } from '../../lib/stockConsumption.js'
-import { parseQuantity } from '../../lib/quantity.js'
-import { taxPercentOf } from '../../lib/tax.js'
 import { resolutionText } from '../resolution/resolution.service.js'
 import { releaseInvoiceDocuments } from '../salesDocuments/progress.js'
-import { round2, voidEntriesOfDocument } from '../accounting/journalEntry.service.js'
-import { withholdingAmounts, withholdingPercents } from '../../lib/withholdings.js'
+import { voidEntriesOfDocument } from '../accounting/journalEntry.service.js'
+import { withholdingPercents } from '../../lib/withholdings.js'
+import { buildInvoiceLines, detailRows, invoiceTotals } from './invoiceLines.js'
 
 // Estos los pone el programa al registrar pagos, notas o anular: escogerlos a
 // mano dejaba facturas «pagadas» sin que el dinero quedara en ninguna parte.
@@ -14,37 +14,19 @@ const AUTOMATIC_STATUS = ['PAID', 'PARTIAL', 'CANCELLED']
 // Ya existe ante la DIAN: solo se corrige con notas.
 const isAtDian = (invoice) => ['PENDING', 'ACCEPTED', 'APPROVED', 'REGISTERED'].includes(invoice.dianStatus)
 
-// Un precio o total en 0 (un obsequio) es un valor, no un campo vacío.
-const isGiven = (value) => value !== undefined && value !== null && value !== ''
-
 // `createInvoice` abre su propia transacción; `createInvoiceCore` es la
 // misma lógica pero recibe un `tx` ya abierto, para poder componerla con
 // otras operaciones (pagos, turno de caja) dentro de UNA sola transacción
 // atómica — la usa el POS (pos.service.js) para que venta + pago + stock +
 // causación contable vivan o mueran juntos.
-// Lo que se escribe en la línea («Mantenimiento de marzo, sede norte») es lo
-// que sale en la factura. Vacío: el nombre del catálogo.
-const lineName = (item, product) => String(item.descripcion ?? '').trim().slice(0, 600) || product.name
-
-// Cuánto del subtotal es de servicios. El descuento general se reparte entre todo.
-function servicesPart(lines, subtotal) {
-  const net = (list) => list.reduce((sum, l) => sum + l.subtotal - l.itemDesc, 0)
-  const all = net(lines)
-  return all > 0 ? round2(subtotal * net(lines.filter((l) => l.product.type === 'SERVICE')) / all) : 0
-}
-
 export async function createInvoice(db, data) {
   return db.$transaction(async (tx) => createInvoiceCore(tx, data))
 }
 
 // `alreadyDelivered`: la mercancía salió antes con remisiones, así que esta
-// factura no toca inventario. Va aparte de `data` porque `data` llega del navegador.
-export async function createInvoiceCore(tx, data, { alreadyDelivered = false } = {}) {
-    let totalBeforeTax = 0
-    let totalTax = 0
-    let totalAfterTax = 0
-
-    const productsCache = []
+// factura no toca inventario. `savedAiu`: el AIU de la cotización que se factura.
+// Van aparte de `data` porque `data` llega del navegador.
+export async function createInvoiceCore(tx, data, { alreadyDelivered = false, savedAiu = null } = {}) {
 
     // 0️⃣ VALIDAR USUARIO (la conexión ya está scopeada a esta empresa)
     const user = await tx.user.findUnique({
@@ -64,76 +46,8 @@ export async function createInvoiceCore(tx, data, { alreadyDelivered = false } =
     }
 
     // 1️⃣ VALIDAR ITEMS Y CALCULAR
-    for (const item of data.items) {
-
-      const product = await tx.product.findUnique({
-        where: { id: item.productId }
-      })
-
-      if (!product)
-        throw new Error(`Producto no existe`)
-
-      // Usar orderItemQuantity si existe, sino quantity
-      const quantity = parseQuantity(item.orderItemQuantity || item.quantity, { product })
-
-      // Un KIT no lleva stock propio (se arma de sus componentes al
-      // vender, ver stockConsumption.js), así que su disponibilidad no se
-      // valida aquí contra `product.stock` — consumeStock() valida cada
-      // componente por separado más abajo.
-      if (!alreadyDelivered && product.type !== "SERVICE" && product.type !== "KIT") {
-        if (product.stock < quantity)
-          throw new Error(`Stock insuficiente para ${product.name}`)
-      }
-
-      // ✅ Usar valores del payload si vienen, sino recalcular
-      const price = Number(isGiven(item.orderItemPrice) ? item.orderItemPrice : product.price)
-      const subtotal = price * quantity
-      const itemDesc = Number(item.orderItemDesc ?? 0)
-      const iva = item.orderItemIva !== undefined ? Number(item.orderItemIva) : round2((subtotal - itemDesc) * taxPercentOf(product, item.taxPercent) / 100)
-      const total = Number(isGiven(item.orderItemFinalAmount) ? item.orderItemFinalAmount : subtotal + iva - itemDesc)
-
-      // ✅ VALIDAR DATOS ENVIADOS vs CALCULADOS
-      if (isGiven(item.orderItemFinalAmount)) {
-        const expectedTotal = subtotal + iva - itemDesc
-        const diff = Math.abs(expectedTotal - total)
-        if (diff > 0.01) {
-          throw new Error(
-            `Item ${item.itemName}: Total incorrecto. Enviaste ${total}, esperado ${expectedTotal.toFixed(2)}`
-          )
-        }
-      }
-
-      totalBeforeTax += subtotal
-      totalTax += iva
-      totalAfterTax += total
-
-      productsCache.push({
-        product,
-        name: lineName(item, product),
-        quantity: quantity,
-        price: price,
-        subtotal,
-        iva,
-        itemDesc,
-        total
-      })
-    }
-
-    // ===============================
-    // 🔹 DESCUENTOS Y RETENCIONES
-    // ===============================
-
-    const globalDiscount = Number(data.globalDiscount || 0)
-
-    // Base después de descuento
-    const taxableBase = totalBeforeTax - globalDiscount
-    const totalItemDesc = productsCache.reduce((sum, item) => sum + item.itemDesc, 0)
-
-    const percents = withholdingPercents(data)
-    const withheld = withholdingAmounts(percents, { base: taxableBase - totalItemDesc, tax: totalTax })
-
-    // Lo que el cliente paga de verdad
-    const grandTotal = round2(totalAfterTax - globalDiscount - withheld.total)
+    const { lines, aiu } = await buildInvoiceLines(tx, data, { alreadyDelivered, savedAiu })
+    const { columns, entry } = invoiceTotals(lines, { globalDiscount: Number(data.globalDiscount || 0), percents: withholdingPercents(data), aiu })
 
     // ===============================
     // 2️⃣ GENERAR CONSECUTIVO
@@ -193,19 +107,7 @@ export async function createInvoiceCore(tx, data, { alreadyDelivered = false } =
         autoretencion: data.autoretencion || 0,
 
         // 🔹 TOTALES
-        orderSubtotalBeforeTax: totalBeforeTax,
-        orderTotalBeforeTax: taxableBase,
-        orderTotalTax: totalTax,
-
-        orderTotalDesc: globalDiscount,
-
-        retencion: String(percents.retefuente),
-        reteica: percents.reteica,
-        reteiva: percents.reteiva,
-        withheldAmount: withheld.total,
-
-        orderTotalAfterTax: totalAfterTax,
-        orderTotalAmountDue: grandTotal,
+        ...columns,
 
         orderAmountPaid: 0, // lo suben los pagos (payment.service)
         dueDate: calculatedDueDate
@@ -217,24 +119,7 @@ export async function createInvoiceCore(tx, data, { alreadyDelivered = false } =
     // ===============================
 
 
-    await tx.invoiceDetail.createMany({
-      data: productsCache.map(item => ({
-        invoiceId: invoice.id,
-        orderPrefix: invoice.orderPrefix,
-        productId: item.product.id,
-
-        itemCode: item.product.sku,
-        reference: item.product.reference || "",
-        itemName: item.name,
-        descripcion: item.product.description || "",
-
-        orderItemQuantity: item.quantity,
-        orderItemPrice: item.price,
-        orderItemIva: item.iva,
-        orderItemDesc: item.itemDesc,
-        orderItemFinalAmount: item.total
-      }))
-    })
+    await tx.invoiceDetail.createMany({ data: detailRows(lines, invoice.id, invoice.orderPrefix) })
 
     // ===============================
     // 6️⃣ DESCONTAR STOCK + MOVIMIENTO
@@ -247,7 +132,7 @@ export async function createInvoiceCore(tx, data, { alreadyDelivered = false } =
       ? { id: data.warehouseId }
       : await tx.warehouse.findFirst({ where: { isDefault: true } })
 
-    for (const item of alreadyDelivered ? [] : productsCache) {
+    for (const item of alreadyDelivered ? [] : lines) {
       await consumeStock(tx, {
         productId: item.product.id,
         quantity: item.quantity,
@@ -263,20 +148,7 @@ export async function createInvoiceCore(tx, data, { alreadyDelivered = false } =
     // 6️⃣.5 CAUSACIÓN CONTABLE AUTOMÁTICA (si el evento está activo)
     // ===============================
 
-    const costOfGoods = productsCache
-      .filter((item) => item.product.type !== "SERVICE")
-      .reduce((sum, item) => sum + Number(item.product.cost || 0) * item.quantity, 0)
-
-    await causeInvoiceSale(tx, {
-      invoiceId: invoice.id,
-      date: orderDateObj,
-      userId: data.userId,
-      subtotal: round2(taxableBase - totalItemDesc),
-      services: servicesPart(productsCache, round2(taxableBase - totalItemDesc)),
-      tax: totalTax,
-      withheld,
-      costOfGoods
-    })
+    await causeInvoiceSale(tx, { invoiceId: invoice.id, date: orderDateObj, userId: data.userId, ...entry })
 
     // ===============================
     // 6️⃣ RETORNAR FACTURA COMPLETA
@@ -288,7 +160,8 @@ export async function createInvoiceCore(tx, data, { alreadyDelivered = false } =
         details: {
           include: {
             product: true
-          }
+          },
+          orderBy: { id: 'asc' }
         }
       }
     })
@@ -302,7 +175,7 @@ export async function updateInvoice(db, id, data) {
     // 1️⃣ BUSCAR FACTURA EXISTENTE
     const existing = await tx.invoice.findUnique({
       where: { id },
-      include: { details: true }
+      include: { details: { include: { product: { select: { aiuConcept: true } } } } }
     })
 
     if (!existing)
@@ -411,78 +284,13 @@ export async function updateInvoice(db, id, data) {
     // 4️⃣ RECALCULAR TODO
     // =====================================
 
-    let totalBeforeTax = 0
-    let totalTax = 0
-    let totalAfterTax = 0
-
-    const productsCache = []
-
-    for (const item of data.items) {
-
-      const product = await tx.product.findUnique({
-        where: { id: item.productId }
-      })
-
-      if (!product)
-        throw new Error("Producto no existe")
-
-      // Usar orderItemQuantity si existe, sino quantity
-      const quantity = parseQuantity(item.orderItemQuantity || item.quantity, { product })
-
-      // Un KIT no lleva stock propio (se arma de sus componentes al
-      // vender, ver stockConsumption.js), así que su disponibilidad no se
-      // valida aquí contra `product.stock` — consumeStock() valida cada
-      // componente por separado más abajo.
-      if (product.type !== "SERVICE" && product.type !== "KIT") {
-        if (product.stock < quantity)
-          throw new Error(`Stock insuficiente para ${product.name}`)
-      }
-
-      // ✅ Usar valores del payload si vienen, sino recalcular
-      const price = Number(isGiven(item.orderItemPrice) ? item.orderItemPrice : product.price)
-      const subtotal = price * quantity
-      const itemDesc = Number(item.orderItemDesc ?? 0)
-      const iva = item.orderItemIva !== undefined ? Number(item.orderItemIva) : round2((subtotal - itemDesc) * taxPercentOf(product, item.taxPercent) / 100)
-      const total = Number(isGiven(item.orderItemFinalAmount) ? item.orderItemFinalAmount : subtotal + iva - itemDesc)
-
-      // ✅ VALIDAR DATOS ENVIADOS vs CALCULADOS
-      if (isGiven(item.orderItemFinalAmount)) {
-        const expectedTotal = subtotal + iva - itemDesc
-        const diff = Math.abs(expectedTotal - total)
-        if (diff > 0.01) {
-          throw new Error(
-            `Item ${item.itemName}: Total incorrecto. Enviaste ${total}, esperado ${expectedTotal.toFixed(2)}`
-          )
-        }
-      }
-
-      totalBeforeTax += subtotal
-      totalTax += iva
-      totalAfterTax += total
-
-      productsCache.push({
-        product,
-        name: lineName(item, product),
-        quantity: quantity,
-        price: price,
-        subtotal,
-        iva,
-        itemDesc,
-        total
-      })
-    }
-
-    // 🔹 DESCUENTOS Y RETENCIONES
-    const globalDiscount = Number(data.globalDiscount ?? existing.orderTotalDesc)
-    // Base después de descuento
-    const taxableBase = totalBeforeTax - globalDiscount
-    const totalItemDesc = productsCache.reduce((sum, item) => sum + item.itemDesc, 0)
-
-    const percents = withholdingPercents(data, existing)
-    const withheld = withholdingAmounts(percents, { base: taxableBase - totalItemDesc, tax: totalTax })
-
-    // Lo que el cliente paga de verdad
-    const grandTotal = round2(totalAfterTax - globalDiscount - withheld.total)
+    // Quien no manda el AIU pero sí sus renglones no lo está quitando.
+    const aiuProducts = new Set(existing.details.filter((d) => d.product?.aiuConcept).map((d) => d.productId))
+    const keepsAiu = data.aiu === undefined && existing.aiu && data.items.some((i) => aiuProducts.has(i.productId))
+    const { lines, aiu } = await buildInvoiceLines(tx, data, { savedAiu: keepsAiu ? existing.aiu : null })
+    const { columns, entry } = invoiceTotals(lines, {
+      globalDiscount: Number(data.globalDiscount ?? existing.orderTotalDesc), percents: withholdingPercents(data, existing), aiu
+    })
 
     // =====================================
     // 5️⃣ CALCULAR FECHA VENCIMIENTO
@@ -515,19 +323,8 @@ export async function updateInvoice(db, id, data) {
         orderReceiverEmail: data.orderReceiverEmail || "",
         sellerId: data.sellerId || null,
 
-        orderSubtotalBeforeTax: totalBeforeTax,
-        orderTotalBeforeTax: taxableBase,
-        orderTotalTax: totalTax,
-
-        orderTotalDesc: globalDiscount,
-
-        retencion: String(percents.retefuente),
-        reteica: percents.reteica,
-        reteiva: percents.reteiva,
-        withheldAmount: withheld.total,
-
-        orderTotalAfterTax: totalAfterTax,
-        orderTotalAmountDue: grandTotal,
+        ...columns,
+        ...(!aiu && existing.aiu ? { aiu: Prisma.DbNull } : {}),
 
         orderAmountPaid: 0, // lo suben los pagos (payment.service)
 
@@ -551,24 +348,7 @@ export async function updateInvoice(db, id, data) {
     // 7️⃣ CREAR NUEVOS DETALLES
     // =====================================
 
-    await tx.invoiceDetail.createMany({
-      data: productsCache.map(item => ({
-        invoiceId: id,
-        orderPrefix: existing.orderPrefix,
-        productId: item.product.id,
-
-        itemCode: item.product.sku,
-        reference: item.product.reference || "",
-        itemName: item.name,
-        descripcion: item.product.description || "",
-
-        orderItemQuantity: item.quantity,
-        orderItemPrice: item.price,
-        orderItemIva: item.iva,
-        orderItemDesc: item.itemDesc,
-        orderItemFinalAmount: item.total
-      }))
-    })
+    await tx.invoiceDetail.createMany({ data: detailRows(lines, id, existing.orderPrefix) })
 
     // =====================================
     // 8️⃣ DESCONTAR STOCK NUEVO
@@ -576,7 +356,7 @@ export async function updateInvoice(db, id, data) {
 
     const defaultWarehouseUpdate = await tx.warehouse.findFirst({ where: { isDefault: true } })
 
-    for (const item of productsCache) {
+    for (const item of lines) {
       await consumeStock(tx, {
         productId: item.product.id,
         quantity: item.quantity,
@@ -591,20 +371,8 @@ export async function updateInvoice(db, id, data) {
     // El comprobante automático se reemplaza por uno con los valores nuevos. Si
     // la factura no tenía (la automatización estaba apagada), sigue sin tener.
     if (await voidEntriesOfDocument(tx, { source: "INVOICE", sourceId: id }) > 0) {
-      const entry = await causeInvoiceSale(tx, {
-        invoiceId: id,
-        date: updateOrderDate,
-        userId: data.userId,
-        subtotal: round2(taxableBase - totalItemDesc),
-        services: servicesPart(productsCache, round2(taxableBase - totalItemDesc)),
-        tax: totalTax,
-        withheld,
-        costOfGoods: productsCache
-          .filter((item) => item.product.type !== "SERVICE")
-          .reduce((sum, item) => sum + Number(item.product.cost || 0) * item.quantity, 0),
-        replacing: true
-      })
-      if (!entry) throw new Error("Completa las cuentas en Contabilidad → Configuración Contable antes de editar esta factura")
+      const replaced = await causeInvoiceSale(tx, { invoiceId: id, date: updateOrderDate, userId: data.userId, ...entry, replacing: true })
+      if (!replaced) throw new Error("Completa las cuentas en Contabilidad → Configuración Contable antes de editar esta factura")
     }
 
     // =====================================
@@ -668,7 +436,8 @@ export async function getInvoices(db, query) {
         details: {
           include: {
             product: true
-          }
+          },
+          orderBy: { id: 'asc' }
         }
       }
     }),
@@ -699,7 +468,8 @@ export async function getInvoiceById(db, id) {
       details: {
         include: {
           product: true
-        }
+        },
+        orderBy: { id: 'asc' }
       }
     }
   })
@@ -721,7 +491,8 @@ export async function getInvoiceByNumber(db, prefix, orderId) {
       details: {
         include: {
           product: true
-        }
+        },
+        orderBy: { id: 'asc' }
       }
     }
   })

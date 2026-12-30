@@ -3,6 +3,8 @@
 import { useState, useEffect, useRef } from "react"
 import { CustomerDialog } from "@/components/customer-dialog"
 import { WithholdingFields, WithholdingTotals } from "@/components/withholding-fields"
+import { AiuFields, TaxSelect } from "@/components/tax-fields"
+import { aiuForm, documentTotals, lineTax, readTax, taxCode, taxRows, type AiuForm } from "@/lib/tax"
 // ...existing code...
 
 interface Product {
@@ -115,10 +117,12 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
             total: 0,
         },
     ])
-    const [total, setTotal] = useState(0)
-    const [subtotal, setSubtotal] = useState(0)
-    const [impuestos, setImpuestos] = useState(0)
-    const [descuento, setDescuento] = useState(0)
+    const [aiu, setAiu] = useState<AiuForm | null>(null)
+    // Lo mismo que calcula la API al guardar.
+    const totals = documentTotals(items.map((i) => ({
+        quantity: i.cantidad, price: i.precio, discount: Math.min(i.descuento || 0, i.precio * i.cantidad), tax: i.impuesto,
+    })), aiu)
+    const { total, tax: impuestos, net: subtotal, discount: descuento } = totals
     const [cliente, setCliente] = useState("")
     const [identificacion, setIdentificacion] = useState("")
     const [telefono, setTelefono] = useState("")
@@ -397,8 +401,11 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
             setReteiva(String(Number(invoice.reteiva) || 0))
             setAutoretencion(String(Number(invoice.autoretencion) || 0))
 
-            // Mapear detalles a items
-            const mappedItems = (invoice.details || invoice.items || []).map((detail: any, idx: number) => {
+            // Con AIU se editan los precios como se escribieron: sus renglones los calcula el programa.
+            setAiu(aiuForm(invoice.aiu))
+            const details = (invoice.details || invoice.items || []).filter((d: any) => !d.product?.aiuConcept)
+            const inputs = invoice.aiu?.inputs?.length === details.length ? invoice.aiu.inputs : null
+            const mappedItems = details.map((detail: any, idx: number) => {
                 const baseTotal = (Number(detail.orderItemPrice) || 0) * (Number(detail.orderItemQuantity) || 0)
                 const discountAmount = Number(detail.orderItemDesc) || 0
                 const totalAfterDiscount = baseTotal - discountAmount
@@ -407,9 +414,10 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
                 return {
                     id: detail.id || idx,
                     referencia: detail.product ? `${detail.product.name} (${detail.product.sku})` : detail.itemCode || detail.reference || detail.itemName || "",
-                    precio: Number(detail.orderItemPrice) || 0,
-                    descuento: discountAmount,
-                    impuesto: `${Math.round(taxPercent)}%`,
+                    precio: inputs?.[idx].price ?? (Number(detail.orderItemPrice) || 0),
+                    descuento: inputs?.[idx].discount ?? discountAmount,
+                    // Las facturas viejas solo guardan el impuesto en pesos.
+                    impuesto: detail.taxKind === "NONE" ? taxCode(detail.product ?? {}) : taxCode({ taxKind: detail.taxKind, taxPercent: detail.taxPercent ?? Math.round(taxPercent) }),
                     descripcion: detail.itemName || detail.descripcion || "",
                     cantidad: Number(detail.orderItemQuantity) || 0,
                     total: Number(detail.orderItemFinalAmount) || 0,
@@ -431,32 +439,6 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
             toast.error("Error al cargar los datos de la factura")
         }
     }
-
-    useEffect(() => {
-        // Calcular totales cuando cambian los items
-        let newSubtotal = 0
-        let newImpuestos = 0
-        let totalDescuentos = 0
-
-        items.forEach((item) => {
-            const itemSubtotal = item.precio * item.cantidad
-            const itemDescuento = Math.min(item.descuento || 0, itemSubtotal)
-            totalDescuentos += itemDescuento
-
-            const itemTotal = itemSubtotal - itemDescuento
-            newSubtotal += itemTotal
-
-            if (item.impuesto) {
-                const impuestoValue = Number.parseFloat(item.impuesto.replace("%", "")) / 100
-                newImpuestos += itemTotal * impuestoValue
-            }
-        })
-
-        setSubtotal(newSubtotal)
-        setImpuestos(newImpuestos)
-        setDescuento(totalDescuentos)
-        setTotal(newSubtotal + newImpuestos)
-    }, [items])
 
 
     const addItem = () => {
@@ -491,7 +473,7 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
                         descripcion: value.productName,
                         precio: value.precio,
                         // Sin IVA definido en el producto se deja el que estaba.
-                        impuesto: value.taxPercent != null ? `${value.taxPercent}%` : item.impuesto,
+                        impuesto: value.taxPercent != null ? taxCode(value) : item.impuesto,
                     };
                 }
 
@@ -531,8 +513,7 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
         const baseTotal = item.precio * item.cantidad
         const discount = Math.min(item.descuento || 0, baseTotal)
         const totalConDescuento = baseTotal - discount
-        const taxPercent = Number(String(item.impuesto || "0").replace("%", "")) / 100
-        const taxAmount = totalConDescuento * taxPercent
+        const taxAmount = aiu ? 0 : lineTax(totalConDescuento, readTax(item.impuesto).taxPercent)
         return totalConDescuento + taxAmount
     }
 
@@ -713,7 +694,7 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
                 orderSubtotalBeforeTax: subtotal || 0,
                 orderTotalBeforeTax: subtotal || 0,
                 orderTotalTax: impuestos || 0,
-                orderTaxPer: items && items[0] ? String(items[0].impuesto).replace("%", "") : "0",
+                orderTaxPer: items && items[0] ? String(readTax(items[0].impuesto).taxPercent) : "0",
                 orderTotalAfterTax: total || 0,
                 orderAmountPaid: 0,
                 orderTotalAmountDue: total || 0,
@@ -729,12 +710,13 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
                 plazoPago: getPlazoPago(),
                 vencimiento: getPlazoPago(),
                 status: invoiceStatus,
+                aiu,
                 items: items.map((it) => {
                     const baseTotal = (Number(it.precio) || 0) * (Number(it.cantidad) || 0)
                     const itemDescAmount = Math.min(Number(it.descuento) || 0, baseTotal)
                     const totalAfterDiscount = baseTotal - itemDescAmount
-                    const taxPercent = Number(String(it.impuesto || "0").replace("%", "")) || 0
-                    const taxAmount = totalAfterDiscount * (taxPercent / 100)
+                    const tax = readTax(it.impuesto)
+                    const taxAmount = lineTax(totalAfterDiscount, tax.taxPercent)
                     const finalAmount = totalAfterDiscount + taxAmount
                     return {
                         productId: it.productId || it.referencia || `ITEM-${Date.now()}`,
@@ -747,6 +729,7 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
                         descripcion: it.descripcion || "",
                         orderItemQuantity: Number(it.cantidad) || 0,
                         orderItemPrice: Number(it.precio) || 0,
+                        ...tax,
                         orderItemIva: Number(taxAmount.toFixed(2)),
                         orderItemDesc: Number(itemDescAmount.toFixed(2)),
                         orderItemFinalAmount: Number(finalAmount.toFixed(2)),
@@ -787,10 +770,7 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
                         total: 0,
                     },
                 ]);
-                setTotal(0);
-                setSubtotal(0);
-                setImpuestos(0);
-                setDescuento(0);
+                setAiu(null);
                 setNotes("");
                 setSignaturePreview(null);
 
@@ -1370,7 +1350,7 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
                                                                                 key={p.id}
                                                                                 className="px-3 py-2 hover:bg-gray-100 cursor-pointer"
                                                                                 onMouseDown={() => {
-                                                                                    updateItem(item.id, "referencia", { __selectedProduct: true, productId: p.id, productName: p.name, productSku: p.sku, precio: p.price, taxPercent: p.taxPercent });
+                                                                                    updateItem(item.id, "referencia", { __selectedProduct: true, productId: p.id, productName: p.name, productSku: p.sku, precio: p.price, taxPercent: p.taxPercent, taxKind: p.taxKind });
                                                                                     setShowProductDropdown(null);
                                                                                 }}
                                                                             >
@@ -1404,16 +1384,13 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
                                                     />
                                                 </td>
                                                 <td className="py-2 ">
-                                                    <select
+                                                    <TaxSelect
+                                                        aria-label="Impuesto"
                                                         className="border bg-white rounded px-2 py-1 w-full"
                                                         value={item.impuesto}
-                                                        onChange={(e) => updateItem(item.id, "impuesto", e.target.value)}
-                                                    >
-                                                        {!["0%", "5%", "19%"].includes(item.impuesto) && <option>{item.impuesto}</option>}
-<option>0%</option>
-                                                        <option>5%</option>
-                                                        <option>19%</option>
-                                                    </select>
+                                                        none={Boolean(aiu)}
+                                                        onChange={(code) => updateItem(item.id, "impuesto", code)}
+                                                    />
                                                 </td>
                                                 <td className="py-2">
                                                     <textarea
@@ -1499,7 +1476,7 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
                                                                             key={p.id}
                                                                             className="px-3 py-2 hover:bg-gray-100 cursor-pointer text-sm"
                                                                             onMouseDown={() => {
-                                                                                updateItem(item.id, "referencia", { __selectedProduct: true, productId: p.id, productName: p.name, productSku: p.sku, precio: p.price, taxPercent: p.taxPercent });
+                                                                                updateItem(item.id, "referencia", { __selectedProduct: true, productId: p.id, productName: p.name, productSku: p.sku, precio: p.price, taxPercent: p.taxPercent, taxKind: p.taxKind });
                                                                                 setShowProductDropdown(null);
                                                                             }}
                                                                         >
@@ -1546,16 +1523,13 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
                                                 </div>
                                                 <div>
                                                     <label className="text-xs font-semibold text-gray-500 uppercase">Impuesto</label>
-                                                    <select
+                                                    <TaxSelect
+                                                        aria-label="Impuesto"
                                                         className="border bg-white rounded px-3 py-2 w-full text-sm mt-1"
                                                         value={item.impuesto}
-                                                        onChange={(e) => updateItem(item.id, "impuesto", e.target.value)}
-                                                    >
-                                                        {!["0%", "5%", "19%"].includes(item.impuesto) && <option>{item.impuesto}</option>}
-<option>0%</option>
-                                                        <option>5%</option>
-                                                        <option>19%</option>
-                                                    </select>
+                                                        none={Boolean(aiu)}
+                                                        onChange={(code) => updateItem(item.id, "impuesto", code)}
+                                                    />
                                                 </div>
                                             </div>
 
@@ -1594,6 +1568,10 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
                         </motion.button>
                     </motion.div>
 
+                    <div className={`mb-6 ${currentStep === 2 ? "" : "hidden md:block"}`}>
+                        <AiuFields value={aiu} onChange={setAiu} totals={totals} />
+                    </div>
+
                     {/* Totals */}
                     <motion.div variants={itemVariants} className={`flex justify-center md:justify-end mb-6 ${currentStep === 3 ? "" : "hidden md:flex"}`}>
                         <div className="w-64 space-y-2">
@@ -1605,15 +1583,17 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
                                 <span>Descuento</span>
                                 <span>{formatCurrency(descuento)}</span>
                             </div>
-                            <div className="flex justify-between">
-                                <span>Impuestos</span>
-                                <span>{formatCurrency(impuestos)}</span>
+                            {taxRows(totals).map(([label, value]) => (
+                            <div key={label} className="flex justify-between">
+                                <span>{label}</span>
+                                <span>{formatCurrency(value)}</span>
                             </div>
+                            ))}
                             <div className="flex justify-between font-semibold text-lg border-t pt-2 mt-2">
                                 <span>Total</span>
                                 <span>{formatCurrency(total)}</span>
                             </div>
-                            <WithholdingTotals base={subtotal} tax={impuestos} total={total} percents={{ retencion, reteica, reteiva }} money={formatCurrency} />
+                            <WithholdingTotals base={totals.withholdingBase} tax={totals.iva} total={total} percents={{ retencion, reteica, reteiva }} money={formatCurrency} />
                         </div>
                     </motion.div>
 

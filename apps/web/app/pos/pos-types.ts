@@ -1,5 +1,7 @@
 // Tipos compartidos por las piezas del POS (page + diálogos de pago/turno/ticket).
 
+import type { TaxKind } from "@/lib/tax"
+
 export type PosProduct = {
   id: string
   name: string
@@ -10,6 +12,7 @@ export type PosProduct = {
   price: number
   stock: number
   allowsDecimals: boolean
+  taxKind: TaxKind
   taxPercent: number | null
   category: string | null
 }
@@ -23,6 +26,7 @@ export type CartLine = {
   quantity: number
   stock: number
   allowsDecimals: boolean
+  taxKind: TaxKind
   taxPercent: number | null
   type: PosProduct["type"]
 }
@@ -76,6 +80,8 @@ export type SaleResult = {
       orderItemFinalAmount: string | number
       orderItemIva: string | number
       orderItemDesc: string | number
+      taxKind?: TaxKind
+      taxPercent?: number | null
     }>
   }
   payments: Array<{ method: PaymentMethod; amount: string | number; reference: string | null }>

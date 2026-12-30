@@ -35,6 +35,18 @@ function withheldLines(settings, withheld, side) {
   })
 }
 
+// IVA e impuesto al consumo, cada uno en su cuenta. `tax` trae los dos.
+function taxLines(settings, tax, consumption, side, ivaDescription) {
+  const inc = round2(consumption || 0)
+  if (inc > 0 && !settings.consumptionTaxAccountId) {
+    throw new Error('Elige la cuenta del impuesto al consumo en Contabilidad → Configuración Contable')
+  }
+  return [
+    { accountId: settings.salesTaxAccountId, debit: 0, credit: 0, [side]: round2(tax - inc), description: ivaDescription },
+    ...(inc > 0 ? [{ accountId: settings.consumptionTaxAccountId, debit: 0, credit: 0, [side]: inc, description: 'Impuesto al consumo' }] : [])
+  ]
+}
+
 const SERVICES = 'Servicios prestados'
 // La cuenta donde quedó el ingreso por servicios de esa venta, si la tuvo.
 const servicesAccountOf = (sale) => sale?.lines.find((l) => l.description === SERVICES)?.accountId
@@ -42,7 +54,7 @@ const servicesAccountOf = (sale) => sale?.lines.find((l) => l.description === SE
 // Factura de venta: Débito Cartera (y lo que el cliente retiene), Crédito
 // Ventas + IVA generado.
 // Si hay costo de mercancía vendida: además Débito Costo de Venta / Crédito Inventario.
-export async function causeInvoiceSale(tx, { invoiceId, date, userId, subtotal, services = 0, tax, costOfGoods, withheld, replacing = false }) {
+export async function causeInvoiceSale(tx, { invoiceId, date, userId, subtotal, services = 0, tax, consumption = 0, costOfGoods, withheld, replacing = false }) {
   if (!replacing && !(await isEventEnabled(tx, 'fact_causacion_automatica'))) return null
 
   const settings = await getAccountingSettings(tx)
@@ -59,7 +71,7 @@ export async function causeInvoiceSale(tx, { invoiceId, date, userId, subtotal, 
     ...withheldLines(settings, withheld, 'debit'),
     ...(ofServices < round2(subtotal) || !ofServices ? [{ accountId: settings.salesAccountId, debit: 0, credit: round2(subtotal - ofServices), description: 'Venta' }] : []),
     ...(ofServices > 0 ? [{ accountId: settings.servicesAccountId, debit: 0, credit: ofServices, description: SERVICES }] : []),
-    { accountId: settings.salesTaxAccountId, debit: 0, credit: round2(tax), description: 'IVA generado' }
+    ...taxLines(settings, tax, consumption, 'credit', 'IVA generado').filter((l) => l.credit > 0 || !consumption)
   ]
 
   if (Number(costOfGoods) > 0 && settings.costOfSalesAccountId && settings.inventoryAccountId) {
@@ -84,7 +96,7 @@ export async function causeInvoiceSale(tx, { invoiceId, date, userId, subtotal, 
 // Nota crédito: lo contrario de la venta. Solo si la venta tiene comprobante:
 // sin él, bajar cartera e ingresos dejaría cuentas en negativo.
 // `costShare` es la parte del costo de la venta que vuelve al inventario.
-export async function causeCreditNote(tx, { creditNoteId, invoiceId, userId, amount, tax, servicesShare = 0, withheld, costShare }) {
+export async function causeCreditNote(tx, { creditNoteId, invoiceId, userId, amount, tax, consumption = 0, servicesShare = 0, withheld, costShare }) {
   const sale = await tx.journalEntry.findFirst({
     where: { source: 'INVOICE', sourceId: String(invoiceId), status: 'POSTED' },
     include: { lines: true }
@@ -101,7 +113,7 @@ export async function causeCreditNote(tx, { creditNoteId, invoiceId, userId, amo
   const lines = [
     { accountId: settings.salesAccountId, debit: round2(amount - tax - ofServices), credit: 0, description: 'Devolución en venta' },
     { accountId: servicesAccountId, debit: ofServices, credit: 0, description: 'Devolución de servicios' },
-    { accountId: settings.salesTaxAccountId, debit: round2(tax), credit: 0, description: 'IVA de la devolución' },
+    ...taxLines(settings, tax, consumption, 'debit', 'IVA de la devolución'),
     { accountId: settings.accountsReceivableAccountId, debit: 0, credit: round2(amount - (withheld?.total ?? 0)), description: 'Cartera' },
     ...withheldLines(settings, withheld, 'credit')
   ].filter((l) => l.debit > 0 || l.credit > 0)
@@ -131,7 +143,7 @@ export async function causeCreditNote(tx, { creditNoteId, invoiceId, userId, amo
 
 // Nota débito: Débito Cartera, Crédito Ventas + IVA. Las facturas del programa
 // anterior tienen su cartera en el comprobante de saldos iniciales.
-export async function causeDebitNote(tx, { debitNoteId, invoice, userId, subtotal, tax }) {
+export async function causeDebitNote(tx, { debitNoteId, invoice, userId, subtotal, tax, consumption = 0 }) {
   const sale = invoice.openingBalanceId ? null : await tx.journalEntry.findFirst({
     where: { source: 'INVOICE', sourceId: String(invoice.id), status: 'POSTED' },
     include: { lines: true }
@@ -156,7 +168,7 @@ export async function causeDebitNote(tx, { debitNoteId, invoice, userId, subtota
     lines: [
       { accountId: settings.accountsReceivableAccountId, debit: round2(subtotal + tax), credit: 0, description: 'Cartera' },
       { accountId: incomeAccountId, debit: 0, credit: round2(subtotal), description: 'Cobro adicional' },
-      { accountId: settings.salesTaxAccountId, debit: 0, credit: round2(tax), description: 'IVA generado' }
+      ...taxLines(settings, tax, consumption, 'credit', 'IVA generado')
     ].filter((l) => l.debit > 0 || l.credit > 0)
   })
 }
@@ -164,14 +176,18 @@ export async function causeDebitNote(tx, { debitNoteId, invoice, userId, subtota
 // Compra: Débito Inventario + IVA descontable, Crédito Proveedores.
 // Simplificación de fase A: el IVA de la compra se lleva a la misma cuenta
 // "IVA por pagar" (posición neta), no a una cuenta de IVA descontable separada.
-export async function causePurchase(tx, { purchaseId, date, userId, subtotal, tax, replacing = false }) {
+// El impuesto al consumo nunca se descuenta, y el IVA tampoco si la empresa no
+// es responsable de IVA (restaurantes, por ejemplo): los dos van al costo.
+export async function causePurchase(tx, { purchaseId, date, userId, subtotal, tax: taxes, consumption = 0, replacing = false }) {
   if (!replacing && !(await isEventEnabled(tx, 'cont_causacion_compras'))) return null
 
   const settings = await getAccountingSettings(tx)
   if (!settings?.inventoryAccountId || !settings?.accountsPayableAccountId) return null
 
+  const tax = settings.purchaseTaxToCost ? 0 : round2(taxes - consumption)
+  const total = round2(Number(subtotal) + Number(taxes))
   const lines = [
-    { accountId: settings.inventoryAccountId, debit: round2(subtotal), credit: 0, description: 'Compra de mercancía' }
+    { accountId: settings.inventoryAccountId, debit: round2(total - (settings.salesTaxAccountId ? tax : 0)), credit: 0, description: 'Compra de mercancía' }
   ]
 
   if (Number(tax) > 0 && settings.salesTaxAccountId) {
@@ -181,7 +197,7 @@ export async function causePurchase(tx, { purchaseId, date, userId, subtotal, ta
   lines.push({
     accountId: settings.accountsPayableAccountId,
     debit: 0,
-    credit: round2(Number(subtotal) + Number(tax)),
+    credit: total,
     description: 'Proveedores'
   })
 
