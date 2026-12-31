@@ -102,6 +102,14 @@ function parseResponse(block) {
 export const sendBill = async (environment, { fileName, zip }, signer, options) =>
   parseResponse(await call(environment, 'SendBillSync', { fileName, contentFile: zip.toString('base64') }, signer, options))
 
+/** Nómina electrónica y sus notas de ajuste. */
+export const sendPayroll = async (environment, zip, signer) =>
+  parseResponse(await call(environment, 'SendNominaSync', { contentFile: zip.toString('base64') }, signer))
+
+/** Avisos del comprador sobre la factura que recibió (numeral 7.13 del anexo). */
+export const sendEvent = async (environment, zip, signer) =>
+  parseResponse(await call(environment, 'SendEventUpdateStatus', { contentFile: zip.toString('base64') }, signer))
+
 export const getStatus = async (environment, uuid, signer) => parseResponse(await call(environment, 'GetStatus', { trackId: uuid }, signer))
 
 /** Set de pruebas: la DIAN lo procesa después y entrega un número para consultar. */

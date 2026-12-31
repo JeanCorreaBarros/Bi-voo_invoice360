@@ -15,9 +15,30 @@ const n = (value) => Number(value ?? 0)
 
 const EMPTY = { retefuente: 0, reteica: 0, reteiva: 0, retefuenteBase: 0, reteicaBase: 0, reteivaBase: 0 }
 
+// En gastos el porcentaje cambia según lo que se paga; el reteIVA es el mismo de las compras.
+const EXPENSE_KINDS = { SERVICES: 'Servicios', FEES: 'Honorarios', RENT: 'Arriendo' }
+const EXPENSE_FIELDS = ['retefuente', 'retefuenteBase', 'reteica', 'reteicaBase']
+
 export async function getWithholdingSettings(db) {
   const saved = await db.withholdingSettings.findFirst()
-  return Object.fromEntries(Object.keys(EMPTY).map((key) => [key, n(saved?.[key])]))
+  return {
+    ...Object.fromEntries(Object.keys(EMPTY).map((key) => [key, n(saved?.[key])])),
+    expenses: Object.fromEntries(Object.keys(EXPENSE_KINDS).map((kind) => [kind, Object.fromEntries(EXPENSE_FIELDS.map((key) => [key, n(saved?.expenses?.[kind]?.[key])]))]))
+  }
+}
+
+function readExpenseSettings(body) {
+  return Object.fromEntries(Object.entries(EXPENSE_KINDS).map(([kind, name]) => {
+    const given = body?.[kind] ?? {}
+    const { retefuente, reteica } = withholdingPercents({ reteFuentePercent: given.retefuente || 0, reteIcaPercent: given.reteica || 0 })
+    const row = { retefuente, reteica }
+    for (const key of ['retefuente', 'reteica']) {
+      const base = Number(given[`${key}Base`] || 0)
+      if (!Number.isFinite(base) || base < 0 || base > 1e11) throw new Error(`La base mínima de ${KINDS[key]} en ${name} no es válida`)
+      row[`${key}Base`] = round2(base)
+    }
+    return [kind, row]
+  }))
 }
 
 export async function saveWithholdingSettings(db, body) {
@@ -28,6 +49,8 @@ export async function saveWithholdingSettings(db, body) {
     if (!Number.isFinite(base) || base < 0 || base > 1e11) throw new Error(`La base mínima de ${KINDS[key]} no es válida`)
     data[`${key}Base`] = round2(base)
   }
+  // Quien no manda los de gastos no los cambia.
+  if (body.expenses !== undefined) data.expenses = readExpenseSettings(body.expenses)
   const saved = await db.withholdingSettings.findFirst()
   if (saved) await db.withholdingSettings.update({ where: { id: saved.id }, data })
   else await db.withholdingSettings.create({ data })
@@ -59,6 +82,8 @@ export function parsePeriod({ from, to }) {
 
 const GOODS = 'Compra de bienes'
 const OTHER = 'Servicios y otros pagos'
+const BY_CATEGORY = { SERVICES: 'Servicios', FEES: 'Honorarios', RENT: 'Arrendamientos' }
+const conceptOfPurchase = (p) => (p.kind === 'EXPENSE' ? BY_CATEGORY[p.category] ?? OTHER : GOODS)
 
 /** Cada documento con retención del periodo; las notas de ajuste restan. */
 async function loadMovements(db, { from, to }) {
@@ -68,8 +93,10 @@ async function loadMovements(db, { from, to }) {
   const inside = (date) => dayOf(date) >= from && dayOf(date) <= to
   const withholds = { OR: KEYS.map((key) => ({ [key]: { gt: 0 } })) }
 
-  const [purchases, supports, notes] = await Promise.all([
+  const [purchases, returns, supports, notes] = await Promise.all([
     db.purchase.findMany({ where: { status: { not: 'CANCELLED' }, date: range, withheld: { gt: 0 } } }),
+    // Una devolución deshace la retención en el mes en que se hizo.
+    db.purchaseReturn.findMany({ where: { status: 'ACTIVE', date: range, ...withholds, purchase: { status: { not: 'CANCELLED' } } }, include: { purchase: true } }),
     // El que respalda una compra repite las retenciones de ella: no se cuenta otra vez.
     db.supportDocument.findMany({ where: { status: { not: 'CANCELLED' }, purchaseId: null, date: range, ...withholds }, include: { details: { include: { product: { select: { type: true } } } } } }),
     db.supportAdjustment.findMany({
@@ -89,7 +116,12 @@ async function loadMovements(db, { from, to }) {
     ...purchases.map((p) => {
       const base = n(p.subtotal)
       const tax = round2(n(p.tax) - n(p.consumptionTax))
-      return { date: p.date, row: movement(p, { kind: 'PURCHASE', id: p.id, code: p.invoiceNumber || `Compra ${p.id}`, concept: GOODS }, { base, tax, amounts: withholdingAmounts(p, { base, tax }) }) }
+      return { date: p.date, row: movement(p, { kind: p.kind === 'EXPENSE' ? 'EXPENSE' : 'PURCHASE', id: p.id, code: p.invoiceNumber || `Compra ${p.id}`, concept: conceptOfPurchase(p) }, { base, tax, amounts: withholdingAmounts(p, { base, tax }) }) }
+    }),
+    ...returns.map((note) => {
+      const p = note.purchase
+      const amounts = Object.fromEntries(KEYS.map((key) => [key, n(note[key])]))
+      return { date: note.date, row: movement(p, { kind: 'RETURN', id: p.id, code: `${note.kind === 'RETURN' ? 'Devolución' : 'Rebaja'} de ${p.invoiceNumber || `Compra ${p.id}`}`, concept: conceptOfPurchase(p) }, { base: n(note.subtotal), tax: round2(n(note.tax) - n(note.consumptionTax)), sign: -1, amounts }) }
     }),
     ...supports.map((d) => ({
       date: d.date, row: movement(d, { kind: 'SUPPORT', id: d.id, code: codeOf(d), concept: conceptOf(d) }, { base: d.subtotal, tax: d.tax, amounts: withholdingAmounts(d, { base: d.subtotal, tax: d.tax }) })

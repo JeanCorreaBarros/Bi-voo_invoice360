@@ -31,6 +31,8 @@ import scheduledInvoiceRoutes from './modules/invoices/scheduledInvoice.routes.j
 import resolutionRoutes from "./modules/resolution/resolution.routes.js";
 
 import purchaseRoutes from './modules/purchases/purchase.routes.js'
+import { expenseRoutes, orderRoutes, payableRoutes, returnRoutes } from './modules/purchases/payables.routes.js'
+import receivedInvoiceRoutes from './modules/receivedInvoices/receivedInvoice.routes.js'
 import withholdingRoutes from './modules/withholdings/withholding.routes.js'
 
 import supplierRoutes from "./modules/supplier/supplier.routes.js";
@@ -64,6 +66,7 @@ import dianRoutes from './modules/dian/dian.routes.js'
 import electronicInvoicingRoutes from './modules/electronicInvoicing/electronicInvoicing.routes.js'
 import purchasePaymentRoutes from "./modules/purchases/purchasePayment.routes.js"
 import fixedAssetRoutes from "./modules/fixedAssets/fixedAsset.routes.js"
+import payrollRoutes from "./modules/payroll/payroll.routes.js"
 import posRoutes from "./modules/pos/pos.routes.js"
 import publicTenantRoutes from "./modules/public/publicTenant.routes.js"
 import adminRoutes from "./modules/admin/admin.routes.js"
@@ -131,6 +134,11 @@ app.use('/api/scheduled-invoices', scheduledInvoiceRoutes)
 app.use("/api/resolutions", resolutionRoutes);
 
 app.use('/api/purchases', purchaseRoutes)
+app.use('/api/expenses', expenseRoutes)
+app.use('/api/payables', payableRoutes)
+app.use('/api/purchase-returns', returnRoutes)
+app.use('/api/purchase-orders', orderRoutes)
+app.use('/api/received-invoices', receivedInvoiceRoutes)
 app.use('/api/withholdings', withholdingRoutes)
 
 app.use("/api/suppliers", supplierRoutes);
@@ -174,6 +182,8 @@ app.use("/api/payment-accounts", paymentAccountRoutes)
 app.use("/api/purchase-payments", purchasePaymentRoutes)
 
 app.use("/api/fixed-assets", fixedAssetRoutes)
+
+app.use("/api/payroll", payrollRoutes)
 
 app.use("/api/pos", posRoutes)
 

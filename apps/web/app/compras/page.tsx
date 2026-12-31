@@ -1,6 +1,8 @@
 "use client"
 
 import Link from "next/link"
+import { useRouter } from "next/navigation"
+import { errorMessage, writtenHeld, type PurchaseOrder, type ReceivedDraft } from "@/lib/purchases"
 import { formatDay, toDay, today } from "@/lib/dates"
 import { NO_SETTINGS, heldBody, heldPercents, suggestWithholdings, type HeldForm, type SupplierRates, type WithholdingSettings } from "@/lib/purchase-withholdings"
 import { useCan, useHasModule } from "@/lib/access"
@@ -8,9 +10,11 @@ import { apiJson } from "@/lib/api-client"
 import { DEFAULT_TAX_CODE, readTax, sumLines, taxCode, taxLabel, taxRows, type TaxKind } from "@/lib/tax"
 import { TaxSelect } from "@/components/tax-fields"
 import { PurchaseWithholdings } from "@/components/purchase-withholdings"
+import { ErrorBox } from "@/components/purchase-parts"
+import { PurchaseReturnDialog } from "@/components/purchase-return-dialog"
 import { DashboardHeader } from "@/components/dashboard-header"
 import { useState, useEffect, useRef } from "react"
-import { Ban, Plus, Trash2, X, Edit2, Search, ChevronLeft, ChevronRight, User, Hash, Phone, Mail, MapPin, Box, DollarSign, FileText, Percent, Sparkles } from "lucide-react"
+import { Ban, Plus, Trash2, X, Edit2, Search, ChevronLeft, ChevronRight, User, Hash, Phone, Mail, MapPin, Box, DollarSign, FileText, Percent, Sparkles, Undo2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
 import toast from "react-hot-toast"
@@ -60,6 +64,9 @@ interface PurchaseItem {
   cost: number | string
   taxKind?: TaxKind
   taxPercent: number
+  /** Renglón de la factura electrónica del proveedor y cómo lo llama él. */
+  receivedLine?: number
+  description?: string
 }
 
 interface PurchaseDetail {
@@ -95,10 +102,29 @@ interface Purchase {
   withheld: string | number
   status: string
   openingBalanceId?: number | null
+  dueDate?: string | null
+  credited?: string | number
+  order?: { id: number; number: number } | null
+  returns?: { id: number }[]
   supportDocuments?: { id: number; prefix: string | null; number: number | null }[]
   createdAt: string
   date?: string
 }
+
+/** Compra que llega llena desde una orden o desde la factura electrónica del proveedor. */
+type Start = Pick<CreateModalState, "supplierId" | "supplierName" | "supplierNit" | "invoiceNumber" | "date" | "dueDate" | "held" | "items"> & { orderId?: number; receivedInvoiceId?: number; notes: string[]; total?: number }
+
+const fromOrder = (o: PurchaseOrder): Start => ({
+  orderId: o.id, supplierId: o.supplierId ?? "", supplierName: o.supplierName, supplierNit: o.supplierNit ?? "", invoiceNumber: "", date: today(), dueDate: "", held: {},
+  items: o.lines.filter((l) => l.pending > 0).map((l) => ({ productId: l.productId, productName: l.name, quantity: l.pending, cost: l.cost, taxKind: l.taxKind, taxPercent: l.taxPercent })),
+  notes: [`Es lo que falta de la orden ${o.code}. Deja solo lo que llegó: lo demás sigue pendiente.`],
+})
+const fromReceived = (d: ReceivedDraft): Start => ({
+  receivedInvoiceId: d.id, supplierId: d.supplierId, supplierName: d.supplierName, supplierNit: d.supplierNit, invoiceNumber: d.invoiceNumber, date: d.day, dueDate: d.dueDay ?? "", total: d.total,
+  held: writtenHeld(d.held),
+  items: d.lines.map((l) => ({ productId: l.productId ?? "", productName: "", description: l.description, receivedLine: l.line, quantity: l.quantity, cost: l.cost, taxKind: l.taxKind, taxPercent: l.taxPercent })),
+  notes: [...(d.supplierIsNew ? [`Agregamos a ${d.supplierName} en Proveedores con los datos de su factura.`] : []), ...(d.lines.some((l) => !l.productId) ? ["Elige qué producto tuyo es cada renglón. La próxima vez Bi360 lo recuerda. Si no lo tienes, créalo primero en Inventario."] : [])],
+})
 
 interface CreateModalState {
   supplierId: string
@@ -106,6 +132,7 @@ interface CreateModalState {
   supplierNit: string
   invoiceNumber: string
   date: string
+  dueDate: string
   held: HeldForm
   items: PurchaseItem[]
   selectedProduct: string
@@ -135,6 +162,12 @@ function WithholdingSection({ form, setForm, settings, supplier }: { form: Creat
   )
 }
 
+/** Vence, orden de la que salió y lo devuelto. */
+function PurchaseNotes({ purchase }: { purchase: Purchase }) {
+  const notes = [purchase.dueDate && `Vence ${formatDay(purchase.dueDate)}`, purchase.order && `Orden OC-${purchase.order.number}`, Number(purchase.credited) > 0 && `Devuelto o rebajado $${Number(purchase.credited).toFixed(2)}`].filter(Boolean)
+  return notes.length ? <span className="block text-xs font-normal text-gray-600">{notes.join(" · ")}</span> : null
+}
+
 /** Lo que de verdad se le paga, si se le retuvo algo. */
 const Payable = ({ purchase }: { purchase: Purchase }) => Number(purchase.withheld) > 0
   ? <span className="block text-xs font-normal text-gray-600">Le pagas ${(Number(purchase.total) - Number(purchase.withheld)).toFixed(2)}</span> : null
@@ -156,10 +189,10 @@ function SupportLink({ purchase, className = "" }: { purchase: Purchase; classNa
     </Link>
   )
 }
-const isEditable = (p: Purchase) => p.status === "DRAFT" && !p.openingBalanceId
+const isEditable = (p: Purchase) => p.status === "DRAFT" && !p.openingBalanceId && !p.returns?.length
 
 // Componente de tarjeta para mobile
-function PurchaseCard({ purchase, onEdit, onCancel }: { purchase: Purchase; onEdit: (purchase: Purchase) => void; onCancel: (purchase: Purchase) => void }) {
+function PurchaseCard({ purchase, onEdit, onCancel, onReturn }: { purchase: Purchase; onEdit: (purchase: Purchase) => void; onCancel: (purchase: Purchase) => void; onReturn: (purchase: Purchase) => void }) {
   const can = useCan()
   return (
     <div className="bg-white border border-gray-200 rounded-lg p-4 space-y-3">
@@ -169,7 +202,7 @@ function PurchaseCard({ purchase, onEdit, onCancel }: { purchase: Purchase; onEd
           <p className="text-sm text-gray-500 mt-1">NIT: {purchase.supplierNit}</p>
         </div>
         <div className="flex flex-col items-end gap-1">
-          <span className="px-2 py-1 bg-blue-100 text-blue-800 rounded-full text-xs font-medium">
+          <span className="max-w-[45vw] break-all text-right px-2 py-1 bg-blue-100 text-blue-800 rounded-xl text-xs font-medium">
             {purchase.invoiceNumber}
           </span>
           {purchase.status === "CANCELLED" && <CancelledBadge />}
@@ -202,12 +235,14 @@ function PurchaseCard({ purchase, onEdit, onCancel }: { purchase: Purchase; onEd
             <p className="text-xs text-gray-500">Fecha</p>
             <p className="text-sm text-gray-900">
               {formatDay(purchase.date || purchase.createdAt)}
+              <PurchaseNotes purchase={purchase} />
             </p>
           </div>
         </div>
       </div>
 
       <SupportLink purchase={purchase} className="py-1" />
+      {canCancel(purchase) && <button onClick={() => onReturn(purchase)} className="flex items-center gap-1 text-sm font-medium text-gray-700"><Undo2 className="h-4 w-4" /> Devolución o rebaja</button>}
       {can("purchase.manage") && canCancel(purchase) && <div className="pt-2 border-t flex gap-2">
         {isEditable(purchase) && <button
           onClick={() => onEdit(purchase)}
@@ -346,6 +381,20 @@ function ProductsSection({
   onProductSelect: (id: string) => void
 }) {
   const totals = itemTotals(form.items)
+  const change = (i: number, patch: Partial<PurchaseItem>) => setForm({ ...form, items: form.items.map((item, idx) => (idx === i ? { ...item, ...patch } : item)) })
+  const nameCell = (item: PurchaseItem, i: number) => item.receivedLine === undefined ? item.productName : (
+    <>
+      <span className="block text-xs font-normal text-gray-600 mb-1">{item.description}</span>
+      <select aria-label={`Producto para ${item.description}`} value={item.productId} onChange={(e) => change(i, { productId: e.target.value })} className={`w-full min-w-0 bg-white border rounded-lg px-2 py-2 text-sm ${item.productId ? "border-gray-200" : "border-amber-400 bg-amber-50"}`}>
+        <option value="">Elige el producto</option>
+        {products.filter((p) => p.type !== "SERVICE").map((p) => <option key={p.id} value={p.id}>{p.name} ({p.sku})</option>)}
+      </select>
+    </>
+  )
+  const numberCell = (item: PurchaseItem, i: number, key: "quantity" | "cost", width: string) => (
+    <input type="number" inputMode="decimal" min="0" step="any" aria-label={`${key === "cost" ? "Costo" : "Cantidad"} de ${item.productName || item.description}`} value={item[key]} onChange={(e) => change(i, { [key]: e.target.value })}
+      className={`${width} bg-white border border-gray-200 rounded-lg px-2 py-2 text-sm text-gray-900 text-right`} />
+  )
   return (
     <div className="space-y-4">
       <div className="border border-gray-100 rounded-2xl p-4 sm:p-5 bg-gray-50/50 space-y-4">
@@ -453,9 +502,9 @@ function ProductsSection({
                       exit={{ opacity: 0, x: 10 }}
                       className="group transition-colors hover:bg-[hsl(209,79%,27%,0.02)]"
                     >
-                      <td className="px-5 py-4 font-medium text-gray-800">{item.productName}</td>
-                      <td className="px-5 py-4 text-center text-gray-600">{item.quantity}</td>
-                      <td className="px-5 py-4 text-center text-gray-600">${Number(item.cost).toFixed(2)}</td>
+                      <td className="px-5 py-4 font-medium text-gray-800">{nameCell(item, idx)}</td>
+                      <td className="px-2 py-4 text-center text-gray-600">{numberCell(item, idx, "quantity", "w-20")}</td>
+                      <td className="px-2 py-4 text-center text-gray-600">{numberCell(item, idx, "cost", "w-28")}</td>
                       <td className="px-5 py-4 text-center text-gray-600">{taxLabel(item)}</td>
                       <td className="px-5 py-4 text-end font-bold text-[hsl(209,79%,20%)]">
                         ${(Number(item.quantity) * Number(item.cost)).toFixed(2)}
@@ -464,7 +513,8 @@ function ProductsSection({
                         <button
                           type="button"
                           onClick={() => onRemoveItem(idx)}
-                          className="bg-red-50 text-red-500 hover:bg-red-500 hover:text-white h-8 w-8 rounded-lg flex items-center justify-center transition-all opacity-0 group-hover:opacity-100"
+                          className="bg-red-50 text-red-500 hover:bg-red-500 hover:text-white h-8 w-8 rounded-lg flex items-center justify-center transition-all opacity-0 group-hover:opacity-100 focus:opacity-100"
+                          aria-label={`Quitar ${item.productName || item.description}`}
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>
@@ -487,10 +537,10 @@ function ProductsSection({
                 >
                   <div className="flex justify-between items-start pr-8">
                     <div className="space-y-1">
-                      <p className="font-bold text-gray-900 leading-tight">{item.productName}</p>
-                      <div className="flex items-center gap-3 text-xs text-gray-500">
-                        <span>Cant: <span className="font-semibold text-gray-700">{item.quantity}</span></span>
-                        <span>Costo: <span className="font-semibold text-gray-700">${Number(item.cost).toFixed(2)}</span></span>
+                      <div className="font-bold text-gray-900 leading-tight">{nameCell(item, idx)}</div>
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500">
+                        <span>Cant: {numberCell(item, idx, "quantity", "w-16")}</span>
+                        <span>Costo: {numberCell(item, idx, "cost", "w-24")}</span>
                         <span className="font-semibold text-gray-700">{taxLabel(item)}</span>
                       </div>
                     </div>
@@ -527,8 +577,9 @@ function ProductsSection({
 }
 
 // ─── Modal Crear ──────────────────────────────────────────────────────────────
-function CreatePurchaseModal({ isOpen, onClose, onPurchaseCreated }: {
+function CreatePurchaseModal({ isOpen, start, onClose, onPurchaseCreated }: {
   isOpen: boolean
+  start: Start | null
   onClose: () => void
   onPurchaseCreated: () => void
 }) {
@@ -547,6 +598,7 @@ function CreatePurchaseModal({ isOpen, onClose, onPurchaseCreated }: {
     supplierNit: "",
     invoiceNumber: "",
     date: today(),
+    dueDate: "",
     held: {},
     items: [],
     selectedProduct: "",
@@ -566,11 +618,12 @@ function CreatePurchaseModal({ isOpen, onClose, onPurchaseCreated }: {
   }, [isOpen, apiBase])
 
   useEffect(() => {
-    if (!searchTerm.trim()) { setFilteredSuppliers([]); setShowDropdown(false); return }
+    // Ya elegido: no se vuelve a abrir la lista encima del formulario.
+    if (!searchTerm.trim() || searchTerm === (selectedSupplier?.name ?? form.supplierName)) { setFilteredSuppliers([]); setShowDropdown(false); return }
     const filtered = suppliers.filter(s => s.name.toLowerCase().includes(searchTerm.toLowerCase()) || s.nit.includes(searchTerm))
     setFilteredSuppliers(filtered)
     setShowDropdown(filtered.length > 0)
-  }, [searchTerm, suppliers])
+  }, [searchTerm, suppliers, selectedSupplier, form.supplierName])
 
   useEffect(() => {
     const handler = (e: MouseEvent) => {
@@ -579,6 +632,18 @@ function CreatePurchaseModal({ isOpen, onClose, onPurchaseCreated }: {
     document.addEventListener('mousedown', handler)
     return () => document.removeEventListener('mousedown', handler)
   }, [])
+
+  // Desde una orden o una factura recibida: todo llega lleno.
+  useEffect(() => {
+    if (!isOpen || !start) return
+    const { orderId, receivedInvoiceId, notes, total, ...values } = start
+    setForm((f) => ({ ...f, ...values }))
+    setSearchTerm(start.supplierName)
+  }, [isOpen, start])
+  useEffect(() => {
+    const found = start && suppliers.find((s) => s.id === start.supplierId)
+    if (found) setSelectedSupplier(found)
+  }, [start, suppliers])
 
   // Al editar, el proveedor llega escrito: se busca por su documento.
   const supplier = selectedSupplier ?? suppliers.find((s) => Boolean(form.supplierNit) && s.nit === form.supplierNit) ?? null
@@ -608,19 +673,20 @@ function CreatePurchaseModal({ isOpen, onClose, onPurchaseCreated }: {
     e.preventDefault()
     if (!form.supplierId || !form.supplierName || !form.supplierNit || !form.invoiceNumber) { toast.error("Completa todos los campos del proveedor"); return }
     if (form.items.length === 0) { toast.error("Agrega al menos un producto"); return }
+    if (form.items.some((i) => !i.productId)) { toast.error("Elige el producto de cada renglón, o quita los que no compraste"); return }
     setLoading(true)
     try {
       const token = sessionStorage.getItem("token")
       const res = await fetch(`${apiBase}purchases`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ supplierId: form.supplierId, supplierName: form.supplierName, supplierNit: form.supplierNit, invoiceNumber: form.invoiceNumber, items: form.items, date: form.date, ...heldFor(form, settings, supplier) }),
+        body: JSON.stringify({ supplierId: form.supplierId, supplierName: form.supplierName, supplierNit: form.supplierNit, invoiceNumber: form.invoiceNumber, items: form.items, date: form.date, dueDate: form.dueDate || null, orderId: start?.orderId, receivedInvoiceId: start?.receivedInvoiceId, ...heldFor(form, settings, supplier) }),
       })
       if (!res.ok) throw new Error((await res.json().catch(() => null))?.message || "Error al crear compra")
       toast.success("Compra creada exitosamente")
       onPurchaseCreated()
       onClose()
-      setForm({ supplierId: "", supplierName: "", supplierNit: "", invoiceNumber: "", date: today(), held: {}, items: [], selectedProduct: "", selectedProductCost: 0, selectedTax: DEFAULT_TAX_CODE, quantity: 1 })
+      setForm({ supplierId: "", supplierName: "", supplierNit: "", invoiceNumber: "", date: today(), dueDate: "", held: {}, items: [], selectedProduct: "", selectedProductCost: 0, selectedTax: DEFAULT_TAX_CODE, quantity: 1 })
       setSelectedSupplier(null)
       setSearchTerm('')
     } catch (err: any) {
@@ -643,6 +709,7 @@ function CreatePurchaseModal({ isOpen, onClose, onPurchaseCreated }: {
 
         <div className="flex-1 overflow-y-auto px-6 py-6 space-y-8 scrollbar-hide">
           <form id="create-purchase-form" onSubmit={handleSubmit} className="space-y-8">
+            {start?.notes.map((note) => <p key={note} className="rounded-2xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">{note}</p>)}
             {/* Sección 1: Datos del Proveedor y Factura */}
             <section className="space-y-6">
               <div className="flex items-center gap-2 mb-1">
@@ -681,6 +748,9 @@ function CreatePurchaseModal({ isOpen, onClose, onPurchaseCreated }: {
                   <label htmlFor="purchase-date" className="block pt-2 text-sm font-semibold text-[hsl(228,5%,25%)]">Fecha de la factura</label>
                   <input id="purchase-date" type="date" required max={today()} value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })}
                     className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 text-sm focus:ring-2 focus:ring-[hsl(209,79%,27%)] outline-none transition-all" />
+                  <label htmlFor="purchase-due" className="block pt-2 text-sm font-semibold text-[hsl(228,5%,25%)]">Se vence el (opcional)</label>
+                  <input id="purchase-due" type="date" min={form.date} value={form.dueDate} onChange={(e) => setForm({ ...form, dueDate: e.target.value })}
+                    className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 text-sm focus:ring-2 focus:ring-[hsl(209,79%,27%)] outline-none transition-all" />
                 </div>
               </div>
             </section>
@@ -704,6 +774,10 @@ function CreatePurchaseModal({ isOpen, onClose, onPurchaseCreated }: {
                 }}
               />
             </section>
+
+            {start?.total !== undefined && Math.abs(start.total - itemTotals(form.items).total) >= 0.01 && (
+              <p className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">La factura que subiste dice ${start.total.toFixed(2)} y aquí suma ${itemTotals(form.items).total.toFixed(2)}. Revisa si trae un descuento general u otro impuesto.</p>
+            )}
 
             <WithholdingSection form={form} setForm={setForm} settings={settings} supplier={supplier} />
           </form>
@@ -755,7 +829,7 @@ function EditPurchaseModal({ isOpen, purchase, onClose, onPurchaseUpdated }: {
   const [loading, setLoading] = useState(false)
   const [settings, setSettings] = useState<WithholdingSettings>(NO_SETTINGS)
   const [form, setForm] = useState<CreateModalState>({
-    supplierId: "", supplierName: "", supplierNit: "", invoiceNumber: "", date: "", held: {},
+    supplierId: "", supplierName: "", supplierNit: "", invoiceNumber: "", date: "", dueDate: "", held: {},
     items: [], selectedProduct: "", selectedProductCost: 0, selectedTax: DEFAULT_TAX_CODE, quantity: 1,
   })
   const apiBase = process.env.NEXT_PUBLIC_API_URL || "https://plasticoslc.com/api"
@@ -768,6 +842,7 @@ function EditPurchaseModal({ isOpen, purchase, onClose, onPurchaseUpdated }: {
         supplierNit: purchase.supplierNit,
         invoiceNumber: purchase.invoiceNumber,
         date: toDay(purchase.date || purchase.createdAt),
+        dueDate: purchase.dueDate ? toDay(purchase.dueDate) : "",
         held: { retefuente: String(purchase.retefuente ?? 0), reteica: String(purchase.reteica ?? 0), reteiva: String(purchase.reteiva ?? 0) },
         items: purchase.items || purchase.details?.map((d: PurchaseDetail) => ({
           productId: d.productId,
@@ -792,11 +867,12 @@ function EditPurchaseModal({ isOpen, purchase, onClose, onPurchaseUpdated }: {
   }, [isOpen, apiBase])
 
   useEffect(() => {
-    if (!searchTerm.trim()) { setFilteredSuppliers([]); setShowDropdown(false); return }
+    // Ya elegido: no se vuelve a abrir la lista encima del formulario.
+    if (!searchTerm.trim() || searchTerm === (selectedSupplier?.name ?? form.supplierName)) { setFilteredSuppliers([]); setShowDropdown(false); return }
     const filtered = suppliers.filter(s => s.name.toLowerCase().includes(searchTerm.toLowerCase()) || s.nit.includes(searchTerm))
     setFilteredSuppliers(filtered)
     setShowDropdown(filtered.length > 0)
-  }, [searchTerm, suppliers])
+  }, [searchTerm, suppliers, selectedSupplier, form.supplierName])
 
   useEffect(() => {
     const handler = (e: MouseEvent) => {
@@ -835,13 +911,14 @@ function EditPurchaseModal({ isOpen, purchase, onClose, onPurchaseUpdated }: {
     if (!purchase) return
     if (!form.supplierName || !form.supplierNit || !form.invoiceNumber) { toast.error("Completa todos los campos del proveedor"); return }
     if (form.items.length === 0) { toast.error("Agrega al menos un producto"); return }
+    if (form.items.some((i) => !i.productId)) { toast.error("Elige el producto de cada renglón, o quita los que no compraste"); return }
     setLoading(true)
     try {
       const token = sessionStorage.getItem("token")
       const res = await fetch(`${apiBase}purchases/${purchase.id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ supplierId: form.supplierId || undefined, supplierName: form.supplierName, supplierNit: form.supplierNit, invoiceNumber: form.invoiceNumber, items: form.items, date: form.date, ...heldFor(form, settings, supplier) }),
+        body: JSON.stringify({ supplierId: form.supplierId || undefined, supplierName: form.supplierName, supplierNit: form.supplierNit, invoiceNumber: form.invoiceNumber, items: form.items, date: form.date, dueDate: form.dueDate || null, ...heldFor(form, settings, supplier) }),
       })
       if (!res.ok) throw new Error((await res.json().catch(() => null))?.message || "Error al actualizar compra")
       toast.success("Compra actualizada con éxito")
@@ -903,6 +980,9 @@ function EditPurchaseModal({ isOpen, purchase, onClose, onPurchaseUpdated }: {
                   <label htmlFor="purchase-date-edit" className="block pt-2 text-sm font-semibold text-[hsl(228,5%,25%)]">Fecha de la factura</label>
                   <input id="purchase-date-edit" type="date" required max={today()} value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })}
                     className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 text-sm focus:ring-2 focus:ring-[hsl(209,79%,27%)] outline-none transition-all" />
+                  <label htmlFor="purchase-due-edit" className="block pt-2 text-sm font-semibold text-[hsl(228,5%,25%)]">Se vence el (opcional)</label>
+                  <input id="purchase-due-edit" type="date" min={form.date} value={form.dueDate} onChange={(e) => setForm({ ...form, dueDate: e.target.value })}
+                    className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 text-sm focus:ring-2 focus:ring-[hsl(209,79%,27%)] outline-none transition-all" />
                 </div>
               </div>
             </section>
@@ -951,6 +1031,10 @@ function EditPurchaseModal({ isOpen, purchase, onClose, onPurchaseUpdated }: {
 // ─── Página principal ─────────────────────────────────────────────────────────
 export default function ComprasPage() {
   const can = useCan()
+  const router = useRouter()
+  const [start, setStart] = useState<Start | null>(null)
+  const [startError, setStartError] = useState("")
+  const [returning, setReturning] = useState<number | null>(null)
   const [purchases, setPurchases] = useState<Purchase[]>([])
   const [loading, setLoading] = useState(true)
   const [isModalOpen, setIsModalOpen] = useState(false)
@@ -1006,6 +1090,24 @@ export default function ComprasPage() {
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "No se pudo anular la compra")
     }
+  }
+
+  // ?orden=3 llena la compra con lo que falta de esa orden; ?recibida=8, con esa factura electrónica.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const order = params.get("orden")
+    const received = params.get("recibida")
+    if (!order && !received) return
+    let alive = true
+    const load = order
+      ? apiJson(`purchase-orders/${order}`).then((r) => { if (r.data.status !== "OPEN") throw new Error("Esa orden ya no está abierta"); return fromOrder(r.data) })
+      : apiJson(`received-invoices/${received}/draft`, { method: "POST" }).then((r) => fromReceived(r.data))
+    load.then((s) => { if (alive) { setStart(s); setIsModalOpen(true) } }).catch((e) => alive && setStartError(errorMessage(e)))
+    return () => { alive = false }
+  }, [])
+  const closeCreate = () => {
+    setIsModalOpen(false)
+    if (start) { setStart(null); router.replace("/compras") }
   }
 
   useEffect(() => { fetchPurchases() }, [])
@@ -1079,6 +1181,7 @@ export default function ComprasPage() {
             </div>
           </div>
 
+          {startError && <div className="mb-6"><ErrorBox>{startError}</ErrorBox></div>}
           {(aiPrediccion.enabled || aiPrecios.enabled || aiProveedor.enabled) && (
             <div className="bg-white border border-gray-100 rounded-2xl shadow-sm p-5 mb-6 space-y-3">
               <div className="flex items-center gap-2">
@@ -1153,10 +1256,12 @@ export default function ComprasPage() {
                           <td className="px-6 py-4 font-medium text-gray-900">${Number(purchase.total).toFixed(2)}<Payable purchase={purchase} /></td>
                           <td className="px-6 py-4 text-sm text-gray-500">
                             {formatDay(purchase.date || purchase.createdAt)}
+                            <PurchaseNotes purchase={purchase} />
                           </td>
                           <td className="px-6 py-4">
                             {purchase.status === "CANCELLED" && <CancelledBadge />}
                             <SupportLink purchase={purchase} className="mb-2 whitespace-nowrap" />
+                            {canCancel(purchase) && <button onClick={() => setReturning(Number(purchase.id))} className="mb-2 flex items-center gap-1 text-sm font-medium text-gray-700 hover:text-gray-900 whitespace-nowrap"><Undo2 className="h-4 w-4" /> Devolución o rebaja</button>}
                             {can("purchase.manage") && canCancel(purchase) && <div className="flex items-center gap-4">
                               {isEditable(purchase) && <button onClick={() => { setSelectedPurchase(purchase); setIsEditModalOpen(true) }} className="text-blue-600 hover:text-blue-800 flex items-center gap-1 font-medium">
                                 <Edit2 className="h-4 w-4" />Editar
@@ -1176,7 +1281,7 @@ export default function ComprasPage() {
               {/* Mobile Cards */}
               <div className="md:hidden space-y-3 mb-6">
                 {paginatedPurchases.map((purchase) => (
-                  <PurchaseCard key={purchase.id} purchase={purchase} onCancel={handleCancel} onEdit={(p) => { setSelectedPurchase(p); setIsEditModalOpen(true) }} />
+                  <PurchaseCard key={purchase.id} purchase={purchase} onCancel={handleCancel} onReturn={(p) => setReturning(Number(p.id))} onEdit={(p) => { setSelectedPurchase(p); setIsEditModalOpen(true) }} />
                 ))}
               </div>
 
@@ -1214,7 +1319,8 @@ export default function ComprasPage() {
         </div>
       </main>
       <MobileBottomNav />
-      <CreatePurchaseModal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} onPurchaseCreated={fetchPurchases} />
+      <CreatePurchaseModal key={start ? "lleno" : "nuevo"} isOpen={isModalOpen} start={start} onClose={closeCreate} onPurchaseCreated={fetchPurchases} />
+      <PurchaseReturnDialog purchaseId={returning} onClose={() => setReturning(null)} onChanged={fetchPurchases} />
       <EditPurchaseModal
         isOpen={isEditModalOpen}
         purchase={selectedPurchase}

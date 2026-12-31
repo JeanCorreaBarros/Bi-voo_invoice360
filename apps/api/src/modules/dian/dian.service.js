@@ -5,12 +5,14 @@ import { splitNit } from '../../lib/parties.js'
 import * as resolutions from '../resolution/resolution.service.js'
 import { describe, loadSigner, openCertificate } from './certificate.js'
 import { buildAttached, buildDocument } from './ubl.js'
+import { buildPayroll } from './payrollXml.js'
 import { readTag } from './xml.js'
 import * as dian from './soap.js'
 import { buildSupport } from './supportUbl.js'
 import { adjustmentSource, supportSource, supportTestSource } from './supportSource.js'
 import { takeSupportNumber } from '../supportDocument/numbering.js'
 import { POS_TEST_NUMBERING, softwareMaker, ticketNoteSource, ticketSource, ticketTestSource } from './posSource.js'
+import { payrollTestSource } from './payrollSource.js'
 import { colombianNow, creditNoteSource, debitNoteSource, invoiceSource, supplierOf, testSource } from './source.js'
 
 const DAY = 24 * 3600 * 1000
@@ -18,16 +20,23 @@ const NOTES = { CREDIT_NOTE: { model: 'creditNote', table: 'CreditNote', key: 'c
 const TEST_LIMIT = 60
 const SUPPORT_KINDS = ['SUPPORT_DOCUMENT', 'SUPPORT_ADJUSTMENT']
 const POS_KINDS = ['POS_TICKET', 'POS_CREDIT', 'POS_DEBIT']
+export const PAYROLL_KINDS = ['PAYROLL', 'PAYROLL_REPLACE', 'PAYROLL_DELETE']
 const isSupport = (kind) => SUPPORT_KINDS.includes(kind)
-const scopeOfKind = (kind) => (isSupport(kind) ? 'support' : POS_KINDS.includes(kind) ? 'pos' : 'invoice')
+const isPayroll = (kind) => PAYROLL_KINDS.includes(kind)
+const scopeOfKind = (kind) => (isSupport(kind) ? 'support' : POS_KINDS.includes(kind) ? 'pos' : isPayroll(kind) ? 'payroll' : 'invoice')
+// La nómina lleva sueldos: no aparece entre los documentos que ve quien factura.
+const NOT_PAYROLL = { kind: { notIn: PAYROLL_KINDS } }
 
 // El documento soporte y el tiquete POS se habilitan aparte en la DIAN: cada uno
 // tiene su set de pruebas, su paso a producción y, si la empresa quiere, su
 // propio software. `base` es el documento en que se apoyan las notas.
 const SCOPES = {
-  invoice: { environment: 'environment', approvedAt: 'testApprovedAt', productionAt: 'productionAt', testSetId: 'testSetId', kinds: { notIn: [...SUPPORT_KINDS, ...POS_KINDS] }, name: 'las facturas', base: 'INVOICE', aBase: 'una factura' },
+  invoice: { environment: 'environment', approvedAt: 'testApprovedAt', productionAt: 'productionAt', testSetId: 'testSetId', kinds: { notIn: [...SUPPORT_KINDS, ...POS_KINDS, ...PAYROLL_KINDS] }, name: 'las facturas', base: 'INVOICE', aBase: 'una factura' },
   support: { environment: 'supportEnvironment', approvedAt: 'supportTestApprovedAt', productionAt: 'supportProductionAt', testSetId: 'supportTestSetId', kinds: { in: SUPPORT_KINDS }, name: 'los documentos soporte', base: 'SUPPORT_DOCUMENT', aBase: 'un documento soporte' },
-  pos: { environment: 'posEnvironment', approvedAt: 'posTestApprovedAt', productionAt: 'posProductionAt', testSetId: 'posTestSetId', kinds: { in: POS_KINDS }, name: 'los tiquetes POS', base: 'POS_TICKET', aBase: 'un tiquete' }
+  pos: { environment: 'posEnvironment', approvedAt: 'posTestApprovedAt', productionAt: 'posProductionAt', testSetId: 'posTestSetId', kinds: { in: POS_KINDS }, name: 'los tiquetes POS', base: 'POS_TICKET', aBase: 'un tiquete' },
+  payroll: { environment: 'payrollEnvironment', approvedAt: 'payrollTestApprovedAt', productionAt: 'payrollProductionAt', testSetId: 'payrollTestSetId', kinds: { in: PAYROLL_KINDS }, name: 'los documentos de nómina', base: 'PAYROLL', aBase: 'una nómina' },
+  // No numeran ni tienen set propio en el programa: solo se encienden y se apagan.
+  event: { environment: 'eventEnvironment', productionAt: 'eventProductionAt', kinds: { in: [] }, name: 'los avisos' }
 }
 export const scopeOf = (name) => (Object.hasOwn(SCOPES, name ?? '') ? name : 'invoice')
 
@@ -71,7 +80,7 @@ function signerOf(settings) {
 }
 
 /** Todo lo de la empresa que hace falta para firmar y enviar. */
-async function issuerOf(db, scope = 'invoice') {
+export async function issuerOf(db, scope = 'invoice') {
   const settings = await settingsOf(db)
   if (settings?.mode !== 'OWN_SOFTWARE') throw new Error('Elige «Bi360 envía a la DIAN» en Configuración → Factura electrónica')
   const own = scope !== 'invoice' && settings[`${scope}SoftwareId`]
@@ -103,17 +112,18 @@ export async function zip(files) {
 }
 
 // Los archivos van numerados por año: fv + NIT + 000 (software propio) + año + consecutivo.
-async function nextFileName(tx, kind, nit, date) {
+export async function nextFileName(tx, kind, nit, date) {
   const year = Number(date.slice(0, 4))
   const [row] = await tx.$queryRaw`
     UPDATE electronic_invoice_settings SET "fileNumber" = CASE WHEN "fileYear" = ${year} THEN "fileNumber" + 1 ELSE 1 END, "fileYear" = ${year}
     WHERE id = 1 RETURNING "fileNumber"`
-  const prefix = { INVOICE: 'fv', CREDIT_NOTE: 'nc', DEBIT_NOTE: 'nd', ATTACHED: 'ad', SUPPORT_DOCUMENT: 'ds', SUPPORT_ADJUSTMENT: 'nas', POS_TICKET: 'ds', POS_CREDIT: 'ncs', POS_DEBIT: 'ncs' }[kind]
-  return `${prefix}${nit.padStart(10, '0')}000${String(year).slice(2)}${row.fileNumber.toString(16).padStart(8, '0')}`
+  const prefix = { INVOICE: 'fv', CREDIT_NOTE: 'nc', DEBIT_NOTE: 'nd', ATTACHED: 'ad', SUPPORT_DOCUMENT: 'ds', SUPPORT_ADJUSTMENT: 'nas', POS_TICKET: 'ds', POS_CREDIT: 'ncs', POS_DEBIT: 'ncs', EVENT: 'ar', PAYROLL: 'nie', PAYROLL_REPLACE: 'niae', PAYROLL_DELETE: 'niae' }[kind]
+  // Los de nómina no llevan el código del proveedor.
+  return `${prefix}${nit.padStart(10, '0')}${isPayroll(kind) ? '' : '000'}${String(year).slice(2)}${row.fileNumber.toString(16).padStart(8, '0')}`
 }
 
 async function createRecord(tx, source, issuer, { environment, isTest = false, owner = {}, userId }) {
-  const built = (isSupport(source.kind) ? buildSupport : buildDocument)({ ...source, environment }, issuer)
+  const built = (isSupport(source.kind) ? buildSupport : isPayroll(source.kind) ? buildPayroll : buildDocument)({ ...source, environment }, issuer)
   return tx.dianDocument.create({
     data: {
       ...owner, environment, isTest, userId, kind: source.kind, number: source.number, uuid: built.uuid, total: built.total, xml: built.xml,
@@ -143,7 +153,7 @@ async function settle(db, record, response, issuer) {
     errors: response.errors, responseXml: response.responseXml
   }
   // El contenedor es para entregarle al cliente su factura: el documento soporte no lo lleva.
-  if (accepted && !record.isTest && response.responseXml && !isSupport(record.kind)) {
+  if (accepted && !record.isTest && response.responseXml && !isSupport(record.kind) && !isPayroll(record.kind)) {
     try {
       const now = colombianNow()
       data.attachedXml = buildAttached({
@@ -163,6 +173,9 @@ async function settle(db, record, response, issuer) {
         where: { id: record.supportDocumentId },
         data: { dianStatus: data.status, cuds: accepted ? record.uuid : null, ...(accepted ? { status: 'ISSUED' } : {}) }
       })
+    }
+    if (record.payrollDocumentId) {
+      await tx.payrollDocument.update({ where: { id: record.payrollDocumentId }, data: { status: data.status, cune: accepted ? record.uuid : null } })
     }
     if (record.isTest && response.errors.concat(data.message).some(isSetApproved)) await approveTests(tx, scopeOfKind(record.kind))
     return saved
@@ -189,6 +202,7 @@ async function deliver(record, signer) {
   const attempts = atRegister ? 3 : 1
   for (let attempt = 1; ; attempt++) {
     try {
+      if (isPayroll(record.kind)) return await dian.sendPayroll(record.environment, (await packed(record)).zip, signer)
       return await dian.sendBill(record.environment, await packed(record), signer, atRegister ? { timeout: 12000 } : {})
     } catch (error) {
       if (!(error instanceof dian.DianUnavailable) || attempt >= attempts) throw error
@@ -224,7 +238,7 @@ async function transmit(db, record, issuer, source) {
   return settle(db, record, response, issuer)
 }
 
-const OWNERS = ['invoiceId', 'creditNoteId', 'debitNoteId', 'supportDocumentId', 'supportAdjustmentId']
+const OWNERS = ['invoiceId', 'creditNoteId', 'debitNoteId', 'supportDocumentId', 'supportAdjustmentId', 'payrollDocumentId']
 const ownerOf = (record) => {
   const key = OWNERS.find((k) => record[k])
   return { [key]: record[key] }
@@ -270,7 +284,7 @@ function requireProduction({ settings, scope }) {
 
 const lastOf = (db, where) => db.dianDocument.findFirst({ where: { ...where, isTest: false }, orderBy: { id: 'desc' } })
 
-async function send(db, owner, userId, prepare, scope = 'invoice') {
+export async function send(db, owner, userId, prepare, scope = 'invoice') {
   const issuer = await issuerOf(db, scope)
   requireProduction(issuer)
   const previous = await lastOf(db, owner)
@@ -452,9 +466,9 @@ export async function outbox(db) {
       }),
       db.invoice.count({ where: invoiceWhere }),
       db.creditNote.findMany(noteFields), db.debitNote.findMany(noteFields),
-      db.dianDocument.findMany({ where: { isTest: false }, orderBy: { id: 'desc' }, take: 100 })
+      db.dianDocument.findMany({ where: { isTest: false, ...NOT_PAYROLL }, orderBy: { id: 'desc' }, take: 100 })
     ])
-    : [[], 0, [], [], await db.dianDocument.findMany({ where: { isTest: false }, orderBy: { id: 'desc' }, take: 100 })]
+    : [[], 0, [], [], await db.dianDocument.findMany({ where: { isTest: false, ...NOT_PAYROLL }, orderBy: { id: 'desc' }, take: 100 })]
   const support = await pendingSupport(db, settings)
   const last = (row) => row.dianDocuments[0] ?? null
   const isPos = (row) => pos.includes(row.orderPrefix)
@@ -520,7 +534,7 @@ export const SUPPORT_TEST_NUMBERING = { number: '18760000001', prefix: 'SEDS', f
 
 /** Arma, firma y manda un documento del set. La pantalla llama una vez por cada uno. */
 export async function sendTest(db, kind, userId) {
-  if (kind !== 'INVOICE' && !NOTES[kind] && !isSupport(kind) && !POS_KINDS.includes(kind)) throw new Error('Documento de prueba no válido')
+  if (kind !== 'INVOICE' && !NOTES[kind] && !isSupport(kind) && !POS_KINDS.includes(kind) && !isPayroll(kind)) throw new Error('Documento de prueba no válido')
   const scope = scopeOfKind(kind)
   const issuer = await issuerOf(db, scope)
   const testSetId = issuer.settings[SCOPES[scope].testSetId]
@@ -531,21 +545,22 @@ export async function sendTest(db, kind, userId) {
     const today = await tx.dianDocument.count({ where: { isTest: true, createdAt: { gt: new Date(Date.now() - DAY) } } })
     if (today >= TEST_LIMIT) throw new Error(`Ya enviaste ${TEST_LIMIT} documentos de prueba en las últimas 24 horas. Revisa las respuestas antes de seguir`)
     const reference = kind !== base && await tx.dianDocument.findFirst({
-      where: { isTest: true, kind: base, trackId: { not: null }, status: { not: 'REJECTED' } }, orderBy: { id: 'desc' }
+      where: { isTest: true, kind: scope === 'payroll' ? { in: ['PAYROLL', 'PAYROLL_REPLACE'] } : base, trackId: { not: null }, status: { not: 'REJECTED' } }, orderBy: { id: 'desc' }
     })
     if (kind !== base && !reference) throw new Error(`Envía primero al menos ${aBase} de prueba: la nota se apoya en ${scope === 'invoice' ? 'ella' : 'él'}`)
-    const last = await tx.dianDocument.findFirst({ where: { isTest: true, kind }, orderBy: { id: 'desc' } })
+    const last = await tx.dianDocument.findFirst({ where: { isTest: true, kind: scope === 'payroll' ? SCOPES.payroll.kinds : kind }, orderBy: { id: 'desc' } })
     const previous = last ? Number(/\d+$/.exec(last.number)[0]) : 0
     const now = colombianNow()
     const about = reference && { number: reference.number, uuid: reference.uuid, date: colombianNow(reference.issuedAt).date }
     const numbering = scope === 'pos' ? issuer.settings.posTestNumbering ?? POS_TEST_NUMBERING : issuer.settings.supportTestNumbering ?? SUPPORT_TEST_NUMBERING
     // Con otra numeración de prueba se vuelve a empezar desde su primer número.
     const continues = last && last.number.startsWith(numbering.prefix) && previous >= numbering.first
-    const sequence = kind === base ? (continues ? previous - numbering.first + 2 : 1) : previous + 1
-    const source = scope === 'support' ? supportTestSource({ kind, company: issuer.supplier, now, reference: about, numbering, sequence })
+    const sequence = kind === base && scope !== 'payroll' ? (continues ? previous - numbering.first + 2 : 1) : previous + 1
+    const source = scope === 'payroll' ? payrollTestSource({ kind, supplier: issuer.supplier, now, reference: about, sequence })
+      : scope === 'support' ? supportTestSource({ kind, company: issuer.supplier, now, reference: about, numbering, sequence })
       : scope === 'pos' ? ticketTestSource({ kind, supplier: issuer.supplier, maker: issuer.maker, now, reference: about, numbering, sequence })
       : testSource({ kind, supplier: issuer.supplier, now, sequence: (kind === 'INVOICE' && last ? previous - 990000000 : previous) + 1, reference: about })
-    if (scope !== 'invoice' && kind === base && Number(/\d+$/.exec(source.number)[0]) > numbering.last) throw new Error('Se acabaron los números de prueba: revisa la numeración que muestra el portal de la DIAN')
+    if (['support', 'pos'].includes(scope) && kind === base && Number(/\d+$/.exec(source.number)[0]) > numbering.last) throw new Error('Se acabaron los números de prueba: revisa la numeración que muestra el portal de la DIAN')
     return createRecord(tx, source, issuer, { environment: 'TEST', isTest: true, userId })
   }, { timeout: 20000 })
 

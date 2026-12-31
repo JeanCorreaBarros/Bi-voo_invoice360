@@ -26,12 +26,15 @@ const digest = (value) => [el('ds:DigestMethod', { Algorithm: SHA256 }, ''), el(
 
 /**
  * Arma el documento con su firma (XAdES-EPES, la que exige la DIAN).
- * `root` es Invoice, CreditNote, DebitNote o AttachedDocument.
+ * `root` es Invoice, CreditNote, DebitNote o AttachedDocument. La nómina no es
+ * UBL: trae en `dialect` su propio espacio de nombres.
  */
-export function signDocument({ root, extensions = [], body, signer, signingTime }) {
-  const namespace = `urn:oasis:names:specification:ubl:schema:xsd:${root}-2`
-  const declarations = ` xmlns="${namespace}"${Object.keys(NAMESPACES).map((p) => ` xmlns:${p}="${NAMESPACES[p]}"`).join('')}`
-  const location = ` xsi:schemaLocation="${namespace} http://docs.oasis-open.org/ubl/os-UBL-2.1/xsd/maindoc/UBL-${root}-2.1.xsd"`
+export function signDocument({ root, extensions = [], body, signer, signingTime, dialect }) {
+  const namespace = dialect?.namespace ?? `urn:oasis:names:specification:ubl:schema:xsd:${root}-2`
+  const prefixes = Object.keys(NAMESPACES).filter((p) => !dialect || !['cac', 'cbc', 'sts'].includes(p))
+  const declarations = ` xmlns="${namespace}"${prefixes.map((p) => ` xmlns:${p}="${NAMESPACES[p]}"`).join('')}`
+  // En la forma canónica, los atributos sin prefijo van antes que los demás.
+  const location = `${dialect?.attributes ?? ''} xsi:schemaLocation="${dialect?.location ?? `${namespace} http://docs.oasis-open.org/ubl/os-UBL-2.1/xsd/maindoc/UBL-${root}-2.1.xsd`}"`
 
   const compose = (signature) => {
     const extension = (content) => el('ext:UBLExtension', [el('ext:ExtensionContent', content)])

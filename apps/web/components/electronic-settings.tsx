@@ -20,11 +20,13 @@ type Settings = {
   certificate: Certificate | null; testApprovedAt: string | null; checklist: Check[]
   support: Extra
   pos: Extra & { makerReady: boolean }
+  payroll: Omit<Extra, "numbering">
+  event: { environment: string; softwareId: string | null; hasPin: boolean }
 }
 type Extra = { environment: string; softwareId: string | null; hasPin: boolean; testSetId: string | null; numbering: TestNumbering; testApprovedAt: string | null }
 type TestNumbering = { number: string; prefix: string; first: number; last: number; from: string; to: string }
 // El documento soporte y el tiquete POS se habilitan aparte: otro set de pruebas y otro paso a producción.
-type Scope = "invoice" | "support" | "pos"
+type Scope = "invoice" | "support" | "pos" | "payroll"
 type Choice = { prefix: string; from: number; to: number; number: string; current: boolean }
 const TEXTS = {
   invoice: {
@@ -39,8 +41,12 @@ const TEXTS = {
     set: "posTestSetId", approved: "Ya puedes traer la numeración y empezar a enviar.", invented: "no son ventas ni quedan en tu caja.", real: "tiquetes reales", each: "",
     portal: "En el portal de la DIAN: solicita la numeración de documento equivalente electrónico para el POS y asóciale el prefijo a tu software. Luego tráela aquí y escoge cuál es.",
   },
+  payroll: {
+    set: "payrollTestSetId", approved: "Ya puedes empezar a enviar.", invented: "no son de tus empleados.", real: "nóminas reales", each: "",
+    portal: "Cuando el portal de la DIAN muestre tu software habilitado, pásalo allí a producción. La nómina no necesita numeración de la DIAN: Bi360 la lleva.",
+  },
 }
-const extraOf = (s: Settings, scope: Scope) => (scope === "support" ? s.support : scope === "pos" ? s.pos : s)
+const extraOf = (s: Settings, scope: Scope) => (scope === "support" ? s.support : scope === "pos" ? s.pos : scope === "payroll" ? s.payroll : s)
 
 const MODES = [
   { value: "NONE", title: "Todavía no facturo electrónicamente", text: "Las facturas de Bi360 son un documento interno de cobro." },
@@ -149,6 +155,7 @@ const TESTS: Record<Scope, [string, string][]> = {
   invoice: [["INVOICE", "Facturas"], ["DEBIT_NOTE", "Notas débito"], ["CREDIT_NOTE", "Notas crédito"]],
   support: [["SUPPORT_DOCUMENT", "Documentos soporte"], ["SUPPORT_ADJUSTMENT", "Notas de ajuste"]],
   pos: [["POS_TICKET", "Tiquetes"], ["POS_DEBIT", "Notas débito"], ["POS_CREDIT", "Notas crédito"]],
+  payroll: [["PAYROLL", "Nóminas"], ["PAYROLL_REPLACE", "Notas que reemplazan"], ["PAYROLL_DELETE", "Notas que eliminan"]],
 }
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -156,7 +163,7 @@ function TestsStep({ settings, onChanged, scope = "invoice" }: { settings: Setti
   const texts = TEXTS[scope]
   const { testSetId: savedSet, testApprovedAt } = extraOf(settings, scope)
   const [testSetId, setTestSetId] = useState(savedSet ?? "")
-  const [amounts, setAmounts] = useState<Record<string, string>>({ INVOICE: "8", DEBIT_NOTE: "1", CREDIT_NOTE: "1", SUPPORT_DOCUMENT: "1", SUPPORT_ADJUSTMENT: "1", POS_TICKET: "1", POS_DEBIT: "1", POS_CREDIT: "1" })
+  const [amounts, setAmounts] = useState<Record<string, string>>({ INVOICE: "8", DEBIT_NOTE: "1", CREDIT_NOTE: "1", SUPPORT_DOCUMENT: "1", SUPPORT_ADJUSTMENT: "1", POS_TICKET: "1", POS_DEBIT: "1", POS_CREDIT: "1", PAYROLL: "4", PAYROLL_REPLACE: "2", PAYROLL_DELETE: "2" })
   const [docs, setDocs] = useState<DianDoc[]>([])
   const [progress, setProgress] = useState("")
   const [error, setError] = useState("")
@@ -209,7 +216,7 @@ function TestsStep({ settings, onChanged, scope = "invoice" }: { settings: Setti
           <input id={`dian-test-${scope}`} required value={testSetId} onChange={(e) => setTestSetId(e.target.value)} className={FIELD} autoComplete="off" />
           <p className="text-xs text-gray-500 mt-1">Está en el portal de habilitación de la DIAN, en el detalle de tu software. Allí mismo dice cuántos documentos te piden.</p>
         </div>
-        <div className={`grid gap-3 ${TESTS[scope].length === 2 ? "grid-cols-2" : "grid-cols-3"}`}>
+        <div className={`grid gap-3 items-end ${TESTS[scope].length === 2 ? "grid-cols-2" : "grid-cols-3"}`}>
           {TESTS[scope].map(([kind, label]) => (
             <div key={kind}>
               <label htmlFor={`test-${kind}`} className={LABEL}>{label}</label>
@@ -222,7 +229,7 @@ function TestsStep({ settings, onChanged, scope = "invoice" }: { settings: Setti
           <Button type="submit" disabled={!!progress} className={PRIMARY}>{progress || "Enviar pruebas"}</Button>
           {waiting > 0 && !progress && <Button type="button" variant="outline" onClick={() => run(() => consult(3))}>Consultar respuesta</Button>}
         </div>
-        <p className="text-xs text-gray-500">Son documentos inventados con la numeración de prueba de la DIAN: {texts.invented}</p>
+        <p className="text-xs text-gray-500">Son documentos inventados{scope === "payroll" ? "" : " con la numeración de prueba de la DIAN"}: {texts.invented}</p>
       </form>
       {docs.length > 0 && (
         <div>
@@ -273,7 +280,7 @@ function ProductionStep({ settings, onChanged, scope = "invoice", onGoTo }: { se
     <>
       <p className="text-sm text-gray-700">{texts.portal}</p>
       <div className="flex flex-wrap gap-3">
-        <Button type="button" variant="outline" onClick={() => numbering()} disabled={!!busy}>{busy === "numbering" ? "Consultando..." : "Traer numeración de la DIAN"}</Button>
+        {scope !== "payroll" && <Button type="button" variant="outline" onClick={() => numbering()} disabled={!!busy}>{busy === "numbering" ? "Consultando..." : "Traer numeración de la DIAN"}</Button>}
         {!live && <Button type="button" onClick={production} disabled={!!busy} className={PRIMARY}>{busy === "environment" ? "Guardando..." : `Empezar a enviar ${texts.real}`}</Button>}
       </div>
       {choices && (
@@ -292,18 +299,20 @@ function ProductionStep({ settings, onChanged, scope = "invoice", onGoTo }: { se
       {skipped.length > 0 && <p className="text-sm text-amber-800">No se guardó: {skipped.join("; ")}.</p>}
       {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
       {live && scope === "pos" && <p className="text-sm text-emerald-800"><b>Los tiquetes ya se pueden enviar.</b> Falta elegir su numeración en <button type="button" onClick={() => onGoTo?.("pos")} className="font-semibold underline">Punto de venta</button>, si todavía no lo has hecho. Desde ahí cada venta sale sola.</p>}
-      {live && scope !== "pos" && <p className="text-sm text-emerald-800"><b>Estás en producción.</b> Envía desde cada {texts.each} en <Link href="/envios-dian" className="font-semibold underline">Envíos a la DIAN</Link>.</p>}
+      {live && scope === "payroll" && <p className="text-sm text-emerald-800"><b>La nómina ya se puede enviar.</b> Hazlo cada mes en <Link href="/nomina/electronica" className="font-semibold underline">Nómina electrónica</Link>.</p>}
+      {live && ["invoice", "support"].includes(scope) && <p className="text-sm text-emerald-800"><b>Estás en producción.</b> Envía desde cada {texts.each} en <Link href="/envios-dian" className="font-semibold underline">Envíos a la DIAN</Link>.</p>}
     </>
   )
 }
 
-/** Habilitar el documento soporte o el tiquete POS: usa el certificado y, si no tiene otro, el software de las facturas. */
-function ExtraStep({ scope, intro, settings, onChanged, save, onGoTo }: { scope: "support" | "pos"; intro: string; settings: Settings; onChanged: (s: Settings) => void; save: (body: object) => Promise<void>; onGoTo: (tab: string) => void }) {
+/** Habilitar el documento soporte, el tiquete POS o la nómina: usa el certificado y, si no tiene otro, el software de las facturas. */
+function ExtraStep({ scope, intro, settings, onChanged, save, onGoTo }: { scope: "support" | "pos" | "payroll"; intro: string; settings: Settings; onChanged: (s: Settings) => void; save: (body: object) => Promise<void>; onGoTo: (tab: string) => void }) {
   const s = settings[scope]
-  const id = scope === "pos" ? "tpos" : "sup"
+  const id = { pos: "tpos", support: "sup", payroll: "tnom" }[scope]
+  const numbers = "numbering" in s ? s.numbering : null
   const [own, setOwn] = useState(Boolean(s.softwareId))
   const [software, setSoftware] = useState({ softwareId: s.softwareId ?? "", pin: "" })
-  const [numbering, setNumbering] = useState(() => Object.fromEntries(Object.entries(s.numbering).map(([k, v]) => [k, String(v)])) as Record<keyof TestNumbering, string>)
+  const [numbering, setNumbering] = useState(() => Object.fromEntries(Object.entries(numbers ?? {}).map(([k, v]) => [k, String(v)])) as Record<keyof TestNumbering, string>)
   const live = s.environment === "PRODUCTION"
   const field = (key: keyof TestNumbering, label: string, type = "text") => (
     <div>
@@ -339,8 +348,8 @@ function ExtraStep({ scope, intro, settings, onChanged, save, onGoTo }: { scope:
         <div className="border-t border-gray-100 pt-4 space-y-4">
           <h4 className="text-sm font-bold text-gray-900">Set de pruebas</h4>
           <TestsStep settings={settings} onChanged={onChanged} scope={scope} />
-          <details className="rounded-2xl border border-gray-200 p-4 text-sm">
-            <summary className="cursor-pointer font-semibold text-gray-800">Numeración de las pruebas: {s.numbering.prefix} {s.numbering.first} a {s.numbering.last}</summary>
+          {numbers && <details className="rounded-2xl border border-gray-200 p-4 text-sm">
+            <summary className="cursor-pointer font-semibold text-gray-800">Numeración de las pruebas: {numbers.prefix} {numbers.first} a {numbers.last}</summary>
             <form onSubmit={(e) => { e.preventDefault(); save({ [`${scope}TestNumbering`]: { ...numbering, first: Number(numbering.first), last: Number(numbering.last) } }) }} className="mt-3 space-y-4">
               <p className="text-gray-600">Compárala con la que muestra el portal en el detalle del set de pruebas. Si es distinta, cópiala aquí: con otra numeración la DIAN rechaza las pruebas.</p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -350,7 +359,7 @@ function ExtraStep({ scope, intro, settings, onChanged, save, onGoTo }: { scope:
               </div>
               <Button type="submit" variant="outline">Guardar numeración</Button>
             </form>
-          </details>
+          </details>}
         </div>
       )}
       <div className="border-t border-gray-100 pt-4 space-y-4">
@@ -361,10 +370,52 @@ function ExtraStep({ scope, intro, settings, onChanged, save, onGoTo }: { scope:
   )
 }
 
+/** Avisos sobre las facturas que mandan los proveedores. No llevan set de pruebas. */
+function EventsStep({ settings, onChanged, save }: { settings: Settings; onChanged: (s: Settings) => void; save: (body: object) => Promise<void> }) {
+  const s = settings.event
+  const [own, setOwn] = useState(Boolean(s.softwareId))
+  const [software, setSoftware] = useState({ softwareId: s.softwareId ?? "", pin: "" })
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState("")
+  const live = s.environment === "PRODUCTION"
+  const turn = async () => {
+    if (!live && !window.confirm("Los avisos que envíes quedan registrados en la DIAN y no se pueden borrar. ¿Encenderlos?")) return
+    setBusy(true); setError("")
+    try { onChanged((await apiJson("dian/environment", { method: "PUT", body: JSON.stringify({ environment: live ? "TEST" : "PRODUCTION", scope: "event" }) })).data) }
+    catch (err) { setError(errorText(err)) } finally { setBusy(false) }
+  }
+  return (
+    <>
+      <p className="text-sm text-gray-700">Para confirmarle a la DIAN, desde <Link href="/facturas-recibidas" className="font-semibold underline">Facturas recibidas</Link>, que te llegó la factura y el producto o servicio. Si el portal de la DIAN te pide registrar el software como «Recepción de factura electrónica», hazlo antes de encenderlos.</p>
+      <fieldset className="space-y-2 text-sm text-gray-800">
+        <legend className={LABEL}>¿Con qué software?</legend>
+        <label className="flex items-center gap-2"><input type="radio" name="event-software" className="h-4 w-4" checked={!own} onChange={() => { setOwn(false); if (s.softwareId) save({ eventSoftwareId: "" }) }} /> Con el mismo de las facturas</label>
+        <label className="flex items-center gap-2"><input type="radio" name="event-software" className="h-4 w-4" checked={own} onChange={() => setOwn(true)} /> Con otro</label>
+      </fieldset>
+      {own && (
+        <form onSubmit={(e) => { e.preventDefault(); save({ eventSoftwareId: software.softwareId, eventPin: software.pin }) }} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div><label htmlFor="event-software-id" className={LABEL}>Identificador del software</label><input id="event-software-id" required value={software.softwareId} onChange={(e) => setSoftware({ ...software, softwareId: e.target.value })} className={FIELD} autoComplete="off" /></div>
+            <div><label htmlFor="event-pin" className={LABEL}>PIN del software</label><input id="event-pin" type="password" required={!s.hasPin} value={software.pin} onChange={(e) => setSoftware({ ...software, pin: e.target.value })} className={FIELD} autoComplete="new-password" placeholder={s.hasPin ? "Guardado. Escribe otro para cambiarlo" : ""} /></div>
+          </div>
+          <Button type="submit" variant="outline">Guardar software</Button>
+        </form>
+      )}
+      {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+      {live && <p className="text-sm text-emerald-800"><b>Los avisos están encendidos.</b></p>}
+      <Button type="button" disabled={busy} variant={live ? "outline" : "default"} className={live ? "" : PRIMARY} onClick={turn}>{busy ? "Guardando..." : live ? "Apagar los avisos" : "Encender los avisos"}</Button>
+    </>
+  )
+}
+
 /** Cómo factura la empresa ante la DIAN y qué le falta para hacerlo. */
 export function ElectronicSettings({ onGoTo }: { onGoTo: (tab: string) => void }) {
   const hasDocuments = useHasModule("documents")
   const hasPos = useHasModule("pos")
+  const hasPurchases = useHasModule("purchases")
+  const hasPayroll = useHasModule("payroll")
+  // Quien solo usa Compras no necesita habilitarse para facturar.
+  const sells = [useHasModule("invoicing"), hasPos].some(Boolean)
   const [data, setData] = useState<Settings | null>(null)
   const [form, setForm] = useState({ softwareId: "", pin: "" })
   const [error, setError] = useState("")
@@ -425,18 +476,18 @@ export function ElectronicSettings({ onGoTo }: { onGoTo: (tab: string) => void }
           <Step number={2} title="Certificado digital" done={Boolean(data.certificate && data.certificate.daysLeft >= 0)}>
             <CertificateStep current={data.certificate} onChanged={apply} />
           </Step>
-          {data.environment !== "PRODUCTION" && (
+          {sells && data.environment !== "PRODUCTION" && (
             <Step number={3} title="Set de pruebas" done={Boolean(data.testApprovedAt)}>
               {hasSoftware && data.certificate
                 ? <TestsStep settings={data} onChanged={apply} />
                 : <p className="text-sm text-gray-500">Primero completa los pasos 1 y 2.</p>}
             </Step>
           )}
-          <Step number={4} title="Producción" done={data.environment === "PRODUCTION"}>
+          {sells && <Step number={4} title="Producción" done={data.environment === "PRODUCTION"}>
             {hasSoftware && data.certificate
               ? <ProductionStep settings={data} onChanged={apply} />
               : <p className="text-sm text-gray-500">Primero completa los pasos 1 y 2.</p>}
-          </Step>
+          </Step>}
           {hasDocuments && <Step number={5} title="Documento soporte (opcional)" done={data.support.environment === "PRODUCTION"}>
             {hasSoftware && data.certificate
               ? <ExtraStep scope="support" intro="Es para las compras a personas que no están obligadas a facturar. La DIAN lo habilita aparte: en el portal entra a Registro y habilitación → Documentos electrónicos → Documento soporte y registra el modo de operación «Software propio»." onGoTo={onGoTo} key={JSON.stringify(data.support.numbering) + data.support.softwareId} settings={data} onChanged={apply} save={save} />
@@ -452,6 +503,16 @@ export function ElectronicSettings({ onGoTo }: { onGoTo: (tab: string) => void }
                     key={JSON.stringify(data.pos.numbering) + data.pos.softwareId} settings={data} onChanged={apply} save={save} />
                 </>
               )}
+          </Step>}
+          {hasPurchases && <Step number={3 + (sells ? 2 : 0) + (hasDocuments ? 1 : 0) + (hasPos ? 1 : 0)} title="Avisos de facturas recibidas (opcional)" done={data.event.environment === "PRODUCTION"}>
+            {hasSoftware && data.certificate
+              ? <EventsStep key={data.event.softwareId} settings={data} onChanged={apply} save={save} />
+              : <p className="text-sm text-gray-500">Primero completa los pasos 1 y 2.</p>}
+          </Step>}
+          {hasPayroll && <Step number={3 + (sells ? 2 : 0) + [hasDocuments, hasPos, hasPurchases].filter(Boolean).length} title="Nómina electrónica (opcional)" done={data.payroll.environment === "PRODUCTION"}>
+            {hasSoftware && data.certificate
+              ? <ExtraStep scope="payroll" intro="Para reportar cada mes lo que le pagas a tus empleados. La DIAN la habilita aparte: en el portal entra a Registro y habilitación → Documentos electrónicos → Nómina electrónica y registra el modo de operación «Software propio». Sirve el mismo certificado." onGoTo={onGoTo} key={data.payroll.softwareId} settings={data} onChanged={apply} save={save} />
+              : <p className="text-sm text-gray-500">Primero completa los pasos 1 y 2.</p>}
           </Step>}
         </>
       )}

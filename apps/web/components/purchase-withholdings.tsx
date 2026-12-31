@@ -50,7 +50,7 @@ export function SupplierRateFields({ value, onChange }: { value: Record<HeldKey,
   return (
     <fieldset className="rounded-2xl border border-gray-200 p-4 space-y-3">
       <legend className="px-1.5 text-sm font-bold text-gray-900">Retenciones que le haces (opcional)</legend>
-      <p className="text-xs text-gray-600">Se sugieren al registrarle una compra. Vacío: se usa el porcentaje de tu empresa. Escribe 0 si a este proveedor no se le retiene.</p>
+      <p className="text-xs text-gray-600">Se sugieren al registrarle una compra o un gasto. Vacío: se usa el porcentaje de tu empresa. Escribe 0 si a este proveedor no se le retiene.</p>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         {HELD_LABELS.map(([key, label]) => (
           <div key={key}>

@@ -36,6 +36,10 @@ export async function getSettings(db) {
       environment: s.posEnvironment ?? 'TEST', softwareId: s.posSoftwareId ?? null, hasPin: Boolean(s.posPinCiphertext), testSetId: s.posTestSetId ?? null,
       numbering: s.posTestNumbering ?? POS_TEST_NUMBERING, testApprovedAt: s.posTestApprovedAt ?? null, makerReady: Boolean(await softwareMaker())
     },
+    event: { environment: s.eventEnvironment ?? 'TEST', softwareId: s.eventSoftwareId ?? null, hasPin: Boolean(s.eventPinCiphertext) },
+    payroll: {
+      environment: s.payrollEnvironment ?? 'TEST', softwareId: s.payrollSoftwareId ?? null, hasPin: Boolean(s.payrollPinCiphertext), testSetId: s.payrollTestSetId ?? null, testApprovedAt: s.payrollTestApprovedAt ?? null
+    },
     checklist: await buildChecklist(db, s)
   }
 }
@@ -62,7 +66,8 @@ export async function saveSettings(db, body, userId) {
   for (const [key, label] of [
     ['softwareId', 'identificador del software'], ['testSetId', 'identificador del set de pruebas'],
     ['supportSoftwareId', 'identificador del software'], ['supportTestSetId', 'identificador del set de pruebas'],
-    ['posSoftwareId', 'identificador del software'], ['posTestSetId', 'identificador del set de pruebas']
+    ['posSoftwareId', 'identificador del software'], ['posTestSetId', 'identificador del set de pruebas'], ['eventSoftwareId', 'identificador del software'],
+    ['payrollSoftwareId', 'identificador del software'], ['payrollTestSetId', 'identificador del set de pruebas']
   ]) {
     if (body[key] === undefined) continue
     const value = String(body[key] ?? '').trim() || null
@@ -70,19 +75,19 @@ export async function saveSettings(db, body, userId) {
     data[key] = value
   }
   // El PIN solo se cambia si escriben uno nuevo.
-  for (const field of ['pin', 'supportPin', 'posPin']) {
+  for (const field of ['pin', 'supportPin', 'posPin', 'eventPin', 'payrollPin']) {
     const pin = String(body[field] ?? '').trim()
     if (!pin) continue
     if (!/^\w{4,20}$/.test(pin)) throw new Error('El PIN del software no es válido: son los números que escribiste al registrarlo en la DIAN')
     const secret = encrypt(pin)
     Object.assign(data, { [`${field}Ciphertext`]: secret.ciphertext, [`${field}Iv`]: secret.iv, [`${field}AuthTag`]: secret.authTag })
   }
-  // Sin software propio, el documento soporte y el tiquete usan el de facturas con su PIN.
-  for (const scope of ['support', 'pos']) {
+  // Sin software propio, el documento soporte, el tiquete y los avisos usan el de facturas con su PIN.
+  for (const scope of ['support', 'pos', 'event', 'payroll']) {
     const [id, pin, numbering] = [`${scope}SoftwareId`, `${scope}Pin`, `${scope}TestNumbering`]
     if (data[id] === null) Object.assign(data, { [`${pin}Ciphertext`]: null, [`${pin}Iv`]: null, [`${pin}AuthTag`]: null })
     else if (data[id] && !data[`${pin}Ciphertext`] && !(await loadSettings(db))[`${pin}Ciphertext`]) throw new Error('Escribe el PIN de ese software')
-    if (body[numbering] !== undefined) data[numbering] = testNumbering(body[numbering])
+    if (['support', 'pos'].includes(scope) && body[numbering] !== undefined) data[numbering] = testNumbering(body[numbering])
   }
   await db.electronicInvoiceSettings.upsert({ where: { id: 1 }, create: { id: 1, ...data }, update: data })
   return getSettings(db)

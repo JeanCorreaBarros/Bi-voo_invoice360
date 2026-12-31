@@ -4,6 +4,8 @@ import { endOfRange, toBusinessDay, toEntryDate } from '../../lib/dates.js'
 import { DEFAULT_TAX, lineTax, parseTaxPercent, taxOf } from '../../lib/tax.js'
 import { withholdingAmounts, withholdingPercents } from '../../lib/withholdings.js'
 import { round2, voidEntriesOfDocument } from '../accounting/journalEntry.service.js'
+import { linkPurchase } from '../receivedInvoices/receivedInvoice.service.js'
+import { LIVE, paidOf } from './balance.js'
 
 function priceLine(item, product) {
   const cost = Number(item.cost)
@@ -19,13 +21,13 @@ function priceLine(item, product) {
 }
 
 // Devolver más mercancía de la que queda dejaría existencias negativas.
-async function assertStockNotNegative(tx, productIds) {
+export async function assertStockNotNegative(tx, productIds) {
   const missing = await tx.product.findFirst({ where: { id: { in: productIds }, stock: { lt: 0 } } })
-  if (missing) throw new Error(`Ya se vendió o se usó parte de "${missing.name}": no hay existencias suficientes para devolver esta compra`)
+  if (missing) throw new Error(`Ya se vendió o se usó parte de "${missing.name}": no hay existencias suficientes para devolverlo`)
 }
 
 // La compra no puede quedar distinta de lo que se le reportó a la DIAN.
-async function assertNoSupportDocument(tx, purchaseId) {
+export async function assertNoSupportDocument(tx, purchaseId) {
   const doc = await tx.supportDocument.findFirst({
     where: { purchaseId, status: { not: 'CANCELLED' } },
     include: { adjustments: { where: { status: 'ACTIVE' }, select: { subtotal: true } } }
@@ -38,7 +40,7 @@ async function assertNoSupportDocument(tx, purchaseId) {
 }
 
 /** Las retenciones de una compra. El reteIVA va sobre el IVA: el consumo no cuenta. */
-function withhold(percents, { subtotal, tax, consumption }) {
+export function withhold(percents, { subtotal, tax, consumption }) {
   const iva = round2(tax - consumption)
   if (percents.reteiva > 0 && iva === 0) throw new Error('El reteIVA se calcula sobre el IVA y esta compra no tiene')
   const amounts = withholdingAmounts(percents, { base: subtotal, tax: iva })
@@ -47,7 +49,7 @@ function withhold(percents, { subtotal, tax, consumption }) {
 }
 
 /** La fecha de la factura del proveedor. Sin ella, o si es de hoy, el momento en que se registra. */
-function purchaseDate(value, current) {
+export function purchaseDate(value, current) {
   if (!value) return current ?? new Date()
   const day = toBusinessDay(value)
   if (day > toBusinessDay()) throw new Error('La fecha de la compra no puede ser futura')
@@ -56,8 +58,30 @@ function purchaseDate(value, current) {
   return day === toBusinessDay() ? new Date() : toEntryDate(day)
 }
 
-const paidAmount = async (tx, purchaseId) =>
-  Number((await tx.purchasePayment.aggregate({ where: { purchaseId }, _sum: { amount: true } }))._sum.amount || 0)
+/** Cuándo se le paga al proveedor. Vacía: no se escribió. */
+export function dueDateOf(value, date) {
+  if (!value) return null
+  const due = toBusinessDay(value)
+  if (due < toBusinessDay(date.toISOString())) throw new Error('El vencimiento no puede ser antes de la fecha de la factura')
+  return toEntryDate(due)
+}
+
+export const paidAmount = async (tx, purchaseId) => paidOf(await tx.purchasePayment.findMany({ where: { purchaseId, ...LIVE } }))
+
+/** Con una devolución activa, la compra no se cambia: primero se anula la devolución. */
+export async function assertNoReturns(tx, purchaseId) {
+  if (await tx.purchaseReturn.count({ where: { purchaseId, status: 'ACTIVE' } })) throw new Error('Tiene una devolución o rebaja registrada: anúlala primero')
+}
+
+/** Lo que se recibe de una orden se une con su renglón, por producto. */
+async function orderLines(tx, orderId) {
+  if (!orderId) return () => null
+  await tx.$queryRaw`SELECT id FROM purchase_orders WHERE id = ${orderId} FOR UPDATE`
+  const order = await tx.purchaseOrder.findUnique({ where: { id: orderId }, include: { lines: { orderBy: { id: 'asc' } } } })
+  if (!order) throw new Error('La orden de compra no existe')
+  if (order.status === 'CANCELLED') throw new Error('Esa orden de compra está anulada')
+  return (productId) => order.lines.find((l) => l.productId === productId)?.id ?? null
+}
 
 export const createPurchase = async (db, data, userId) => {
 
@@ -103,12 +127,17 @@ export const createPurchase = async (db, data, userId) => {
     const percents = withholdingPercents(data)
     const withheld = withhold(percents, { subtotal, tax, consumption })
 
+    const date = purchaseDate(data.date)
+    const orderId = Number(data.orderId) || null
+    const lineOf = await orderLines(tx, orderId)
     const purchase = await tx.purchase.create({
       data: {
+        orderId,
+        dueDate: dueDateOf(data.dueDate, date),
         supplierName: data.supplierName,
         supplierNit: data.supplierNit,
         invoiceNumber: data.invoiceNumber,
-        date: purchaseDate(data.date),
+        date,
         ...percents,
         withheld: withheld.total,
         subtotal,
@@ -119,6 +148,8 @@ export const createPurchase = async (db, data, userId) => {
       }
     })
 
+    await linkPurchase(tx, data.receivedInvoiceId, purchase, data.items.filter((i) => i.receivedLine !== undefined).map((i) => ({ line: i.receivedLine, productId: i.productId })))
+
     const defaultWarehouse = await tx.warehouse.findFirst({ where: { isDefault: true } })
 
     for (const item of productsCache) {
@@ -127,6 +158,7 @@ export const createPurchase = async (db, data, userId) => {
         data: {
           purchaseId: purchase.id,
           productId: item.product.id,
+          orderLineId: lineOf(item.product.id),
           quantity: item.quantity,
           cost: item.cost,
           taxKind: item.taxKind,
@@ -183,7 +215,8 @@ export const getPurchases = async (db, query) => {
     status
   } = query
 
-  const where = {}
+  // Los gastos tienen su propia pantalla.
+  const where = { kind: query.kind === 'EXPENSE' ? 'EXPENSE' : 'GOODS' }
 
   if (supplier) {
     where.supplierName = {
@@ -209,6 +242,8 @@ export const getPurchases = async (db, query) => {
       details: {
         include: { product: true }
       },
+      order: { select: { id: true, number: true } },
+      returns: { where: { status: 'ACTIVE' }, select: { id: true, total: true } },
       supportDocuments: { where: { status: { not: 'CANCELLED' } }, select: { id: true, prefix: true, number: true, dianStatus: true } }
     },
     skip: (page - 1) * Number(limit),
@@ -247,7 +282,7 @@ export const cancelPurchase = async (db, id, userId) => {
       include: { details: true }
     })
 
-    if (!purchase)
+    if (!purchase || purchase.kind !== 'GOODS')
       throw new Error('Compra no existe')
 
     if (purchase.status === 'CANCELLED')
@@ -256,9 +291,10 @@ export const cancelPurchase = async (db, id, userId) => {
     if (purchase.openingBalanceId)
       throw new Error('Es un saldo inicial del programa anterior: se corrige deshaciendo la carga en Saldos Iniciales')
 
-    if (await paidAmount(tx, id) > 0)
-      throw new Error('La compra tiene pagos registrados: no se puede anular')
+    if (await tx.purchasePayment.count({ where: { purchaseId: id, ...LIVE } }))
+      throw new Error('La compra tiene pagos registrados: anúlalos primero en Cuentas por Pagar')
 
+    await assertNoReturns(tx, id)
     await assertNoSupportDocument(tx, id)
 
     // Condicionado: si dos personas anulan a la vez, solo una sigue.
@@ -312,7 +348,7 @@ export const updatePurchase = async (db, id, data, userId) => {
       include: { details: true }
     })
 
-    if (!existing)
+    if (!existing || existing.kind !== 'GOODS')
       throw new Error('Compra no existe')
 
     if (existing.status === 'CANCELLED')
@@ -327,7 +363,9 @@ export const updatePurchase = async (db, id, data, userId) => {
     if (!data.items?.length)
       throw new Error('Agrega al menos un producto')
 
+    await assertNoReturns(tx, id)
     await assertNoSupportDocument(tx, id)
+    const lineOf = await orderLines(tx, existing.orderId)
 
     // 🔥 1. Revertir inventario anterior
     const defaultWarehouseUpdate = await tx.warehouse.findFirst({ where: { isDefault: true } })
@@ -387,6 +425,7 @@ export const updatePurchase = async (db, id, data, userId) => {
         data: {
           purchaseId: id,
           productId: item.productId,
+          orderLineId: lineOf(item.productId),
           quantity: item.quantity,
           cost: line.cost,
           taxKind: line.taxKind,
@@ -440,6 +479,7 @@ export const updatePurchase = async (db, id, data, userId) => {
         supplierNit: data.supplierNit,
         invoiceNumber: data.invoiceNumber,
         date,
+        dueDate: data.dueDate === undefined ? existing.dueDate : dueDateOf(data.dueDate, date),
         ...percents,
         withheld: withheld.total,
         subtotal,

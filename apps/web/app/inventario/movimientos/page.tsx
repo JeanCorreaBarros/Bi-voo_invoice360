@@ -42,6 +42,8 @@ const REFERENCE_LABELS: Record<string, string> = {
   INVOICE: "Factura",
   "INVOICE-UPDATE": "Factura editada",
   INVOICE_REVERT: "Factura anulada o editada",
+  PURCHASE_RETURN: "Devolución al proveedor",
+  PURCHASE_RETURN_CANCEL: "Devolución al proveedor anulada",
   DELIVERY_NOTE: "Remisión",
   DELIVERY_NOTE_REVERT: "Remisión anulada",
 }

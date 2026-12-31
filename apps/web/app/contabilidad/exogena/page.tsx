@@ -171,7 +171,7 @@ function Review({ report }: { report: Report }) {
   const rows = report.formats.find((f) => f.code === "1007")?.rows.length ?? 0
   const matches = Math.abs(check.difference) <= rows + 1
   const shown = all ? incomplete : incomplete.slice(0, 20)
-  const place = (p: Party) => (p.kind === "customer" ? "/clientes" : p.kind === "supplier" ? "/proveedores" : null)
+  const place = (p: Party) => (p.kind === "customer" ? "/clientes" : p.kind === "supplier" ? "/proveedores" : p.kind === "employee" ? "/nomina/empleados" : null)
 
   return (
     <div className="space-y-4">

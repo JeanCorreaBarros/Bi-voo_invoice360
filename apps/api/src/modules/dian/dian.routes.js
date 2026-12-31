@@ -11,7 +11,7 @@ import * as service from './dian.service.js'
 import { deliveryPackage, markEmailed, renderNote } from './representation.js'
 
 const router = Router()
-router.use(auth, requireTenant, requireAnyModule('invoicing', 'pos'))
+router.use(auth, requireTenant, requireAnyModule('invoicing', 'pos', 'purchases', 'payroll'))
 
 const run = (action) => async (req, res) => {
   try { await action(req, res) } catch (error) {
@@ -78,7 +78,8 @@ router.post('/notes/:kind/:id/email', hasPermission('document.manage'), run(asyn
 
 router.get('/documents/:id/xml', READ, run(async (req, res) => {
   const record = await req.db.dianDocument.findUnique({ where: { id: idOf(req) } })
-  if (!record) throw new Error('Documento no encontrado')
+  // Los de nómina llevan sueldos: salen por Nómina, con su propio permiso.
+  if (!record || service.PAYROLL_KINDS.includes(record.kind)) throw new Error('Documento no encontrado')
   res.setHeader('Content-Type', 'application/xml; charset=utf-8')
   res.setHeader('Content-Disposition', `attachment; filename=${record.number}.xml`)
   res.send(record.attachedXml ?? record.xml)

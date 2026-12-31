@@ -16,7 +16,7 @@ export const termText = (days) => (days ? `Crédito ${days} días` : 'Contado')
 const taxLabel = (line) => (line.taxKind === 'NONE' ? '—' : line.taxKind === 'INC' ? `Cons. ${line.taxPercent}%` : `IVA ${line.taxPercent}%`)
 
 /** `withPrices: false` es la remisión que se entrega en bodega, sin valores. */
-export async function renderDocumentPDF(document, company, accounts, { withPrices = true, title, dian, about, facts: moreFacts = [], partyTitle, withheld = [], netLabel } = {}) {
+export async function renderDocumentPDF(document, company, accounts, { withPrices = true, title, dian, about, facts: moreFacts = [], partyTitle, withheld = [], netLabel, footnote } = {}) {
   // En el documento soporte la DIAN pide el código QR en todas las hojas.
   const everyPage = Boolean(dian?.everyPage)
   const BOTTOM = everyPage ? 640 : PAGE_END
@@ -174,7 +174,7 @@ export async function renderDocumentPDF(document, company, accounts, { withPrice
     }
   }
   doc.font('Helvetica').fontSize(8).fillColor('#4b5563')
-  doc.text(dian ? '' : `${document.status === 'CANCELLED' ? 'ANULADA. ' : ''}${title ? 'Documento interno. No ha sido transmitido a la DIAN.' : 'Este documento no es una factura.'}`, LEFT, 735, { width: WIDTH, lineBreak: false })
+  doc.text(dian ? '' : `${document.status === 'CANCELLED' ? 'ANULADA. ' : ''}${footnote ?? (title ? 'Documento interno. No ha sido transmitido a la DIAN.' : 'Este documento no es una factura.')}`, LEFT, 735, { width: WIDTH, lineBreak: false })
   doc.end()
   return finished
 }

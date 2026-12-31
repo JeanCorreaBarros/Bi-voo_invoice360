@@ -1,3 +1,4 @@
+import { paidOf, payableOf } from '../purchases/balance.js'
 import { round2 } from './journalEntry.service.js'
 import { endOfRange } from '../../lib/dates.js'
 
@@ -480,10 +481,10 @@ export async function getSupplierStatement(db, nit) {
 
   let totalBalance = 0
   const rows = purchases.map((p) => {
-    const paid = p.payments.reduce((sum, pay) => sum + Number(pay.amount), 0)
+    const paid = paidOf(p.payments)
     const total = Number(p.total)
     const withheld = Number(p.withheld)
-    const balance = p.status === 'CANCELLED' ? 0 : round2(total - withheld - paid)
+    const balance = p.status === 'CANCELLED' ? 0 : round2(payableOf(p) - paid)
     totalBalance += balance
     return {
       purchaseId: p.id,
@@ -491,6 +492,7 @@ export async function getSupplierStatement(db, nit) {
       date: p.date,
       total,
       withheld,
+      credited: Number(p.credited),
       paid,
       balance,
       status: p.status

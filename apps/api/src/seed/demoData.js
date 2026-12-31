@@ -585,7 +585,7 @@ async function seedPurchases(db, { userId, purchasePlan }) {
       const paidAt = addDays(date, randInt(2, 20))
       await db.purchasePayment.update({ where: { id: payment.id }, data: { createdAt: paidAt } })
       await db.journalEntry.updateMany({
-        where: { source: 'PURCHASE_PAYMENT', sourceId: String(payment.id) },
+        where: { source: 'PURCHASE_PAYMENT', sourceId: payment.batchId },
         data: { date: paidAt },
       })
     }

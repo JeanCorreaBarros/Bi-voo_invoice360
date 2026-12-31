@@ -187,6 +187,8 @@ export async function voidJournalEntry(db, id) {
       throw new Error('Este comprobante viene de Saldos Iniciales: deshaz la carga desde allí para que también se retiren la cartera y el inventario')
     }
 
+    if (entry.source === 'PAYROLL') throw new Error('Este comprobante viene de Nómina: anula la liquidación, el pago o el préstamo desde allí')
+
     if (entry.periodCloses.length > 0) {
       // Anular el comprobante de cierre reabre el periodo; solo se puede con
       // el último, para no dejar un hueco abierto entre dos cierres.

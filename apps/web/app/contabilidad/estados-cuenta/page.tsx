@@ -16,7 +16,7 @@ const DEFAULT_PROMPT_EXPLICACION_REPORTES =
 
 type Party = { id: string; name: string; nit: string | null }
 type CustomerRow = { invoiceId: number; orderPrefix: string; orderId: number; date: string; total: number; paid: number; balance: number; status: string }
-type SupplierRow = { purchaseId: number; invoiceNumber: string | null; date: string; total: number; withheld: number; paid: number; balance: number; status: string }
+type SupplierRow = { purchaseId: number; invoiceNumber: string | null; date: string; total: number; withheld: number; credited: number; paid: number; balance: number; status: string }
 
 function getToken() {
   try {
@@ -97,7 +97,7 @@ export default function EstadosCuentaPage() {
     const rowsText =
       mode === "customer"
         ? customerRows.map((r) => `${r.orderPrefix}-${r.orderId}: total ${money(r.total)}, pagado ${money(r.paid)}, saldo ${money(r.balance)} (${r.status})`).join("\n")
-        : supplierRows.map((r) => `${r.invoiceNumber || `#${r.purchaseId}`}: total ${money(r.total)}, retenido ${money(r.withheld)}, pagado ${money(r.paid)}, saldo ${money(r.balance)} (${r.status})`).join("\n")
+        : supplierRows.map((r) => `${r.invoiceNumber || `#${r.purchaseId}`}: total ${money(r.total)}, retenido ${money(r.withheld)}, devuelto o rebajado ${money(r.credited)}, pagado ${money(r.paid)}, saldo ${money(r.balance)} (${r.status})`).join("\n")
     return `Estado de cuenta del ${label} ${selectedPartyName} (NIT ${nit}).\nSaldo total pendiente: ${money(totalBalance)}.\n${rowsText}`
   }
 
@@ -152,7 +152,7 @@ export default function EstadosCuentaPage() {
             <table className="w-full">
               <thead>
                 <tr className="bg-gray-50 border-b border-gray-100">
-                  {[mode === "customer" ? "Factura" : "Compra", "Fecha", "Total", ...(mode === "supplier" ? ["Retenido"] : []), "Pagado", "Saldo", "Estado"].map((h) => (
+                  {[mode === "customer" ? "Factura" : "Compra", "Fecha", "Total", ...(mode === "supplier" ? ["Retenido", "Devuelto o rebajado"] : []), "Pagado", "Saldo", "Estado"].map((h) => (
                     <th key={h} className="px-5 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider whitespace-nowrap">{h}</th>
                   ))}
                 </tr>
@@ -175,6 +175,7 @@ export default function EstadosCuentaPage() {
                         <td className="px-5 py-3 text-sm text-gray-500 whitespace-nowrap">{formatDay(r.date)}</td>
                         <td className="px-5 py-3 text-sm text-right whitespace-nowrap">{money(r.total)}</td>
                         <td className="px-5 py-3 text-sm text-right text-gray-600 whitespace-nowrap">{r.withheld > 0 ? money(r.withheld) : "—"}</td>
+                        <td className="px-5 py-3 text-sm text-right text-gray-600 whitespace-nowrap">{r.credited > 0 ? money(r.credited) : "—"}</td>
                         <td className="px-5 py-3 text-sm text-right whitespace-nowrap">{money(r.paid)}</td>
                         <td className="px-5 py-3 text-sm text-right font-semibold whitespace-nowrap">{money(r.balance)}</td>
                         <td className="px-5 py-3 text-xs text-gray-500 whitespace-nowrap">{purchaseStatusLabel(r.status)}</td>
@@ -183,7 +184,7 @@ export default function EstadosCuentaPage() {
               </tbody>
               <tfoot>
                 <tr className="bg-gray-50 border-t border-gray-100 font-bold text-sm">
-                  <td className="px-5 py-3" colSpan={mode === "supplier" ? 5 : 4}>Saldo total pendiente</td>
+                  <td className="px-5 py-3" colSpan={mode === "supplier" ? 6 : 4}>Saldo total pendiente</td>
                   <td className="px-5 py-3 text-right">{money(totalBalance)}</td>
                   <td></td>
                 </tr>

@@ -1,7 +1,10 @@
 import type { WithholdingPercents } from "@/lib/tax"
 
 /** Lo que la empresa suele retener: solo se sugiere, en cada compra se puede cambiar. */
-export type WithholdingSettings = { retefuente: number; reteica: number; reteiva: number; retefuenteBase: number; reteicaBase: number; reteivaBase: number }
+export type WithholdingSettings = { retefuente: number; reteica: number; reteiva: number; retefuenteBase: number; reteicaBase: number; reteivaBase: number; expenses?: Record<ExpenseKind, ExpenseRates> }
+export type ExpenseKind = "SERVICES" | "FEES" | "RENT"
+export type ExpenseRates = { retefuente: number; retefuenteBase: number; reteica: number; reteicaBase: number }
+export const EXPENSE_KINDS: [ExpenseKind, string][] = [["SERVICES", "Servicios"], ["FEES", "Honorarios"], ["RENT", "Arriendo"]]
 export type HeldKey = "retefuente" | "reteica" | "reteiva"
 export type SupplierRates = Partial<Record<HeldKey, number | null>> & { taxResponsibility?: string | null }
 /** Solo lo que la persona escribió: lo que falta sigue la sugerencia. */
@@ -9,6 +12,10 @@ export type HeldForm = Partial<Record<HeldKey, string>>
 
 export const HELD_LABELS: [HeldKey, string][] = [["retefuente", "Retención en la fuente"], ["reteica", "ReteICA"], ["reteiva", "ReteIVA"]]
 export const NO_SETTINGS: WithholdingSettings = { retefuente: 0, reteica: 0, reteiva: 0, retefuenteBase: 0, reteicaBase: 0, reteivaBase: 0 }
+
+/** Cada clase de gasto tiene lo suyo; en servicios públicos y otros no se sugiere retención en la fuente ni reteICA. */
+export const expenseSettings = (settings: WithholdingSettings, category: string): WithholdingSettings =>
+  ({ ...settings, retefuente: 0, retefuenteBase: 0, reteica: 0, reteicaBase: 0, ...settings.expenses?.[category as ExpenseKind] })
 
 /** Porcentajes para esta compra y, si a este proveedor no se le retiene, por qué. */
 export function suggestWithholdings(settings: WithholdingSettings, supplier: SupplierRates | null, base: number, iva: number) {

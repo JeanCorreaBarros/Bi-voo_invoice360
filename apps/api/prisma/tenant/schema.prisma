@@ -180,8 +180,9 @@ model Product {
   creditNoteDetails      CreditNoteDetail[]
   salesDocumentLines     SalesDocumentLine[]
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  purchaseOrderLines PurchaseOrderLine[]
 }
 
 // Receta de un kit/combo: qué productos (y cuánto de cada uno) se
@@ -625,25 +626,184 @@ model Purchase {
   reteiva    Float   @default(0)
   withheld   Decimal @default(0) @db.Decimal(14, 2)
 
+  // GOODS: mercancía que entra al inventario. EXPENSE: arriendo, honorarios,
+  // servicios y demás gastos, con `category` SERVICES | FEES | RENT | UTILITIES | OTHER.
+  kind     String  @default("GOODS") @db.VarChar(10)
+  category String? @db.VarChar(12)
+  note     String?
+
+  // Lo que bajaron las devoluciones y rebajas, ya sin sus retenciones: se le
+  // debe `total - withheld - credited - pagos`.
+  credited Decimal          @default(0) @db.Decimal(14, 2)
+  returns  PurchaseReturn[]
+
+  orderId            Int?
+  order              PurchaseOrder?    @relation(fields: [orderId], references: [id])
+  recurringExpenseId Int?
+  recurringExpense   RecurringExpense? @relation(fields: [recurringExpenseId], references: [id])
+
   // Presente solo en facturas de proveedor cargadas como saldo inicial.
   openingBalanceId Int?
   openingBalance   OpeningBalance? @relation(fields: [openingBalanceId], references: [id])
 
+  receivedInvoices ReceivedInvoice[]
+
   @@index([openingBalanceId])
+  @@index([kind])
+  @@index([orderId])
 }
 
 model PurchaseDetail {
   id         Int     @id @default(autoincrement())
   purchaseId Int
-  productId  String
+  productId  String?
   quantity   Decimal @db.Decimal(14, 2)
   cost       Decimal @db.Decimal(14, 2)
   total      Decimal @db.Decimal(14, 2)
   taxKind    String  @default("IVA") @db.VarChar(10) // IVA | INC
   taxPercent Float? // vacío en compras anteriores: 19 %
 
-  purchase Purchase @relation(fields: [purchaseId], references: [id])
-  product  Product  @relation(fields: [productId], references: [id])
+  // Solo en gastos: qué es, su cuenta (vacía, la de Configuración Contable) y su centro de costo.
+  description  String?
+  accountId    String?
+  costCenterId String?
+
+  orderLineId Int?
+  orderLine   PurchaseOrderLine? @relation(fields: [orderLineId], references: [id])
+
+  purchase    Purchase             @relation(fields: [purchaseId], references: [id])
+  product     Product?             @relation(fields: [productId], references: [id], onDelete: Restrict)
+  returnLines PurchaseReturnLine[]
+
+  @@index([orderLineId])
+}
+
+/// Devolución de mercancía o rebaja que hace el proveedor sobre una compra.
+model PurchaseReturn {
+  id         Int      @id @default(autoincrement())
+  purchaseId Int
+  purchase   Purchase @relation(fields: [purchaseId], references: [id])
+
+  kind   String   @db.VarChar(10) // RETURN (sale del inventario) | DISCOUNT
+  number String?  @db.VarChar(40) // nota crédito del proveedor
+  date   DateTime
+  reason String
+
+  subtotal       Decimal @db.Decimal(14, 2)
+  tax            Decimal @default(0) @db.Decimal(14, 2) // IVA + consumo
+  consumptionTax Decimal @default(0) @db.Decimal(14, 2)
+  total          Decimal @db.Decimal(14, 2)
+
+  // En pesos: la retención que se deshace.
+  retefuente Decimal @default(0) @db.Decimal(14, 2)
+  reteica    Decimal @default(0) @db.Decimal(14, 2)
+  reteiva    Decimal @default(0) @db.Decimal(14, 2)
+
+  status    String   @default("ACTIVE") @db.VarChar(12) // ACTIVE | CANCELLED
+  userId    String?
+  createdAt DateTime @default(now())
+
+  lines PurchaseReturnLine[]
+
+  @@index([purchaseId])
+  @@map("purchase_returns")
+}
+
+model PurchaseReturnLine {
+  id       Int            @id @default(autoincrement())
+  returnId Int
+  return   PurchaseReturn @relation(fields: [returnId], references: [id], onDelete: Cascade)
+  detailId Int
+  detail   PurchaseDetail @relation(fields: [detailId], references: [id], onDelete: Cascade)
+
+  quantity Decimal @default(0) @db.Decimal(14, 2)
+  total    Decimal @db.Decimal(14, 2) // sin impuesto
+  tax      Decimal @default(0) @db.Decimal(14, 2)
+
+  @@index([returnId])
+  @@index([detailId])
+  @@map("purchase_return_lines")
+}
+
+/// Orden de compra: lo que se le pide al proveedor. No mueve inventario ni contabilidad.
+model PurchaseOrder {
+  id     Int    @id @default(autoincrement())
+  number Int    @unique
+  status String @default("OPEN") @db.VarChar(12) // OPEN | CLOSED | CANCELLED
+
+  date         DateTime  @db.Date
+  expectedDate DateTime? @db.Date
+
+  supplierId   String?
+  supplier     Supplier? @relation(fields: [supplierId], references: [id])
+  supplierName String
+  supplierNit  String?
+  note         String?
+
+  subtotal       Decimal @db.Decimal(14, 2)
+  tax            Decimal @db.Decimal(14, 2)
+  consumptionTax Decimal @default(0) @db.Decimal(14, 2)
+  total          Decimal @db.Decimal(14, 2)
+
+  emailedAt DateTime?
+  emailedTo String?   @db.VarChar(250)
+
+  lines     PurchaseOrderLine[]
+  purchases Purchase[]
+
+  userId    String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+
+  @@index([supplierId])
+  @@map("purchase_orders")
+}
+
+model PurchaseOrderLine {
+  id      Int           @id @default(autoincrement())
+  orderId Int
+  order   PurchaseOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  productId   String
+  product     Product @relation(fields: [productId], references: [id])
+  description String
+
+  quantity   Decimal @db.Decimal(14, 2)
+  cost       Decimal @db.Decimal(14, 2) // sin impuesto
+  taxKind    String  @default("IVA") @db.VarChar(10)
+  taxPercent Float
+  tax        Decimal @db.Decimal(14, 2)
+  total      Decimal @db.Decimal(14, 2) // sin impuesto
+
+  // Lo recibido se suma de las compras que salieron de este renglón.
+  received PurchaseDetail[]
+
+  @@index([orderId])
+  @@map("purchase_order_lines")
+}
+
+/// Gasto que se repite: avisa cuando toca y deja el formulario lleno. No registra nada solo.
+model RecurringExpense {
+  id     Int     @id @default(autoincrement())
+  name   String  @db.VarChar(120)
+  active Boolean @default(true)
+
+  everyMonths Int       @default(1)
+  dayOfMonth  Int // el 31 cae el 28 en febrero y vuelve al 31 en marzo
+  nextDate    DateTime  @db.Date
+  endsAt      DateTime? @db.Date
+
+  supplierId String
+  supplier   Supplier @relation(fields: [supplierId], references: [id])
+  data       Json // lo que llena el formulario del gasto
+
+  purchases Purchase[]
+
+  userId    String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+
+  @@map("recurring_expenses")
 }
 
 model Supplier {
@@ -675,6 +835,8 @@ model Supplier {
 
   journalEntryLines JournalEntryLine[]
   supportDocuments  SupportDocument[]
+  purchaseOrders    PurchaseOrder[]
+  recurringExpenses RecurringExpense[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1025,6 +1187,7 @@ model SupportDocument {
   details       SupportDocumentDetail[]
   adjustments   SupportAdjustment[]
   dianDocuments DianDocument[]
+  payments      PurchasePayment[]
 
   userId String?
   user   User?   @relation(fields: [userId], references: [id])
@@ -1210,6 +1373,8 @@ enum JournalEntrySource {
   DEBIT_NOTE
   SUPPORT_DOCUMENT
   SUPPORT_ADJUSTMENT
+  PURCHASE_RETURN
+  PAYROLL
 }
 
 model JournalEntry {
@@ -1326,6 +1491,7 @@ model WithholdingSettings {
   retefuenteBase Decimal  @default(0) @db.Decimal(14, 2) // compras de menos no se retienen
   reteicaBase    Decimal  @default(0) @db.Decimal(14, 2)
   reteivaBase    Decimal  @default(0) @db.Decimal(14, 2)
+  expenses       Json? // { SERVICES | FEES | RENT: { retefuente, retefuenteBase, reteica, reteicaBase } }
   updatedAt      DateTime @default(now()) @updatedAt
 
   @@map("withholding_settings")
@@ -1377,8 +1543,9 @@ model BankAccount {
   holderDocument String? @db.VarChar(30)
   paymentKey     String? @db.VarChar(100) // llave Bre-B, celular o correo
 
-  reconciliations BankReconciliation[]
-  payments        Payment[]
+  reconciliations  BankReconciliation[]
+  payments         Payment[]
+  purchasePayments PurchasePayment[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1413,17 +1580,34 @@ model BankReconciliation {
 model PurchasePayment {
   id String @id @default(cuid())
 
-  purchaseId Int
-  purchase   Purchase @relation(fields: [purchaseId], references: [id])
+  // De una compra o gasto, o de un documento soporte a crédito.
+  purchaseId        Int?
+  purchase          Purchase?        @relation(fields: [purchaseId], references: [id], onDelete: Restrict)
+  supportDocumentId Int?
+  supportDocument   SupportDocument? @relation(fields: [supportDocumentId], references: [id], onDelete: Restrict)
 
+  // PAYMENT: dinero que sale. REFUND: dinero que devuelve el proveedor (negativo).
+  // CREDIT: saldo a favor que pasa de una factura (negativo) a otra (positivo).
+  kind      String        @default("PAYMENT") @db.VarChar(10)
   amount    Decimal       @db.Decimal(14, 2)
   method    PaymentMethod
   reference String?
 
+  batchId       String?      @db.VarChar(40) // las facturas que cubrió un mismo pago
+  bankAccountId String?
+  bankAccount   BankAccount? @relation(fields: [bankAccountId], references: [id])
+
+  voidedAt DateTime?
+  voidedBy String?
+
   createdBy String?
   user      User?   @relation(fields: [createdBy], references: [id])
 
-  createdAt DateTime @default(now())
+  createdAt DateTime @default(now()) // el día del pago
+
+  @@index([purchaseId])
+  @@index([supportDocumentId])
+  @@index([batchId])
 }
 
 // =====================================================
@@ -1631,6 +1815,24 @@ model ElectronicInvoiceSettings {
   posTestApprovedAt DateTime?
   posProductionAt   DateTime?
 
+  // Avisos sobre las facturas de los proveedores (acuse, recibo, aceptación).
+  eventEnvironment   String    @default("TEST") @db.VarChar(12)
+  eventSoftwareId    String?   @db.VarChar(60)
+  eventPinCiphertext String?
+  eventPinIv         String?
+  eventPinAuthTag    String?
+  eventProductionAt  DateTime?
+
+  // Nómina electrónica: también se habilita aparte.
+  payrollEnvironment    String    @default("TEST") @db.VarChar(12)
+  payrollSoftwareId     String?   @db.VarChar(60)
+  payrollPinCiphertext  String?
+  payrollPinIv          String?
+  payrollPinAuthTag     String?
+  payrollTestSetId      String?   @db.VarChar(60)
+  payrollTestApprovedAt DateTime?
+  payrollProductionAt   DateTime?
+
   updatedBy String?
   updatedAt DateTime @updatedAt
 
@@ -1683,7 +1885,7 @@ model DianDocument {
   id Int @id @default(autoincrement())
 
   environment String  @db.VarChar(12) // TEST | PRODUCTION
-  kind        String  @db.VarChar(20) // INVOICE | CREDIT_NOTE | DEBIT_NOTE | SUPPORT_DOCUMENT | SUPPORT_ADJUSTMENT | POS_TICKET | POS_CREDIT | POS_DEBIT
+  kind        String  @db.VarChar(20) // INVOICE | CREDIT_NOTE | DEBIT_NOTE | SUPPORT_DOCUMENT | SUPPORT_ADJUSTMENT | POS_TICKET | POS_CREDIT | POS_DEBIT | PAYROLL | PAYROLL_REPLACE | PAYROLL_DELETE
   isTest      Boolean @default(false) // del set de pruebas: no es una venta
 
   // Tiquete entregado sin validación porque la DIAN no respondía (tipo 08): se envía cuando vuelva.
@@ -1700,6 +1902,9 @@ model DianDocument {
   supportDocument     SupportDocument?   @relation(fields: [supportDocumentId], references: [id])
   supportAdjustmentId Int?
   supportAdjustment   SupportAdjustment? @relation(fields: [supportAdjustmentId], references: [id])
+
+  payrollDocumentId Int?
+  payrollDocument   PayrollDocument? @relation(fields: [payrollDocumentId], references: [id])
 
   number   String   @db.VarChar(40)
   uuid     String   @db.VarChar(100) // CUFE, CUDE o CUDS
@@ -1731,6 +1936,7 @@ model DianDocument {
   @@index([debitNoteId])
   @@index([supportDocumentId])
   @@index([supportAdjustmentId])
+  @@index([payrollDocumentId])
   @@index([isTest, createdAt])
   @@index([uuid])
   @@map("dian_documents")
@@ -1846,4 +2052,399 @@ model SalesDocumentInvoiceLine {
   @@index([lineId])
   @@index([invoiceId])
   @@map("sales_document_invoice_lines")
+}
+
+// Factura electrónica que envió un proveedor, leída de su archivo.
+model ReceivedInvoice {
+  id           Int       @id @default(autoincrement())
+  cufe         String    @unique @db.VarChar(96)
+  kind         String    @default("INVOICE") @db.VarChar(12) // INVOICE | POS (documento equivalente: sin avisos)
+  number       String    @db.VarChar(40)
+  supplierNit  String    @db.VarChar(20)
+  supplierName String
+  date         DateTime  @db.Date
+  dueDate      DateTime? @db.Date
+  isCredit     Boolean   @default(false)
+  subtotal     Decimal   @db.Decimal(14, 2)
+  tax          Decimal   @db.Decimal(14, 2)
+  total        Decimal   @db.Decimal(14, 2)
+  validated    Boolean   @default(false) // trae la validación de la DIAN
+  data         Json // datos del proveedor y renglones
+  xml          String
+
+  purchaseId Int?
+  purchase   Purchase? @relation(fields: [purchaseId], references: [id], onDelete: SetNull)
+
+  events ReceivedInvoiceEvent[]
+
+  userId    String?
+  createdAt DateTime @default(now())
+
+  @@index([purchaseId])
+  @@map("received_invoices")
+}
+
+model ReceivedInvoiceEvent {
+  id                Int             @id @default(autoincrement())
+  receivedInvoiceId Int
+  receivedInvoice   ReceivedInvoice @relation(fields: [receivedInvoiceId], references: [id], onDelete: Cascade)
+
+  code        String   @db.VarChar(3) // 030 acuse, 031 reclamo, 032 recibo, 033 aceptación
+  claimCode   String?  @db.VarChar(2)
+  status      String   @default("PENDING") @db.VarChar(12) // PENDING | ACCEPTED | REJECTED
+  external    Boolean  @default(false) // se hizo en el portal de la DIAN
+  number      String?  @db.VarChar(40)
+  cude        String?  @db.VarChar(96)
+  fileName    String?  @db.VarChar(60)
+  xml         String?
+  responseXml String?
+  message     String?
+  errors      String[] @default([])
+  person      Json?
+  userId      String?
+  issuedAt    DateTime @default(now())
+  createdAt   DateTime @default(now())
+
+  @@index([receivedInvoiceId])
+  @@map("received_invoice_events")
+}
+
+// =====================================================
+// NÓMINA
+// =====================================================
+
+model PayrollSettings {
+  id              Int     @id @default(1)
+  exoneration     String  @default("AUTO") @db.VarChar(4) // AUTO | YES | NO (art. 114-1 del Estatuto Tributario)
+  saturdayWorkday Boolean @default(true) // el sábado cuenta como día hábil de vacaciones
+  pensionOnUnpaid Boolean @default(true) // la empresa cotiza pensión en licencias no remuneradas
+  postEntries     Boolean @default(true) // hace los comprobantes contables
+  accounts        Json    @default("{}") // cuentas elegidas por la empresa: { clave: accountId }
+
+  // Planilla de aportes (PILA)
+  arl            String? @db.VarChar(120)
+  entityCodes    Json    @default("{}") // código de una entidad que Bi360 no reconoce: { "EPS|nombre": "EPS010" }
+  riskActivities Json    @default("{}") // actividad económica de cada clase de riesgo: { "1": "1829901" }
+
+  updatedAt DateTime @updatedAt
+
+  @@map("payroll_settings")
+}
+
+// Valores de ley que la empresa cambió o agregó. Los demás vienen del programa.
+model PayrollRule {
+  id        Int      @id @default(autoincrement())
+  key       String   @db.VarChar(40)
+  validFrom DateTime @db.Date
+  value     Decimal  @db.Decimal(14, 4)
+  userId    String?
+  createdAt DateTime @default(now())
+
+  @@unique([key, validFrom])
+  @@map("payroll_rules")
+}
+
+model PayrollEmployee {
+  id               Int       @id @default(autoincrement())
+  documentType     String    @db.VarChar(2)
+  document         String    @unique @db.VarChar(30)
+  firstName        String    @db.VarChar(60)
+  otherNames       String?   @db.VarChar(60)
+  lastName         String    @db.VarChar(60)
+  secondLastName   String?   @db.VarChar(60)
+  email            String?   @db.VarChar(250)
+  phone            String?   @db.VarChar(30)
+  address          String?   @db.VarChar(200)
+  city             String?   @db.VarChar(100)
+  department       String?   @db.VarChar(100)
+  municipalityCode String?   @db.VarChar(5)
+  birthDate        DateTime? @db.Date
+  bankName         String?   @db.VarChar(80)
+  bankAccountType  String?   @db.VarChar(10) // AHORROS | CORRIENTE
+  bankAccount      String?   @db.VarChar(30)
+
+  contracts PayrollContract[]
+  documents PayrollDocument[]
+  incomes   PayrollIncomeRecord[]
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+
+  @@map("payroll_employees")
+}
+
+model PayrollContract {
+  id         Int             @id @default(autoincrement())
+  employeeId Int
+  employee   PayrollEmployee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  type        String    @db.VarChar(12) // INDEFINITE | FIXED | WORK | STUDY | PRACTICE (aprendices)
+  position    String    @db.VarChar(120)
+  startDate   DateTime  @db.Date
+  endDate     DateTime? @db.Date // fin pactado o, si ya se retiró, el día del retiro
+  status      String    @default("ACTIVE") @db.VarChar(8) // ACTIVE | ENDED
+  frequency   String    @default("BIWEEKLY") @db.VarChar(8) // BIWEEKLY | MONTHLY
+  integral    Boolean   @default(false)
+  weeklyHours Decimal?  @db.Decimal(5, 2) // vacío: la jornada legal
+
+  area         String  @default("ADMIN") @db.VarChar(8) // ADMIN | SALES | PRODUCTION
+  costCenterId String?
+
+  eps           String? @db.VarChar(120)
+  pensionFund   String? @db.VarChar(120)
+  pensionExempt Boolean @default(false)
+  pensionReason String? @db.VarChar(12) // por qué no cotiza: RETIRED | AGE | COMPLETE | REFUND | FOREIGN
+  severanceFund String? @db.VarChar(120)
+  familyFund    String? @db.VarChar(120)
+  riskClass     Int     @default(1)
+  transportAid  Boolean @default(true) // se paga si gana hasta 2 salarios mínimos
+
+  workMunicipalityCode String? @db.VarChar(5) // vacío: el de la empresa
+
+  // Retención en la fuente
+  withholdingPercent Decimal? @db.Decimal(6, 2) // procedimiento 2: porcentaje fijo
+  hasDependents      Boolean  @default(false)
+  housingInterest    Decimal  @default(0) @db.Decimal(14, 2) // promedio mensual
+  prepaidHealth      Decimal  @default(0) @db.Decimal(14, 2)
+
+  // Lo que traía al empezar en Bi360
+  openingDate         DateTime? @db.Date
+  openingVacationDays Decimal   @default(0) @db.Decimal(7, 2)
+  openingVacation     Decimal   @default(0) @db.Decimal(14, 2)
+  openingPrima        Decimal   @default(0) @db.Decimal(14, 2)
+  openingSeverance    Decimal   @default(0) @db.Decimal(14, 2)
+  openingInterest     Decimal   @default(0) @db.Decimal(14, 2)
+
+  salaries   PayrollSalary[]
+  novelties  PayrollNovelty[]
+  deductions PayrollDeduction[]
+  slips      PayrollSlip[]
+  createdAt  DateTime           @default(now())
+  updatedAt  DateTime           @updatedAt
+
+  @@index([employeeId])
+  @@map("payroll_contracts")
+}
+
+model PayrollSalary {
+  id         Int             @id @default(autoincrement())
+  contractId Int
+  contract   PayrollContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  validFrom  DateTime        @db.Date
+  amount     Decimal         @db.Decimal(14, 2)
+  userId     String?
+  createdAt  DateTime        @default(now())
+
+  @@unique([contractId, validFrom])
+  @@map("payroll_salaries")
+}
+
+model PayrollNovelty {
+  id         Int             @id @default(autoincrement())
+  contractId Int
+  contract   PayrollContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  kind       String          @db.VarChar(20)
+  date       DateTime        @db.Date
+  endDate    DateTime?       @db.Date
+  hours      Decimal?        @db.Decimal(8, 2)
+  days       Decimal?        @db.Decimal(7, 2) // días hábiles de vacaciones
+  amount     Decimal?        @db.Decimal(14, 2)
+  percent    Decimal?        @db.Decimal(6, 2) // incapacidad: hasta cuánto completa la empresa
+  priorDays  Int             @default(0) // incapacidad: días que ya llevaba si es prórroga
+  note       String?         @db.VarChar(200)
+  userId     String?
+  createdAt  DateTime        @default(now())
+
+  lines PayrollLine[]
+
+  @@index([contractId, date])
+  @@map("payroll_novelties")
+}
+
+// Lo que se descuenta en cada nómina: préstamos, libranzas, embargos, ahorro.
+model PayrollDeduction {
+  id             Int             @id @default(autoincrement())
+  contractId     Int
+  contract       PayrollContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  kind           String          @db.VarChar(12) // LOAN | LIBRANZA | EMBARGO | VOLUNTARY | OTHER
+  name           String          @db.VarChar(120)
+  beneficiary    String?         @db.VarChar(160)
+  beneficiaryNit String?         @db.VarChar(30)
+  destination    String          @default("FUND") @db.VarChar(4) // ahorro voluntario: FUND | AFC | AVC | RAIS
+  mode           String          @default("AMOUNT") @db.VarChar(8) // AMOUNT | PERCENT | FIFTH
+  installment    Decimal         @default(0) @db.Decimal(14, 2) // valor o porcentaje
+  total          Decimal?        @db.Decimal(14, 2) // vacío: hasta que se detenga
+  startDate      DateTime        @db.Date
+  active         Boolean         @default(true)
+  // Dinero entregado al trabajador desde Bi360 (préstamo).
+  method         PaymentMethod?
+  bankAccountId  String?
+  userId         String?
+  createdAt      DateTime        @default(now())
+
+  lines PayrollLine[]
+
+  @@index([contractId])
+  @@map("payroll_deductions")
+}
+
+model PayrollRun {
+  id        Int      @id @default(autoincrement())
+  number    Int      @unique
+  kind      String   @db.VarChar(10) // REGULAR | PRIMA | SEVERANCE | FINAL
+  frequency String?  @db.VarChar(8)
+  fromDate  DateTime @db.Date
+  toDate    DateTime @db.Date
+  payDate   DateTime @db.Date
+  status    String   @default("DRAFT") @db.VarChar(8) // DRAFT | APPROVED | VOID
+  excluded  Int[]    @default([]) // contratos que no van en esta liquidación
+  final     Json? // retiro: { contractId, reason, endedType, plannedEnd }
+  rules     Json? // valores de ley con los que se liquidó
+  note      String?  @db.VarChar(200)
+  earned    Decimal  @default(0) @db.Decimal(14, 2)
+  deducted  Decimal  @default(0) @db.Decimal(14, 2)
+  net       Decimal  @default(0) @db.Decimal(14, 2)
+  employer  Decimal  @default(0) @db.Decimal(14, 2)
+  provision Decimal  @default(0) @db.Decimal(14, 2)
+
+  userId     String?
+  approvedBy String?
+  approvedAt DateTime?
+  voidedBy   String?
+  voidedAt   DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  slips PayrollSlip[]
+
+  @@index([toDate])
+  @@map("payroll_runs")
+}
+
+model PayrollSlip {
+  id         Int             @id @default(autoincrement())
+  runId      Int
+  run        PayrollRun      @relation(fields: [runId], references: [id], onDelete: Cascade)
+  contractId Int
+  contract   PayrollContract @relation(fields: [contractId], references: [id], onDelete: Restrict)
+
+  person    Json // nombre, documento, cargo, salario, banco: como estaban ese día
+  basis     Json // bases del mes para aportes, retención y promedios
+  warnings  Json      @default("[]")
+  month     String    @db.VarChar(7) // mes al que pertenecen los aportes: 2027-01
+  days      Decimal   @db.Decimal(6, 2)
+  earned    Decimal   @db.Decimal(14, 2)
+  deducted  Decimal   @db.Decimal(14, 2)
+  net       Decimal   @db.Decimal(14, 2)
+  employer  Decimal   @db.Decimal(14, 2)
+  provision Decimal   @db.Decimal(14, 2)
+  emailedAt DateTime?
+  emailedTo String?   @db.VarChar(250)
+
+  paymentId Int?
+  payment   PayrollPayment? @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+
+  lines PayrollLine[]
+
+  @@unique([runId, contractId])
+  @@index([contractId, month])
+  @@map("payroll_slips")
+}
+
+model PayrollLine {
+  id          Int               @id @default(autoincrement())
+  slipId      Int
+  slip        PayrollSlip       @relation(fields: [slipId], references: [id], onDelete: Cascade)
+  side        String            @db.VarChar(9) // EARN | DEDUCT | EMPLOYER | PROVISION | FUND
+  code        String            @db.VarChar(20)
+  name        String            @db.VarChar(160)
+  quantity    Decimal?          @db.Decimal(8, 2)
+  unit        String?           @db.VarChar(6) // DAY | HOUR
+  percent     Decimal?          @db.Decimal(8, 4)
+  base        Decimal?          @db.Decimal(14, 2)
+  amount      Decimal           @db.Decimal(14, 2)
+  noveltyId   Int?
+  novelty     PayrollNovelty?   @relation(fields: [noveltyId], references: [id], onDelete: SetNull)
+  deductionId Int?
+  deduction   PayrollDeduction? @relation(fields: [deductionId], references: [id], onDelete: SetNull)
+
+  @@index([slipId])
+  @@index([noveltyId])
+  @@index([deductionId])
+  @@map("payroll_lines")
+}
+
+// Documento soporte de pago de nómina electrónica: uno por persona y mes. Si
+// después cambia algo, una nota lo reemplaza o lo elimina.
+model PayrollDocument {
+  id            Int               @id @default(autoincrement())
+  employeeId    Int
+  employee      PayrollEmployee   @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  month         String            @db.VarChar(7)
+  kind          String            @db.VarChar(8) // PAYROLL | REPLACE | DELETE
+  predecessorId Int?
+  predecessor   PayrollDocument?  @relation("PayrollDocumentChain", fields: [predecessorId], references: [id])
+  successors    PayrollDocument[] @relation("PayrollDocumentChain")
+
+  consecutive Int?      @unique // el de Bi360; vacío si se hizo en otra herramienta
+  number      String    @db.VarChar(40)
+  status      String    @default("PENDING") @db.VarChar(12) // PENDING | ACCEPTED | REJECTED | REGISTERED
+  source      String    @default("BI360") @db.VarChar(6) // BI360 | MANUAL
+  cune        String?   @db.VarChar(100)
+  issuedDay   DateTime? @db.Date
+  digest      String    @db.VarChar(64) // huella de lo que se reportó: si la nómina cambia, se nota
+  earned      Decimal   @db.Decimal(14, 2)
+  deducted    Decimal   @db.Decimal(14, 2)
+  net         Decimal   @db.Decimal(14, 2)
+
+  userId    String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  dianDocuments DianDocument[]
+
+  @@index([month])
+  @@index([employeeId, month])
+  @@map("payroll_documents")
+}
+
+// Lo que se le pagó en el año por fuera de Bi360, por casilla del formulario 220.
+model PayrollIncomeRecord {
+  id         Int             @id @default(autoincrement())
+  employeeId Int
+  employee   PayrollEmployee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  year       Int
+  figures    Json            @default("{}")
+  userId     String?
+  emailedAt  DateTime?
+  emailedTo  String?         @db.VarChar(250)
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
+
+  @@unique([employeeId, year])
+  @@map("payroll_income_records")
+}
+
+model PayrollPayment {
+  id            Int           @id @default(autoincrement())
+  kind          String        @db.VarChar(16) // WAGES | CONTRIBUTIONS | SEVERANCE | THIRD
+  runId         Int?
+  month         String?       @db.VarChar(7)
+  target        String?       @db.VarChar(200) // a quién se le giró un descuento
+  date          DateTime      @db.Date
+  amount        Decimal       @db.Decimal(14, 2)
+  extra         Decimal       @default(0) @db.Decimal(14, 2) // redondeo o mora de la planilla
+  method        PaymentMethod
+  bankAccountId String?
+  reference     String?       @db.VarChar(120)
+  detail        Json? // cuánto cubrió de cada aporte
+  userId        String?
+  voidedAt      DateTime?
+  voidedBy      String?
+  createdAt     DateTime      @default(now())
+
+  slips PayrollSlip[]
+
+  @@index([kind, month])
+  @@index([runId])
+  @@map("payroll_payments")
 }

@@ -1,7 +1,9 @@
 import { withholdingBase } from '../../lib/aiu.js'
 import { toBusinessDay } from '../../lib/dates.js'
+import { lineTax } from '../../lib/tax.js'
 import { withholdingAmounts, withholdingPercents } from '../../lib/withholdings.js'
 import { round2 } from '../accounting/journalEntry.service.js'
+import { format2276 } from '../payroll/income.service.js'
 import { DIAN, loadParties } from './parties.js'
 import {
   CONCEPTS, FORMATS, FORMAT_YEAR, SMALL_BALANCE_UVT, SMALL_PAYMENT_UVT, UVT, allowedFormats, conceptOf, defaultConcept, formatOf,
@@ -15,7 +17,7 @@ import {
 // mano (gastos, honorarios, arriendos...) y los saldos que no son de facturas.
 
 const NONE = '' // llave de lo que no tiene tercero
-const DOCUMENT_SOURCES = ['INVOICE', 'CREDIT_NOTE', 'DEBIT_NOTE', 'PAYMENT', 'PURCHASE', 'PURCHASE_PAYMENT']
+const DOCUMENT_SOURCES = ['INVOICE', 'CREDIT_NOTE', 'DEBIT_NOTE', 'PAYMENT', 'PURCHASE', 'PURCHASE_PAYMENT', 'PURCHASE_RETURN']
 const n = (value) => Number(value ?? 0)
 
 export function parseOptions(query) {
@@ -51,7 +53,7 @@ async function loadData(db, year) {
   const inYear = (date) => day(date).startsWith(String(year))
   const notAfter = (date) => day(date) <= `${year}-12-31`
 
-  const [invoices, purchases, supports, entries, accounts, settings, balances, income, posted] = await Promise.all([
+  const [invoices, purchases, supports, entries, accounts, settings, balances, income, posted, payroll] = await Promise.all([
     db.invoice.findMany({
       // Devuelta completa con una nota también queda anulada, pero sí fue venta.
       where: { OR: [{ status: { not: 'CANCELLED' } }, { creditNotes: { some: {} } }], orderDate: upTo },
@@ -67,7 +69,11 @@ async function loadData(db, year) {
     }),
     db.purchase.findMany({
       where: { status: { not: 'CANCELLED' }, date: upTo },
-      select: { id: true, supplierNit: true, supplierName: true, date: true, subtotal: true, tax: true, consumptionTax: true, total: true, retefuente: true, reteica: true, reteiva: true, withheld: true, openingBalanceId: true, payments: { select: { amount: true, createdAt: true } } }
+      select: { id: true, supplierNit: true, supplierName: true, date: true, subtotal: true, tax: true, consumptionTax: true, total: true, retefuente: true, reteica: true, reteiva: true, withheld: true, openingBalanceId: true, kind: true, category: true,
+        details: { select: { id: true, accountId: true, total: true, taxKind: true, taxPercent: true } },
+        returns: { where: { status: 'ACTIVE' }, select: { date: true, subtotal: true, tax: true, consumptionTax: true, total: true, retefuente: true, reteica: true, reteiva: true, lines: { select: { detailId: true, total: true, tax: true } } } },
+        payments: { where: { voidedAt: null }, select: { amount: true, createdAt: true } }
+      }
     }),
     db.supportDocument.findMany({
       // El que respalda una compra no se cuenta otra vez.
@@ -93,12 +99,13 @@ async function loadData(db, year) {
     db.account.findMany({ orderBy: { code: 'asc' } }),
     db.accountingSettings.findFirst(),
     // Saldos de activo y pasivo que no son manuales. La cartera y las cuentas
-    // por pagar de facturas se calculan con sus documentos, no desde aquí.
+    // por pagar de facturas se calculan con sus documentos, no desde aquí. Los
+    // comprobantes de Nómina van sin tercero (nadie ve sueldos en Contabilidad).
     db.$queryRaw`
       SELECT l."accountId", COALESCE(c.nit, s.nit, l."otherThirdPartyNit") AS nit, COALESCE(c.name, s.name, l."otherThirdPartyName") AS name,
              SUM(l.debit - l.credit)::float8 AS value
       FROM "JournalEntryLine" l
-      JOIN "JournalEntry" e ON e.id = l."journalEntryId" AND e.status = 'POSTED' AND e.source <> 'MANUAL' AND e.date < ${until}
+      JOIN "JournalEntry" e ON e.id = l."journalEntryId" AND e.status = 'POSTED' AND e.source NOT IN ('MANUAL', 'PAYROLL') AND e.date < ${until}
       JOIN "Account" a ON a.id = l."accountId" AND (a.code LIKE '13%' OR a.code LIKE '2%')
       LEFT JOIN "Customer" c ON c.id = l."customerId"
       LEFT JOIN "Supplier" s ON s.id = l."supplierId"
@@ -111,9 +118,10 @@ async function loadData(db, year) {
       JOIN "JournalEntry" e ON e.id = l."journalEntryId" AND e.status = 'POSTED' AND e.source <> 'CLOSING'
       JOIN "Account" a ON a.id = l."accountId" AND a.code LIKE '4%'
       WHERE EXTRACT(YEAR FROM e.date AT TIME ZONE 'UTC')::int = ${year}::int`,
-    db.journalEntry.findMany({ where: { status: 'POSTED', source: { in: ['INVOICE', 'PURCHASE', 'SUPPORT_DOCUMENT'] }, date: { gte: from, ...upTo } }, select: { source: true, sourceId: true } })
+    db.journalEntry.findMany({ where: { status: 'POSTED', source: { in: ['INVOICE', 'PURCHASE', 'SUPPORT_DOCUMENT'] }, date: { gte: from, ...upTo } }, select: { source: true, sourceId: true } }),
+    db.journalEntry.count({ where: { status: 'POSTED', source: 'PAYROLL', date: { gte: from, ...upTo } } })
   ])
-  return { invoices, purchases, supports, entries, accounts: new Map(accounts.map((a) => [a.id, a])), settings, balances, ledgerIncome: income[0].value, posted: new Set(posted.map((p) => `${p.source} ${p.sourceId}`)), inYear, notAfter }
+  return { invoices, purchases, supports, entries, accounts: new Map(accounts.map((a) => [a.id, a])), settings, balances, ledgerIncome: income[0].value, posted: new Set(posted.map((p) => `${p.source} ${p.sourceId}`)), inYear, notAfter, payroll: payroll > 0 }
 }
 
 /* ───────────── Ventas ───────────── */
@@ -208,12 +216,54 @@ function addSupport(ledger, key, concept, { net, iva, retefuente, reteiva }, { t
   if (iva > 0 && !toCost) ledger.add('1005', '', key, { iva, ivaReturns: 0 })
 }
 
+// Un gasto puede ir a varias cuentas: cada renglón se reporta con el concepto de la suya.
+const BY_CATEGORY = { SERVICES: '5004', FEES: '5002', RENT: '5005', UTILITIES: '5004' }
+function expenseRows(purchase, data) {
+  const fallback = BY_CATEGORY[purchase.category] ?? '5016'
+  return purchase.details.map((d) => {
+    const account = data.accounts.get(d.accountId || data.settings?.supportExpenseAccountId)
+    // Sin cuenta escogida en el renglón, la clase de gasto dice más que la cuenta general.
+    const own = account && d.accountId && conceptOf(account)
+    return { ...d, concept: own && own !== 'NONE' && formatOf(own.slice(0, 4)) === '1001' ? own : fallback }
+  })
+}
+
+/** Un gasto, o con `sign` -1 lo que devolvió el proveedor. */
+function addExpense(ledger, key, rows, held, { toCost, abroad, sign = 1 }) {
+  for (const { concept, net, tax, taxKind } of rows) {
+    const code = concept.slice(0, 4)
+    ledger.add('1001', code, key, { [concept.endsWith('N') ? 'nonDeductible' : 'deductible']: sign * net, ivaCost: toCost && taxKind === 'IVA' ? sign * tax : 0 })
+    if (taxKind === 'INC' && tax > 0) ledger.add('1001', '5066', key, { deductible: sign * tax })
+  }
+  const iva = round2(rows.filter((r) => r.taxKind === 'IVA').reduce((sum, r) => sum + r.tax, 0))
+  if (iva > 0 && !toCost) ledger.add(sign > 0 ? '1005' : '1006', '', key, sign > 0 ? { iva, ivaReturns: 0 } : { iva: 0, ivaReturns: iva, consumption: 0 })
+  if (held.retefuente > 0 || held.reteiva > 0) {
+    const main = [...rows].sort((a, b) => b.net - a.net)[0].concept.slice(0, 4)
+    ledger.add('1001', main, key, { withheldIncome: sign * held.retefuente, [abroad ? 'withheldIvaForeign' : 'withheldIva']: sign * held.reteiva })
+  }
+}
+
+/** Devoluciones y rebajas del año: bajan la compra; el IVA que se devuelve se reporta aparte. */
+function addReturns(ledger, key, purchase, rows, data, how) {
+  const byDetail = new Map(rows.map((r) => [r.id, r]))
+  for (const note of purchase.returns.filter((x) => data.inYear(x.date))) {
+    const lines = note.lines.map((l) => ({ concept: byDetail.get(l.detailId).concept, taxKind: byDetail.get(l.detailId).taxKind, net: n(l.total), tax: n(l.tax) }))
+    addExpense(ledger, key, lines, { retefuente: n(note.retefuente), reteiva: n(note.reteiva) }, { ...how, sign: -1 })
+  }
+}
+
 function addPurchases(ledger, parties, data, review, manualExpenses) {
   const toCost = Boolean(data.settings?.purchaseTaxToCost)
   for (const purchase of data.purchases) {
     if (!data.notAfter(purchase.date)) continue
     const key = parties.see(purchase.supplierNit, purchase.supplierName)
-    if (!purchase.openingBalanceId && data.inYear(purchase.date)) {
+    const how = { toCost, abroad: Boolean(key) && parties.livesAbroad(key) }
+    const isExpense = purchase.kind === 'EXPENSE'
+    const rows = isExpense ? expenseRows(purchase, data) : purchase.details.map((d) => ({ ...d, concept: '5007' }))
+    if (isExpense && data.inYear(purchase.date)) {
+      const iva = round2(n(purchase.tax) - n(purchase.consumptionTax))
+      addExpense(ledger, key, rows.map((r) => ({ ...r, net: n(r.total), tax: lineTax(n(r.total), r.taxPercent ?? 0) })), withholdingAmounts(purchase, { base: n(purchase.subtotal), tax: iva }), how)
+    } else if (!purchase.openingBalanceId && data.inYear(purchase.date)) {
       const consumption = n(purchase.consumptionTax)
       const iva = round2(n(purchase.tax) - consumption)
       addCost(ledger, key, '5007', { net: n(purchase.subtotal), iva, consumption }, toCost)
@@ -222,8 +272,10 @@ function addPurchases(ledger, parties, data, review, manualExpenses) {
         ledger.add('1001', '5007', key, { withheldIncome: retefuente, [key && parties.livesAbroad(key) ? 'withheldIvaForeign' : 'withheldIva']: reteiva })
       }
     }
+    addReturns(ledger, key, purchase, rows, data, how)
     const paid = purchase.payments.filter((p) => data.notAfter(p.createdAt)).reduce((sum, p) => sum + n(p.amount), 0)
-    ledger.add('1009', '2201', key, { balance: round2(n(purchase.total) - n(purchase.withheld) - paid) })
+    const returned = purchase.returns.filter((x) => data.notAfter(x.date)).reduce((sum, x) => sum + n(x.total) - n(x.retefuente) - n(x.reteica) - n(x.reteiva), 0)
+    ledger.add('1009', '2201', key, { balance: round2(n(purchase.total) - n(purchase.withheld) - returned - paid) })
   }
 
   let repeated = 0
@@ -460,6 +512,17 @@ export async function buildExogena(db, options) {
   const reported = new Set(formats.flatMap((f) => f.rows.map((r) => r.id)).filter((id) => id !== '222222222'))
   const people = reviewParties(ledger, reported, parties)
 
+  let labor = null
+  if (data.payroll && !options.seesPayroll) review.push({ level: 'warning', title: 'Formato 2276 (nómina)', detail: 'Lleva los sueldos de cada persona: lo ve y lo descarga quien tiene permiso de ver la nómina.' })
+  else if (data.payroll) {
+    const { missing, unpaid, opening, ...format } = await format2276(db, year)
+    labor = missing
+    if (format.rows.length) formats.push(format)
+    if (unpaid) review.push({ level: 'warning', title: 'Nóminas sin el pago registrado', detail: 'El 2276 va por la fecha de pago. En las que no tienen pago se tomó la fecha programada: registra los pagos.', href: '/nomina/pagos' })
+    if (opening.length) review.push({ level: 'warning', title: 'Pagos anteriores a Bi360', detail: `Empezaron a liquidarse en Bi360 a mitad de año: ${opening.slice(0, 8).join(', ')}. Escribe lo que les pagaron antes en Nómina → Certificados 220.`, href: '/nomina/certificados' })
+    review.push({ level: 'warning', title: 'Aportes y deudas de la nómina', detail: 'Los sueldos van en el 2276. Los aportes a salud, pensión y parafiscales que pagó la empresa (1001) y las deudas laborales al 31 de diciembre (1009) los agrega tu contador en el archivo.' })
+  }
+
   // El ICA es del municipio, no de quien lo retuvo: Bi360 no sabe el NIT de cada alcaldía.
   const lost = [...loose.values()].filter((l) => l.value >= 1)
   const municipal = lost.filter((l) => isTax(l.account) && isMunicipal(l.account))
@@ -476,7 +539,7 @@ export async function buildExogena(db, options) {
   return {
     year, uvt, generatedAt: new Date(), company: { name: parties.company?.businessName, nit: parties.company?.nit },
     options: { manualSales: manual.sales, manualPurchases: manual.purchases, skipSales: manual.skipSales, skipPurchases: manual.skipPurchases },
-    formats, review, incomplete: people.incomplete,
+    formats, review, incomplete: [...people.incomplete, ...(labor ?? [])],
     withoutParty: lost.filter((l) => !municipal.includes(l)).map(({ account, value, entries: from }) => ({ code: account.code, name: account.name, value, entries: [...from] })).sort((a, b) => b.value - a.value),
     check: { declared, accounted, difference: round2(declared - accounted) }
   }

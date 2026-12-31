@@ -41,9 +41,14 @@ import {
   Store,
   ClipboardList,
   FileCheck2,
+  Receipt,
+  Wallet,
+  ClipboardCheck,
+  FileInput,
   SendHorizontal, Truck,
   Repeat,
   Briefcase,
+  IdCard,
 } from "lucide-react"
 
 import {
@@ -65,6 +70,10 @@ export const navItems = [
   { icon: Truck, label: "Remisiones", section: "gestion", href: "/remisiones", module: "invoicing" },
   { icon: SendHorizontal, label: "Envíos a la DIAN", section: "gestion", href: "/envios-dian", anyModule: ["invoicing", "pos"] },
   { icon: ShoppingCart, label: "Compras", section: "gestion", href: "/compras", module: "purchases" },
+  { icon: Receipt, label: "Gastos", section: "gestion", href: "/gastos", module: "purchases" },
+  { icon: Wallet, label: "Cuentas por pagar", section: "gestion", href: "/cuentas-por-pagar", module: "purchases" },
+  { icon: ClipboardCheck, label: "Órdenes de compra", section: "gestion", href: "/ordenes-compra", module: "purchases" },
+  { icon: FileInput, label: "Facturas recibidas", section: "gestion", href: "/facturas-recibidas", module: "purchases" },
   { icon: BookOpen, label: "Contabilidad", section: "principal", href: "/contabilidad", permission: "accounting.entry.read", module: "accounting" },
   { icon: Boxes, label: "Inventario", section: "principal", href: "/inventario", module: "inventory" },
   { icon: Briefcase, label: "Servicios", section: "principal", href: "/inventario/catalogo" },
@@ -74,6 +83,7 @@ export const navItems = [
   { icon: Users, label: "Clientes", section: "gestion", href: "/clientes" },
   { icon: Calculator, label: "Proveedores", section: "gestion", href: "/proveedores", module: "purchases" },
   { icon: Percent, label: "Retenciones", section: "gestion", href: "/retenciones", anyModule: ["purchases", "accounting"] },
+  { icon: IdCard, label: "Nómina", section: "gestion", href: "/nomina", module: "payroll" },
   { icon: FileMinus, label: "Notas Crédito", section: "gestion", href: "/notas-credito", module: "documents" },
   { icon: FilePlus2, label: "Notas Débito", section: "gestion", href: "/notas-debito", module: "documents" },
   { icon: FileStack, label: "Documento Soporte", section: "gestion", href: "/documento-soporte", module: "documents" },

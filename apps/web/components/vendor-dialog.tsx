@@ -9,9 +9,12 @@ import type { Vendor } from "@/lib/support-documents"
 
 const empty = { name: "", nit: "", email: "", phone: "", address: "", ...emptyVendor }
 
-/** Crear o completar al vendedor de un documento soporte. Lo que falte para la DIAN se puede dejar para después. */
-export function VendorDialog({ open, vendor, start, missing = [], onClose, onSaved }: {
-  open: boolean; vendor?: Vendor | null; start?: { name: string; nit: string }; missing?: string[]; onClose: () => void; onSaved: (v: Vendor) => void
+/**
+ * Crear o completar al vendedor de un documento soporte. Lo que falte para la DIAN se puede dejar para después.
+ * `supplier`: el proveedor de una compra o un gasto, que no necesita esos datos.
+ */
+export function VendorDialog({ open, vendor, start, missing = [], supplier = false, onClose, onSaved }: {
+  open: boolean; vendor?: Vendor | null; start?: { name: string; nit: string }; missing?: string[]; supplier?: boolean; onClose: () => void; onSaved: (v: Vendor) => void
 }) {
   const [form, setForm] = useState(empty)
   const [saving, setSaving] = useState(false)
@@ -32,7 +35,7 @@ export function VendorDialog({ open, vendor, start, missing = [], onClose, onSav
     if (!form.name.trim() || !form.nit.trim()) return setError("Escribe el nombre y el número de documento")
     setSaving(true); setError("")
     try {
-      const { data } = await apiJson(vendor ? `support-documents/suppliers/${vendor.id}` : "support-documents/suppliers", { method: vendor ? "PUT" : "POST", body: JSON.stringify(form) })
+      const { data } = supplier ? { data: await apiJson(vendor ? `suppliers/${vendor.id}` : "suppliers", { method: vendor ? "PUT" : "POST", body: JSON.stringify(form) }) } : await apiJson(vendor ? `support-documents/suppliers/${vendor.id}` : "support-documents/suppliers", { method: vendor ? "PUT" : "POST", body: JSON.stringify(form) })
       onSaved(data)
     } catch (e) { setError(e instanceof Error ? e.message : "No se pudo guardar") }
     finally { setSaving(false) }
@@ -48,8 +51,8 @@ export function VendorDialog({ open, vendor, start, missing = [], onClose, onSav
     <Dialog open={open} onOpenChange={(o) => !o && !saving && onClose()}>
       <DialogContent className="bg-white w-[calc(100%-1.5rem)] sm:max-w-xl max-h-[calc(100dvh-2rem)] p-0 gap-0 flex flex-col overflow-hidden">
         <DialogHeader className="px-5 py-4 border-b border-gray-100 text-left pr-12">
-          <DialogTitle>{vendor ? `Completar ${vendor.name}` : "Nuevo vendedor"}</DialogTitle>
-          <DialogDescription>Los campos con * los exige la DIAN en el documento soporte. Queda guardado en Proveedores.</DialogDescription>
+          <DialogTitle>{vendor ? `Completar ${vendor.name}` : supplier ? "Nuevo proveedor" : "Nuevo vendedor"}</DialogTitle>
+          <DialogDescription>{supplier ? "Con el nombre y el número de documento basta. Queda guardado en Proveedores." : "Los campos con * los exige la DIAN en el documento soporte. Queda guardado en Proveedores."}</DialogDescription>
         </DialogHeader>
         <form id="vendor-form" noValidate className="flex-1 overflow-y-auto px-5 py-5 space-y-4" onSubmit={(e) => { e.preventDefault(); e.stopPropagation(); save() }}>
           {input("name", "Nombre completo o razón social", "text", true)}
@@ -57,9 +60,9 @@ export function VendorDialog({ open, vendor, start, missing = [], onClose, onSav
             {input("nit", "Cédula o NIT", "text", true)}
             {input("phone", "Teléfono", "tel")}
           </div>
-          {input("address", "Dirección", "text", true)}
+          {input("address", "Dirección", "text", !supplier)}
           {input("email", "Correo", "email")}
-          <VendorFields nit={form.nit} value={form} onChange={set} missing={missing} required />
+          <VendorFields nit={form.nit} value={form} onChange={set} missing={missing} required={!supplier} />
         </form>
         <div className="px-5 py-4 border-t border-gray-100 bg-gray-50 space-y-3">
           {error && <p role="alert" className="text-sm text-red-700">{error}</p>}

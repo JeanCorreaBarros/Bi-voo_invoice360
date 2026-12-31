@@ -19,6 +19,7 @@ export const MODULES = [
   { code: 'accounting', name: 'Contabilidad' },
   { code: 'treasury', name: 'Tesorería y bancos' },
   { code: 'fixedAssets', name: 'Activos fijos' },
+  { code: 'payroll', name: 'Nómina' },
   { code: 'documents', name: 'Notas y documento soporte' },
   { code: 'reports', name: 'Reportes' },
   { code: 'ai', name: 'Asistente de IA' }

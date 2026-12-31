@@ -6,7 +6,7 @@ import { requireAnyModule } from '../../lib/subscription.js'
 import * as service from './electronicInvoicing.service.js'
 
 const router = Router()
-router.use(auth, requireTenant, requireAnyModule('invoicing', 'pos'))
+router.use(auth, requireTenant, requireAnyModule('invoicing', 'pos', 'purchases', 'payroll'))
 
 const handle = (action) => async (req, res) => {
   try {

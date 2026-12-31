@@ -10,12 +10,12 @@ import { Button } from "@/components/ui/button"
 import { useCan } from "@/lib/access"
 import { api, apiJson } from "@/lib/api-client"
 import { formatDay, today } from "@/lib/dates"
-import { HELD_LABELS, type HeldKey, type WithholdingSettings } from "@/lib/purchase-withholdings"
+import { EXPENSE_KINDS, HELD_LABELS, type ExpenseKind, type ExpenseRates, type HeldKey, type WithholdingSettings } from "@/lib/purchase-withholdings"
 import { pesos } from "@/lib/sales-documents"
 
 type Held = Record<HeldKey | `${HeldKey}Base` | "total", number>
 type Supplier = Held & { key: string; name: string; nit: string | null; documents: number }
-type Movement = { kind: "PURCHASE" | "SUPPORT" | "ADJUSTMENT"; id: number; code: string; supplierName: string; day: string; concept: string; base: number; tax: number; amounts: Record<HeldKey, number>; percents: Record<HeldKey, number> }
+type Movement = { kind: "PURCHASE" | "EXPENSE" | "RETURN" | "SUPPORT" | "ADJUSTMENT"; id: number; code: string; supplierName: string; day: string; concept: string; base: number; tax: number; amounts: Record<HeldKey, number>; percents: Record<HeldKey, number> }
 type Report = { from: string; to: string; totals: Held; suppliers: Supplier[]; documents: Movement[] }
 
 const CARD = "bg-white rounded-2xl border border-gray-200"
@@ -84,7 +84,7 @@ export default function RetencionesPage() {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <h1 className="text-xl sm:text-2xl font-bold text-gray-900 flex items-center gap-2"><Percent className="h-5 w-5 text-gray-500" aria-hidden /> Retenciones a proveedores</h1>
-            <p className="text-sm text-gray-600">Lo que retuviste en compras y documentos soporte, para declararlo y certificarlo</p>
+            <p className="text-sm text-gray-600">Lo que retuviste en compras, gastos y documentos soporte, para declararlo y certificarlo</p>
           </div>
           {tab !== "settings" && (
             <Button onClick={() => download("excel", `withholdings/export/excel?${query}`, `retenciones_${year}_${period}.xlsx`)} disabled={!report || loading || Boolean(busy)} className="h-11 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white">
@@ -181,7 +181,7 @@ export default function RetencionesPage() {
                     {report.documents.length > shown && <li className="p-3 text-center"><Button variant="ghost" onClick={() => setShown(shown + PAGE)}>Ver más</Button></li>}
                   </ul>
                 )}
-                <p className="text-xs text-gray-600 leading-relaxed">Suma las compras y los documentos soporte por su fecha. Las notas de ajuste restan en el mes en que se hicieron. Lo que tu contador registre con comprobantes a mano no está aquí. Bi360 no presenta la declaración: con estos valores la hace tu contador.</p>
+                <p className="text-xs text-gray-600 leading-relaxed">Suma las compras, los gastos y los documentos soporte por su fecha. Las devoluciones, rebajas y notas de ajuste restan en el mes en que se hicieron. Lo que tu contador registre con comprobantes a mano no está aquí. Bi360 no presenta la declaración: con estos valores la hace tu contador.</p>
               </div>
             )}
           </>
@@ -192,18 +192,25 @@ export default function RetencionesPage() {
   )
 }
 
+type Rate = Exclude<keyof WithholdingSettings, "expenses">
+
 function SettingsForm({ canEdit }: { canEdit: boolean }) {
-  const [form, setForm] = useState<Record<keyof WithholdingSettings, string> | null>(null)
+  const [form, setForm] = useState<Record<Rate, string> | null>(null)
+  const [expenses, setExpenses] = useState<Record<ExpenseKind, Record<keyof ExpenseRates, string>> | null>(null)
   const [error, setError] = useState("")
   const [saving, setSaving] = useState(false)
-  const fill = (data: WithholdingSettings) => setForm(Object.fromEntries(Object.entries(data).map(([k, v]) => [k, String(v)])) as Record<keyof WithholdingSettings, string>)
+  const fill = ({ expenses: byKind, ...data }: WithholdingSettings) => {
+    const written = <T extends object>(rates: T) => Object.fromEntries(Object.entries(rates).map(([k, v]) => [k, String(v)])) as Record<keyof T, string>
+    setForm(written(data))
+    if (byKind) setExpenses(Object.fromEntries(Object.entries(byKind).map(([kind, rates]) => [kind, written(rates)])) as Record<ExpenseKind, Record<keyof ExpenseRates, string>>)
+  }
   useEffect(() => { apiJson("withholdings/settings").then((r) => fill(r.data)).catch((err) => setError(message(err))) }, [])
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault()
     setSaving(true); setError("")
     try {
-      fill((await apiJson("withholdings/settings", { method: "PUT", body: JSON.stringify(form) })).data)
+      fill((await apiJson("withholdings/settings", { method: "PUT", body: JSON.stringify({ ...form, expenses }) })).data)
       toast.success("Porcentajes guardados")
     } catch (err) { setError(message(err)) } finally { setSaving(false) }
   }
@@ -211,11 +218,12 @@ function SettingsForm({ canEdit }: { canEdit: boolean }) {
   return (
     <form onSubmit={save} noValidate className={`${CARD} p-4 sm:p-6 space-y-5`}>
       <div className="space-y-1 text-sm text-gray-600 max-w-3xl">
-        <p>Bi360 los propone en cada compra y ahí se pueden cambiar. Si tu empresa no retiene, déjalos en 0.</p>
+        <p>Bi360 los propone en cada compra o gasto y ahí se pueden cambiar. Si tu empresa no retiene, déjalos en 0.</p>
         <p>Pregúntale a tu contador cuáles te tocan: cambian con las normas y el reteICA depende del municipio.</p>
       </div>
       {form && (
         <div className="space-y-4">
+          <h2 className="font-bold text-gray-900">Compras de mercancía</h2>
           {HELD_LABELS.map(([key, label]) => (
             <fieldset key={key} disabled={!canEdit} className="grid grid-cols-1 sm:grid-cols-2 gap-4 border-b border-gray-100 pb-4 last:border-0 max-w-3xl">
               <div>
@@ -227,6 +235,27 @@ function SettingsForm({ canEdit }: { canEdit: boolean }) {
                 <label htmlFor={`ws-${key}-base`} className={LABEL}>Compras desde ($)<span className="sr-only"> para {label}</span></label>
                 <input id={`ws-${key}-base`} type="number" inputMode="decimal" min="0" step="any" value={form[`${key}Base`]} onChange={(e) => setForm({ ...form, [`${key}Base`]: e.target.value })} className={FIELD} />
                 <p className="text-xs text-gray-500 mt-1">En compras de menos valor, sin IVA, no se sugiere. Con 0 se sugiere siempre.</p>
+              </div>
+            </fieldset>
+          ))}
+        </div>
+      )}
+      {expenses && (
+        <div className="space-y-4 border-t border-gray-200 pt-5">
+          <div>
+            <h2 className="font-bold text-gray-900">Gastos</h2>
+            <p className="text-sm text-gray-600">Cambian con lo que pagas. El reteIVA es el mismo de las compras. En servicios públicos y otros gastos no se sugiere retención en la fuente ni reteICA.</p>
+          </div>
+          {EXPENSE_KINDS.map(([kind, label]) => (
+            <fieldset key={kind} disabled={!canEdit} className="rounded-2xl border border-gray-200 p-4">
+              <legend className="px-1.5 text-sm font-bold text-gray-900">{label}</legend>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                {([["retefuente", "Retención en la fuente (%)"], ["retefuenteBase", "Desde ($)"], ["reteica", "ReteICA (%)"], ["reteicaBase", "Desde ($)"]] as const).map(([key, text]) => (
+                  <div key={key}>
+                    <label htmlFor={`we-${kind}-${key}`} className={LABEL}>{text}</label>
+                    <input id={`we-${kind}-${key}`} type="number" inputMode="decimal" min="0" step="any" value={expenses[kind][key]} onChange={(e) => setExpenses({ ...expenses, [kind]: { ...expenses[kind], [key]: e.target.value } })} className={FIELD} />
+                  </div>
+                ))}
               </div>
             </fieldset>
           ))}

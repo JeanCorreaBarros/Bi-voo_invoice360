@@ -45,6 +45,7 @@ export const MODULE_CATALOG: { code: string; name: string; core?: boolean }[] = 
   { code: "accounting", name: "Contabilidad" },
   { code: "treasury", name: "Tesorería y bancos" },
   { code: "fixedAssets", name: "Activos fijos" },
+  { code: "payroll", name: "Nómina" },
   { code: "documents", name: "Notas y documento soporte" },
   { code: "reports", name: "Reportes" },
   { code: "ai", name: "Asistente de IA" },
@@ -96,7 +97,7 @@ export function visibleNavItems<T extends NavItem>(items: T[], user: NavUser | n
     if (item.href && !canOpen(item.href, user)) return false
     if (item.href === "/inventario" && !usesInventory(user)) return false
     if (item.href === CATALOG && (usesInventory(user) || !sellsServices(user))) return false
-    if (item.href === "/remisiones" && !sellsProducts(user)) return false
+    if ((item.href === "/remisiones" || item.href === "/ordenes-compra") && !sellsProducts(user)) return false
 
     // Sin lista de módulos (sesión abierta antes de que existieran los planes)
     // no se oculta nada: el backend sigue siendo quien bloquea de verdad, y es

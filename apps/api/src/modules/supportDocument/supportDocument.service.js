@@ -4,6 +4,7 @@ import { missingSupportData, splitNit } from '../../lib/parties.js'
 import { lineTax } from '../../lib/tax.js'
 import { withholdingAmounts, withholdingPercents } from '../../lib/withholdings.js'
 import { round2, voidEntriesOfDocument } from '../accounting/journalEntry.service.js'
+import { LIVE, paidOf } from '../purchases/balance.js'
 import { currentNumbering, takeSupportNumber } from './numbering.js'
 
 // Documento soporte: lo emite la empresa cuando le compra a alguien que no está
@@ -86,9 +87,11 @@ function readLine(item, index) {
 
 /** Los renglones y el proveedor de una compra: el documento soporte dice lo mismo que ella. */
 async function fromPurchase(db, purchaseId, ownId) {
-  const purchase = await db.purchase.findUnique({ where: { id: Number(purchaseId) || 0 }, include: { details: { include: { product: true }, orderBy: { id: 'asc' } }, supportDocuments: { where: { status: { not: 'CANCELLED' } }, include } } })
+  const purchase = await db.purchase.findUnique({ where: { id: Number(purchaseId) || 0 }, include: { details: { include: { product: true }, orderBy: { id: 'asc' } }, supportDocuments: { where: { status: { not: 'CANCELLED' } }, include }, returns: { where: { status: 'ACTIVE' }, select: { id: true } } } })
   if (!purchase) throw new Error('Compra no encontrada')
+  if (purchase.kind !== 'GOODS') throw new Error('Un gasto con factura no lleva documento soporte')
   if (purchase.status === 'CANCELLED') throw new Error('Esa compra está anulada')
+  if (purchase.returns.length) throw new Error('Esa compra tiene una devolución: anúlala, corrige la compra con Editar y haz el documento')
   if (purchase.openingBalanceId) throw new Error('Esa compra viene de Saldos Iniciales: su documento es del programa anterior')
   const other = purchase.supportDocuments.find((d) => d.id !== ownId && d.total - sum(activeAdjustments(d), 'total') >= ZERO)
   if (other) throw new Error(`Esa compra ya tiene el documento soporte ${codeOf(other) ?? 'en borrador'}`)
@@ -179,6 +182,9 @@ export async function updateSupportDocument(db, id, body, userId) {
     const before = await lockOpen(tx, id, 'corregirlo')
     const { data, lines } = await readDocument(tx, body, before)
     if (!data.concept) throw new Error('Escribe el concepto de la compra')
+    const payments = await tx.purchasePayment.findMany({ where: { supportDocumentId: id, ...LIVE } })
+    if (payments.length && (!data.isCredit || data.purchaseId)) throw new Error('Ya tiene pagos registrados: anúlalos primero en Cuentas por Pagar')
+    if (round2(data.total - data.withheld) < paidOf(payments) - ZERO) throw new Error('Ya se pagó más de lo que quedaría valiendo: anula primero el pago en Cuentas por Pagar')
     const voided = await voidEntriesOfDocument(tx, { source: 'SUPPORT_DOCUMENT', sourceId: id })
     const doc = await tx.supportDocument.update({ where: { id }, data: { ...data, details: { deleteMany: {}, create: lines } } })
     await takeSupportNumber(tx, doc)
@@ -191,6 +197,7 @@ export async function updateSupportDocument(db, id, body, userId) {
 export async function cancelSupportDocument(db, id) {
   await db.$transaction(async (tx) => {
     await lockOpen(tx, id, 'anularlo')
+    if (await tx.purchasePayment.count({ where: { supportDocumentId: id, ...LIVE } })) throw new Error('Tiene pagos registrados: anúlalos primero en Cuentas por Pagar')
     await voidEntriesOfDocument(tx, { source: 'SUPPORT_DOCUMENT', sourceId: id })
     await tx.supportDocument.update({ where: { id }, data: { status: 'CANCELLED' } })
   })
@@ -286,7 +293,7 @@ export async function formOptions(db, companyModules = []) {
     db.accountingSettings.findFirst(),
     currentNumbering(db),
     db.purchase.findMany({
-      where: { status: { not: 'CANCELLED' }, openingBalanceId: null, consumptionTax: 0, supportDocuments: { none: { status: { not: 'CANCELLED' } } } },
+      where: { kind: 'GOODS', status: { not: 'CANCELLED' }, openingBalanceId: null, consumptionTax: 0, returns: { none: { status: 'ACTIVE' } }, supportDocuments: { none: { status: { not: 'CANCELLED' } } } },
       select: { id: true, supplierName: true, supplierNit: true, invoiceNumber: true, date: true, total: true }, orderBy: { id: 'desc' }, take: 200
     })
   ])

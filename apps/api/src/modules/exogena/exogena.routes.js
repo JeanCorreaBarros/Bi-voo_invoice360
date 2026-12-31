@@ -14,14 +14,16 @@ const run = (action) => async (req, res) => {
   }
 }
 const handle = (action) => run(async (req, res) => res.json({ ok: true, data: await action(req) }))
+// El 2276 lleva sueldos: además de contabilidad pide poder ver la nómina.
+const options = (req) => ({ ...service.parseOptions(req.query), seesPayroll: req.companyModules.includes('payroll') && req.user.permissions.includes('payroll.read') })
 const READ = hasPermission('accounting.entry.read')
 
-router.get('/', READ, handle((req) => service.buildExogena(req.db, service.parseOptions(req.query))))
+router.get('/', READ, handle((req) => service.buildExogena(req.db, options(req))))
 router.get('/uvt', READ, handle(() => UVT))
 router.get('/concepts', READ, handle((req) => service.listConcepts(req.db)))
 router.put('/concepts/:accountId', hasPermission('accounting.settings.manage'), handle((req) => service.setConcept(req.db, req.params.accountId, req.body?.concept)))
 router.get('/export/excel', READ, run(async (req, res) => {
-  const data = await service.buildExogena(req.db, service.parseOptions(req.query))
+  const data = await service.buildExogena(req.db, options(req))
   const workbook = await exogenaWorkbook(data)
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
   res.setHeader('Content-Disposition', `attachment; filename=exogena_${data.year}.xlsx`)

@@ -63,7 +63,7 @@ const MODULES: Record<ModuleKey, { root: string; sections: SidebarSection[] }> =
       },
       {
         title: "Cuentas por Pagar",
-        items: [{ icon: Wallet, label: "Pagos a Proveedores", href: "/contabilidad/pagos-proveedores" }],
+        items: [{ icon: Wallet, label: "Cuentas por pagar", href: "/contabilidad/pagos-proveedores" }],
       },
       {
         title: "Activos Fijos",

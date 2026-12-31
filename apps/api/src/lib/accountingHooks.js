@@ -218,6 +218,83 @@ export async function causePurchase(tx, { purchaseId, date, userId, subtotal, ta
 }
 
 const PAYABLE = 'Proveedores'
+const DEDUCTIBLE = 'IVA descontable'
+
+// Gasto o servicio con factura: Débito cada renglón en su cuenta y centro de
+// costo (con el impuesto que no se descuenta) e IVA descontable; Crédito
+// retenciones por pagar y Proveedores.
+export async function causeExpense(tx, { purchase, lines: details, userId, withheld, replacing = false }) {
+  if (!replacing && !(await isEventEnabled(tx, 'cont_causacion_compras'))) return null
+
+  const settings = await getAccountingSettings(tx)
+  const accountOf = (line) => line.accountId || settings?.supportExpenseAccountId
+  if (!settings?.accountsPayableAccountId || details.some((line) => !accountOf(line))) return null
+
+  const deducts = !settings.purchaseTaxToCost && settings.salesTaxAccountId
+  const taxOf = (line) => (deducts && line.taxKind === 'IVA' ? line.tax : 0)
+  const tax = round2(details.reduce((sum, line) => sum + taxOf(line), 0))
+  const total = round2(details.reduce((sum, line) => sum + line.total + line.tax, 0))
+  const held = withheldLines(settings, withheld, 'credit', 'PayableAccountId')
+  const party = { otherThirdPartyName: purchase.supplierName, otherThirdPartyNit: purchase.supplierNit }
+
+  return createJournalEntryInTx(tx, {
+    type: 'DIARIO',
+    date: purchase.date,
+    description: 'Causación automática de gasto',
+    source: 'PURCHASE',
+    sourceId: String(purchase.id),
+    createdBy: userId,
+    lines: [
+      ...details.map((line) => ({ accountId: accountOf(line), costCenterId: line.costCenterId, debit: round2(line.total + line.tax - taxOf(line)), credit: 0, description: line.description.slice(0, 200), ...party })),
+      { accountId: settings.salesTaxAccountId, debit: tax, credit: 0, description: DEDUCTIBLE },
+      ...held,
+      { accountId: settings.accountsPayableAccountId, debit: 0, credit: round2(total - held.reduce((sum, l) => sum + l.credit, 0)), description: PAYABLE }
+    ].filter((l) => l.debit > 0 || l.credit > 0)
+  })
+}
+
+// Devolución o rebaja del proveedor: lo contrario de la compra, en las mismas
+// cuentas. Solo si la compra tiene comprobante.
+export async function causePurchaseReturn(tx, { note, lines: returned, purchase, userId }) {
+  const entry = await tx.journalEntry.findFirst({
+    where: { source: 'PURCHASE', sourceId: String(purchase.id), status: 'POSTED' },
+    include: { lines: { orderBy: { id: 'asc' } } }
+  })
+  if (!entry) return null
+
+  const settings = await getAccountingSettings(tx)
+  const taxLine = entry.lines.find((l) => l.description === DEDUCTIBLE)
+  const payable = entry.lines.find((l) => l.description === PAYABLE)
+  const isExpense = purchase.kind === 'EXPENSE'
+  const party = isExpense ? { otherThirdPartyName: purchase.supplierName, otherThirdPartyNit: purchase.supplierNit } : {}
+  const taxOf = (line) => (taxLine && line.detail.taxKind === 'IVA' ? line.tax : 0)
+  const withheld = { retefuente: Number(note.retefuente), reteica: Number(note.reteica), reteiva: Number(note.reteiva) }
+
+  // La mercancía va en un solo renglón; un gasto, en la cuenta de cada uno.
+  const credits = new Map()
+  for (const line of returned) {
+    const accountId = isExpense ? line.detail.accountId || settings.supportExpenseAccountId : entry.lines[0].accountId
+    const costCenterId = line.detail.costCenterId || null
+    const key = `${accountId}|${costCenterId}`
+    const row = credits.get(key) ?? { accountId, costCenterId, debit: 0, credit: 0, description: note.reason.slice(0, 200), ...party }
+    row.credit = round2(row.credit + line.total + line.tax - taxOf(line))
+    credits.set(key, row)
+  }
+  return createJournalEntryInTx(tx, {
+    type: 'DIARIO',
+    date: note.date,
+    description: note.kind === 'RETURN' ? 'Causación automática de devolución a proveedor' : 'Causación automática de rebaja de proveedor',
+    source: 'PURCHASE_RETURN',
+    sourceId: String(note.id),
+    createdBy: userId,
+    lines: [
+      { accountId: payable.accountId, debit: round2(Number(note.total) - withheld.retefuente - withheld.reteica - withheld.reteiva), credit: 0, description: PAYABLE },
+      ...withheldLines(settings, withheld, 'debit', 'PayableAccountId'),
+      ...credits.values(),
+      { accountId: taxLine?.accountId, debit: 0, credit: round2(returned.reduce((sum, line) => sum + taxOf(line), 0)), description: DEDUCTIBLE }
+    ].filter((l) => l.debit > 0 || l.credit > 0)
+  })
+}
 
 // Documento soporte: Débito Gasto (+ IVA descontable), Crédito retenciones por
 // pagar y, por lo que recibe el vendedor, Caja o Bancos si es de contado o
@@ -327,22 +404,30 @@ export async function causeCashRefund(tx, { paymentId, userId, amount }) {
 // Pago A un proveedor: Débito Proveedores, Crédito Caja/Bancos (según método).
 // Reutiliza el mismo evento que el pago recibido de cliente (ambos son
 // "causación automática de pagos", solo cambia el sentido del asiento).
-export async function causePurchasePayment(tx, { purchasePaymentId, date, userId, amount, method }) {
+// `documents` son las facturas que cubre: [{ amount, support }]. Los documentos
+// soporte llevan su proveedor en el renglón, como su propio comprobante. Con
+// valores negativos es dinero que devolvió el proveedor.
+export async function causePurchasePayment(tx, { purchasePaymentId, date, userId, documents, method, bankLedgerAccountId }) {
   if (!(await isEventEnabled(tx, 'cont_causacion_pagos'))) return null
 
   const settings = await getAccountingSettings(tx)
-  const creditAccountId = method === 'CASH' ? settings?.cashAccountId : settings?.bankAccountId
-  if (!creditAccountId || !settings?.accountsPayableAccountId) return null
+  // Si el banco elegido tiene su propia cuenta del PUC, el dinero sale de esa.
+  const moneyAccountId = method === 'CASH' ? settings?.cashAccountId : bankLedgerAccountId || settings?.bankAccountId
+  if (!moneyAccountId || !settings?.accountsPayableAccountId) return null
 
+  const side = (value) => ({ debit: value > 0 ? round2(value) : 0, credit: value < 0 ? round2(-value) : 0 })
+  const total = round2(documents.reduce((sum, d) => sum + d.amount, 0))
+  const purchases = round2(documents.filter((d) => !d.support).reduce((sum, d) => sum + d.amount, 0))
   const lines = [
-    { accountId: settings.accountsPayableAccountId, debit: round2(amount), credit: 0, description: 'Aplicación a cuentas por pagar' },
-    { accountId: creditAccountId, debit: 0, credit: round2(amount), description: 'Pago a proveedor' }
-  ]
+    { accountId: settings.accountsPayableAccountId, ...side(purchases), description: 'Aplicación a cuentas por pagar' },
+    ...documents.filter((d) => d.support).map((d) => ({ accountId: settings.accountsPayableAccountId, ...side(d.amount), description: 'Pago de documento soporte', supplierId: d.support.supplierId })),
+    { accountId: moneyAccountId, ...side(-total), description: total > 0 ? 'Pago a proveedor' : 'Dinero devuelto por el proveedor' }
+  ].filter((l) => l.debit > 0 || l.credit > 0)
 
   return createJournalEntryInTx(tx, {
-    type: 'EGRESO',
+    type: total > 0 ? 'EGRESO' : total < 0 ? 'INGRESO' : 'DIARIO',
     date,
-    description: 'Causación automática de pago a proveedor',
+    description: total > 0 ? 'Causación automática de pago a proveedor' : total < 0 ? 'Causación automática de dinero devuelto por un proveedor' : 'Cruce de saldo a favor con un proveedor',
     source: 'PURCHASE_PAYMENT',
     sourceId: String(purchasePaymentId),
     createdBy: userId,

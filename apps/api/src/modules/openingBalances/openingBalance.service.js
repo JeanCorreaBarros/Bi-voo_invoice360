@@ -314,7 +314,7 @@ export async function undoOpeningBalance(db, id, userId) {
       tx.payment.count({ where: { invoice: own } }),
       tx.creditNote.count({ where: { invoice: own } }),
       tx.debitNote.count({ where: { invoice: own } }),
-      tx.purchasePayment.count({ where: { purchase: own } })
+      tx.purchasePayment.count({ where: { purchase: own, voidedAt: null } })
     ])
     if (payments) reasons.push(`${payments} pago(s) de clientes sobre las facturas cargadas`)
     if (creditNotes + debitNotes) reasons.push(`${creditNotes + debitNotes} nota(s) sobre las facturas cargadas`)
@@ -352,6 +352,7 @@ export async function undoOpeningBalance(db, id, userId) {
     // ── Documentos, existencias y comprobante ──
     await tx.invoiceDetail.deleteMany({ where: { invoice: own } })
     await tx.invoice.deleteMany({ where: own })
+    await tx.purchasePayment.deleteMany({ where: { purchase: own } }) // solo quedan los anulados
     await tx.purchase.deleteMany({ where: own })
     await tx.inventoryMovement.deleteMany({ where: { id: { in: c.movements } } })
     await tx.productBatch.deleteMany({ where: { id: { in: c.batches } } })

@@ -34,6 +34,7 @@ import {
   SendHorizontal, Truck,
   Repeat,
   Briefcase,
+  Receipt, Wallet, ClipboardCheck, FileInput, IdCard,
 } from "lucide-react"
 import { useState, useEffect } from "react"
 import { useRouter, usePathname } from "next/navigation"
@@ -74,8 +75,13 @@ const allNavItems = [
   { icon: DollarSign, label: "Cartera", section: "gestion", href: "/cartera", module: "receivables" },
   { icon: BarChart3, label: "Reportes", section: "gestion", href: "/reportes", module: "reports" },
   { icon: Users, label: "Clientes", section: "gestion", href: "/clientes" },
+  { icon: Receipt, label: "Gastos", section: "gestion", href: "/gastos", module: "purchases" },
+  { icon: Wallet, label: "Cuentas por pagar", section: "gestion", href: "/cuentas-por-pagar", module: "purchases" },
+  { icon: ClipboardCheck, label: "Órdenes de compra", section: "gestion", href: "/ordenes-compra", module: "purchases" },
+  { icon: FileInput, label: "Facturas recibidas", section: "gestion", href: "/facturas-recibidas", module: "purchases" },
   { icon: Calculator, label: "Proveedores", section: "gestion", href: "/proveedores", module: "purchases" },
   { icon: Percent, label: "Retenciones", section: "gestion", href: "/retenciones", anyModule: ["purchases", "accounting"] },
+  { icon: IdCard, label: "Nómina", section: "gestion", href: "/nomina", module: "payroll" },
   { icon: LayoutDashboard, label: "Panel", section: "gestion", href: "/", permission: "platform.companies.read" },
   { icon: CreditCard, label: "Usuarios", section: "gestion", href: "/usuarios", masterPermission: "platform.users.manage" },
   { icon: Settings, label: "Configuración", section: "otros", href: "/configuracion" },

@@ -55,6 +55,11 @@ export async function seedTenantRolesAndPermissions(tenantDb) {
     'accounting.audit.read',
     'openingBalance.manage',
 
+    // Los sueldos son privados: solo nacen en ADMIN y él decide a quién dárselos.
+    'payroll.read',
+    'payroll.manage',
+    'payroll.approve',
+
     'pos.sell',
     'pos.shift.manage',
     'pos.manage',
