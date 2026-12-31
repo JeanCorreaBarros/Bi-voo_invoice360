@@ -100,7 +100,7 @@ export function defaultConcept({ code, name }) {
       if (group === '21') return '2203'
       if (group === '22') return '2201'
       if (group === '24' || /retenci[oó]n en la fuente|impuesto|industria y comercio|reteiva|reteica/i.test(name)) return '2204'
-      if (/n[oó]mina|parafiscal|\beps\b|pensi[oó]n|(?<!intereses sobre )cesant[ií]a/i.test(name)) return '2214'
+      if (/n[oó]mina(?! por)|parafiscal|\beps\b|\barl\b|\bicbf\b|\bsena\b|pensi[oó]n|(?<!intereses sobre )cesant[ií]a/i.test(name)) return '2214'
       if (group === '25') return '2215'
       return group === '26' ? 'NONE' : '2206'
     case '4':

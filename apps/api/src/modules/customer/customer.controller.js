@@ -1,9 +1,21 @@
 import * as customerService from "./customer.service.js";
 import { partyData, partyError } from "../../lib/parties.js";
 
+// El cupo, el plazo y la lista de precios los define quien maneja clientes, no
+// quien crea uno al paso mientras vende.
+const termsOf = (req) => (req.user.permissions.includes("customer.manage") ? customerService.readTerms(req.db, req.body) : {});
+
+export const credit = async (req, res) => {
+  try {
+    res.json({ ok: true, data: await customerService.creditOf(req.db, req.query) });
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+};
+
 export const create = async (req, res) => {
   try {
-    const customer = await customerService.create(req.db, partyData(req.body), { quick: req.body.quick === true });
+    const customer = await customerService.create(req.db, { ...partyData(req.body), ...await termsOf(req) }, { quick: req.body.quick === true });
     res.status(201).json(customer);
   } catch (error) {
     res.status(400).json({ message: partyError(error, "cliente") });
@@ -45,7 +57,7 @@ export const update = async (req, res) => {
   try {
     const { id } = req.params;
 
-    const customer = await customerService.update(req.db, id, partyData(req.body));
+    const customer = await customerService.update(req.db, id, { ...partyData(req.body), ...await termsOf(req) });
 
     res.json(customer);
   } catch (error) {

@@ -132,25 +132,25 @@ function InventarioDashboard() {
               <div className="flex items-center gap-2 text-gray-400 text-xs font-bold uppercase tracking-widest mb-2">
                 <Boxes className="h-4 w-4" /> Productos
               </div>
-              <p className="text-2xl font-black text-gray-900">{data.totalProducts}</p>
+              <p className="text-lg sm:text-2xl break-words font-black text-gray-900">{data.totalProducts}</p>
             </div>
             <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
               <div className="flex items-center gap-2 text-gray-400 text-xs font-bold uppercase tracking-widest mb-2">
                 <DollarSign className="h-4 w-4" /> Valor inventario
               </div>
-              <p className="text-2xl font-black text-gray-900">{money(data.totalValue)}</p>
+              <p className="text-lg sm:text-2xl break-words font-black text-gray-900">{money(data.totalValue)}</p>
             </div>
             <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
               <div className="flex items-center gap-2 text-gray-400 text-xs font-bold uppercase tracking-widest mb-2">
                 <PackageX className="h-4 w-4" /> Agotados
               </div>
-              <p className="text-2xl font-black text-red-600">{data.agotados.length}</p>
+              <p className="text-lg sm:text-2xl break-words font-black text-red-600">{data.agotados.length}</p>
             </div>
             <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
               <div className="flex items-center gap-2 text-gray-400 text-xs font-bold uppercase tracking-widest mb-2">
                 <Repeat className="h-4 w-4" /> Rotación (30d)
               </div>
-              <p className="text-2xl font-black text-gray-900">{data.rotacion}x</p>
+              <p className="text-lg sm:text-2xl break-words font-black text-gray-900">{data.rotacion}x</p>
             </div>
           </div>
 

@@ -9,7 +9,7 @@ import { CustomerDialog } from "@/components/customer-dialog"
 import { DashboardHeader } from "@/components/dashboard-header"
 import { MobileBottomNav } from "@/components/mobile-bottom-nav"
 import { FIELD, LABEL, SelectField } from "@/components/party-fields"
-import { emptyLine, itemsOf, LineItems, linesFrom, Totals, totalsOf, type Line, type Product } from "@/components/sales-document-form"
+import { emptyLine, itemsOf, LineItems, linesFrom, repriced, Totals, totalsOf, type Line, type Product } from "@/components/sales-document-form"
 import { SearchPicker } from "@/components/search-picker"
 import { AiuFields } from "@/components/tax-fields"
 import { Button } from "@/components/ui/button"
@@ -17,6 +17,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { WithholdingFields, WithholdingTotals } from "@/components/withholding-fields"
 import { apiJson } from "@/lib/api-client"
 import { formatDay, today } from "@/lib/dates"
+import { usePricing } from "@/lib/price-list"
 import { aiuForm, taxLabel, taxRows, type AiuForm, type SavedAiu, type TaxKind } from "@/lib/tax"
 import { PAYMENT_TERMS, pesos, termLabel, units, type DocOptions } from "@/lib/sales-documents"
 
@@ -38,7 +39,7 @@ type Recurring = {
   note: string | null; items: Item[]; aiu: Omit<SavedAiu, "base" | "inputs"> | null; total: number; user: { name: string } | null
   generatedInvoices?: { id: number; orderPrefix: string; orderId: number; orderDate: string; status: string; orderTotalAmountDue: string; orderTotalAfterTax: string }[]
 }
-type Customer = { id: string; name: string; nit: string | null; active: boolean }
+type Customer = { id: string; name: string; nit: string | null; active: boolean; priceListId?: string | null; creditDays?: number | null }
 
 const message = (err: unknown) => (err instanceof Error ? err.message : "No se pudo completar")
 
@@ -287,6 +288,13 @@ function Form({ current, onSaved, onCancel }: { current?: Recurring; onSaved: (r
 
   const customerOptions = useMemo(() => customers.map((c) => ({ id: c.id, label: c.name, detail: c.nit ?? undefined })), [customers])
   const totals = totalsOf(lines, aiu)
+  const pricing = usePricing((before, after) => setLines((prev) => repriced(prev, products, before, after)))
+  useEffect(() => { if (current && customers.length) pricing.use(customers.find((c) => c.id === current.customerId)?.priceListId) }, [customers.length > 0])
+  const pickCustomer = (customerId: string, list = customers) => {
+    const c = list.find((x) => x.id === customerId)
+    set({ customerId, ...(c?.creditDays != null ? { paymentTermDays: String(c.creditDays) } : {}) })
+    pricing.choose(c?.priceListId)
+  }
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -321,7 +329,7 @@ function Form({ current, onSaved, onCancel }: { current?: Recurring; onSaved: (r
             <label htmlFor="rec-customer" className={LABEL}>Cliente</label>
             <button type="button" onClick={() => setNewCustomer(true)} className="mb-1.5 text-sm font-semibold text-[hsl(209,79%,35%)] hover:underline inline-flex items-center gap-1"><UserPlus className="h-4 w-4" /> Nuevo cliente</button>
           </div>
-          <SearchPicker id="rec-customer" value={form.customerId} options={customerOptions} onSelect={(customerId) => set({ customerId })} placeholder="Busca por nombre o documento" />
+          <SearchPicker id="rec-customer" value={form.customerId} options={customerOptions} onSelect={(id) => pickCustomer(id)} placeholder="Busca por nombre o documento" />
         </div>
         <SelectField label="Cada cuánto" value={form.frequency} options={FREQUENCIES} onChange={(frequency) => set({ frequency })} />
         <div>
@@ -337,9 +345,10 @@ function Form({ current, onSaved, onCancel }: { current?: Recurring; onSaved: (r
         <SelectField label="Forma de pago" value={form.paymentTermDays === "0" ? "" : form.paymentTermDays} options={PAYMENT_TERMS.slice(1)} empty="Contado" onChange={(v) => set({ paymentTermDays: v || "0" })} />
         <SelectField label="Numeración" value={form.orderPrefix} options={(options?.prefixes ?? []).map((p) => [p, p])} onChange={(orderPrefix) => set({ orderPrefix })} />
         <SelectField label="Vendedor (opcional)" value={form.sellerId} options={(options?.sellers ?? []).map((s) => [s.id, s.name])} empty="Sin vendedor" onChange={(sellerId) => set({ sellerId })} />
+        {pricing.lists.length > 0 && <SelectField label="Lista de precios" value={pricing.listId} options={pricing.lists.map((l) => [l.id, l.name])} empty="Precio general" onChange={pricing.choose} />}
       </section>
 
-      <LineItems lines={lines} onChange={setLines} products={products} untaxed={Boolean(aiu)} hint="Si escribes {mes} en el detalle o en las notas, cada factura pone el mes que cobra. Ej: Arriendo de {mes}." />
+      <LineItems lines={lines} onChange={setLines} products={products} priceOf={pricing.priceOf} untaxed={Boolean(aiu)} hint="Si escribes {mes} en el detalle o en las notas, cada factura pone el mes que cobra. Ej: Arriendo de {mes}." />
       <AiuFields value={aiu} onChange={setAiu} totals={totals} />
 
       <section className={`${CARD} p-4 sm:p-5`}>
@@ -363,7 +372,7 @@ function Form({ current, onSaved, onCancel }: { current?: Recurring; onSaved: (r
         <Button type="submit" disabled={saving} className={PRIMARY}>{saving ? "Guardando..." : "Guardar"}</Button>
       </div>
       <CustomerDialog open={newCustomer} onClose={() => setNewCustomer(false)} onSaved={(c) => {
-        setCustomers((all) => [{ ...c, active: true }, ...all]); set({ customerId: c.id }); setNewCustomer(false)
+        setCustomers((all) => [{ ...c, active: true }, ...all]); pickCustomer(c.id, [{ ...c, active: true }]); setNewCustomer(false)
       }} />
     </form>
   )

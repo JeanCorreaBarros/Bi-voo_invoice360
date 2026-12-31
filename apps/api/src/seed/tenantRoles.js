@@ -59,6 +59,7 @@ export async function seedTenantRolesAndPermissions(tenantDb) {
     'payroll.read',
     'payroll.manage',
     'payroll.approve',
+    'commission.manage',
 
     'pos.sell',
     'pos.shift.manage',

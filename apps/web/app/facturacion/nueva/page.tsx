@@ -71,6 +71,8 @@ function useProductsSearch() {
     return { products, loading, error };
 }
 import toast from "react-hot-toast"
+import { CreditNotice } from "@/components/credit-notice"
+import { usePricing } from "@/lib/price-list"
 import { BivooLoader } from "@/components/bivoo-loader"
 import { AuthGuard } from "@/components/auth-guard"
 import { ModuleLayout } from "@/components/module-layout"
@@ -388,6 +390,18 @@ export default function NuevaFacturaPage() {
     }
 
     const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v))
+
+    // Al cambiar de lista solo se mueven los precios que nadie escribió a mano.
+    const pricing = usePricing((before, after) => setItems((prev) => prev.map((item) => {
+        const p = productsList.find((x) => x.id === (item as any).productId)
+        return p && Math.abs(item.precio - before(p)) < 0.005 ? { ...item, precio: after(p) } : item
+    })))
+    const dueNow = total - withheld.total
+    /** Con el cliente llegan su lista de precios y su plazo. */
+    const applyTerms = (c: { priceListId?: string | null; creditDays?: number | null }) => {
+        pricing.choose(c.priceListId)
+        if (c.creditDays != null) setFormaPago(c.creditDays === 0 ? "Contado" : `Crédito ${c.creditDays} días`)
+    }
 
     const updateItem = (id: number, field: string, value: any) => {
         setItems(
@@ -1067,11 +1081,13 @@ export default function NuevaFacturaPage() {
                         <div>
                             <label className="text-sm text-gray-600 block mb-2">Lista de precios</label>
                             <select
-                                className="w-full border rounded px-3 py-2 text-sm bg-gray-100 cursor-not-allowed"
-                                disabled
-                                value="General"
+                                aria-label="Lista de precios"
+                                className="w-full border rounded px-3 py-2 text-sm bg-white"
+                                value={pricing.listId}
+                                onChange={(e) => pricing.choose(e.target.value)}
                             >
-                                <option value="General">General</option>
+                                <option value="">General</option>
+                                {pricing.lists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
                             </select>
                         </div>
 
@@ -1219,6 +1235,7 @@ export default function NuevaFacturaPage() {
                                                                 setEmail(c.email || "")
                                                                 setDireccion(c.address || "")
                                                                 setIdentificacion(c.nit || c.id || "")
+                                                                applyTerms(c)
                                                                 setShowClientDropdown(false)
                                                             }}
                                                         >
@@ -1231,6 +1248,7 @@ export default function NuevaFacturaPage() {
                                     </div>
                                 </div>
                             </div>
+                            <CreditNotice nit={identificacion} total={dueNow} onCredit={formaPago !== "Contado"} />
                             <div>
                                 <label className="block text-sm text-gray-600 mb-1">Identificación</label>
                                 <input
@@ -1463,13 +1481,13 @@ export default function NuevaFacturaPage() {
                                                                             key={p.id}
                                                                             className="px-4 py-3 hover:bg-blue-50 cursor-pointer border-b border-gray-50 last:border-0 transition-colors"
                                                                             onMouseDown={() => {
-                                                                                updateItem(item.id, "referencia", { __selectedProduct: true, productId: p.id, productName: p.name, productSku: p.sku, precio: p.price, taxPercent: p.taxPercent, taxKind: p.taxKind });
+                                                                                updateItem(item.id, "referencia", { __selectedProduct: true, productId: p.id, productName: p.name, productSku: p.sku, precio: pricing.priceOf(p), taxPercent: p.taxPercent, taxKind: p.taxKind });
                                                                                 setShowProductDropdown(null);
                                                                             }}
                                                                         >
                                                                             <div className="flex justify-between items-start mb-0.5">
                                                                                 <span className="font-semibold text-gray-900 text-sm">{p.name}</span>
-                                                                                <span className="text-blue-600 font-bold text-sm">${p.price}</span>
+                                                                                <span className="text-blue-600 font-bold text-sm">{formatCurrency(pricing.priceOf(p))}</span>
                                                                             </div>
                                                                             <div className="flex gap-3 text-[10px] text-gray-400 font-medium uppercase">
                                                                                 <span>SKU: {p.sku}</span>
@@ -1624,14 +1642,14 @@ export default function NuevaFacturaPage() {
                                                                 key={p.id}
                                                                 className="px-3 py-2 hover:bg-gray-100 cursor-pointer border-b last:border-0"
                                                                 onMouseDown={() => {
-                                                                    updateItem(item.id, "referencia", { __selectedProduct: true, productId: p.id, productName: p.name, productSku: p.sku, precio: p.price, taxPercent: p.taxPercent, taxKind: p.taxKind });
+                                                                    updateItem(item.id, "referencia", { __selectedProduct: true, productId: p.id, productName: p.name, productSku: p.sku, precio: pricing.priceOf(p), taxPercent: p.taxPercent, taxKind: p.taxKind });
                                                                     setShowProductDropdown(null);
                                                                 }}
                                                             >
                                                                 <div className="font-medium text-sm">{p.name}</div>
                                                                 <div className="flex justify-between text-xs text-gray-500 mt-1">
                                                                     <span>{p.sku}</span>
-                                                                    <span>${p.price}</span>
+                                                                    <span>{formatCurrency(pricing.priceOf(p))}</span>
                                                                 </div>
                                                             </li>
                                                         ))
@@ -1740,6 +1758,7 @@ export default function NuevaFacturaPage() {
 
                     <div className={`mb-6 ${currentStep === 2 ? "" : "hidden md:block"}`}>
                         <AiuFields value={aiu} onChange={setAiu} totals={totals} />
+                        <div className="md:hidden mt-3"><CreditNotice nit={identificacion} total={dueNow} onCredit={formaPago !== "Contado"} /></div>
                     </div>
 
                     {/* Totals */}
@@ -1859,6 +1878,7 @@ export default function NuevaFacturaPage() {
                                 setClientsList((prev: any[]) => [created, ...prev])
                                 setCliente(created.name)
                                 setIdentificacion(created.nit || "")
+                                applyTerms(created)
                                 setTelefono(created.phone || "")
                                 setEmail(created.email || "")
                                 setDireccion(created.address || "")

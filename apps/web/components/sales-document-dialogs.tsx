@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { FIELD, LABEL, SelectField } from "@/components/party-fields"
 import { DeliveryFields } from "@/components/sales-document-form"
+import { CreditNotice } from "@/components/credit-notice"
 import { apiJson } from "@/lib/api-client"
 import { today } from "@/lib/dates"
 import { DOC_INFO, PAYMENT_TERMS, pesos, units, type DocOptions, type DocType, type SalesDoc } from "@/lib/sales-documents"
@@ -89,7 +90,7 @@ export function ConvertDialog({ doc, to, onClose, onDone }: { doc: SalesDoc; to:
   )
 }
 
-export type Billable = Pick<SalesDoc, "id" | "type" | "code" | "progress" | "total" | "paymentTermDays" | "customerName">
+export type Billable = Pick<SalesDoc, "id" | "type" | "code" | "progress" | "total" | "paymentTermDays" | "customerName" | "customerId">
 
 /** Factura una cotización o prefactura, o varias remisiones juntas. */
 export function InvoiceDocumentsDialog({ docs, open, onClose, onDone }: { docs: Billable[]; open: boolean; onClose: () => void; onDone: () => void }) {
@@ -113,6 +114,7 @@ export function InvoiceDocumentsDialog({ docs, open, onClose, onDone }: { docs: 
         onDone()
       }}
     >
+      <CreditNotice customerId={docs[0]?.customerId ?? undefined} total={partial ? 0 : docs.reduce((s, d) => s + Number(d.total), 0)} onCredit={form.paymentTermDays !== "0"} />
       <p className="text-sm text-gray-800">
         {docs[0]?.customerName}. {partial ? "Se factura solo lo que falta por convertir." : <>Total: <b>{pesos(docs.reduce((s, d) => s + Number(d.total), 0))}</b></>}
       </p>

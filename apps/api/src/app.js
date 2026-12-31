@@ -23,6 +23,7 @@ import supportDocumentRoutes from './modules/supportDocument/supportDocument.rou
 
 import productRoutes from './modules/products/product.routes.js'
 import productImportRoutes from './modules/products/productImport.routes.js'
+import priceListRoutes from './modules/priceLists/priceList.routes.js'
 
 import invoiceRoutes from './modules/invoices/invoice.routes.js'
 import recurringTemplateRoutes from './modules/invoices/recurringTemplate.routes.js'
@@ -39,6 +40,8 @@ import supplierRoutes from "./modules/supplier/supplier.routes.js";
 
 import customerRoutes from "./modules/customer/customer.routes.js";
 
+import commissionRoutes from './modules/commissions/commission.routes.js'
+import reminderRoutes from './modules/reminders/reminder.routes.js'
 import dashboardRoutes from './modules/dashboard/dashboard.routes.js'
 
 import invoicePdfRoutes from './modules/invoice-pdf/invoice-pdf.routes.js'
@@ -125,6 +128,7 @@ app.use("/api/support-documents", supportDocumentRoutes)
 
 app.use('/api/products', productRoutes)
 app.use('/api/product-imports', productImportRoutes)
+app.use('/api/price-lists', priceListRoutes)
 
 app.use('/api/invoices', invoiceRoutes)
 app.use('/api/sales-documents', salesDocumentRoutes)
@@ -155,6 +159,8 @@ app.use('/api/invoice-documents', invoicePdfRoutes)
 
 app.use("/api/reports-sales", reportssalesRoutes)
 
+app.use("/api/commissions", commissionRoutes)
+app.use("/api/payment-reminders", reminderRoutes)
 app.use("/api", accountsReceivableRoutes)
 
 app.use("/api", paymentRoutes)

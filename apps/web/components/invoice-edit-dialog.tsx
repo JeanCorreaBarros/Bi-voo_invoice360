@@ -4,7 +4,7 @@ import { useState, useEffect, useRef } from "react"
 import { CustomerDialog } from "@/components/customer-dialog"
 import { WithholdingFields, WithholdingTotals } from "@/components/withholding-fields"
 import { AiuFields, TaxSelect } from "@/components/tax-fields"
-import { aiuForm, documentTotals, lineTax, readTax, taxCode, taxRows, type AiuForm } from "@/lib/tax"
+import { aiuForm, documentTotals, lineTax, readTax, taxCode, taxRows, withholdings, type AiuForm } from "@/lib/tax"
 // ...existing code...
 
 interface Product {
@@ -57,6 +57,8 @@ function useProductsSearch() {
     return { products, loading, error };
 }
 import toast from "react-hot-toast"
+import { CreditNotice } from "@/components/credit-notice"
+import { usePricing } from "@/lib/price-list"
 import { toDay, today as todayISO } from "@/lib/dates"
 import { BivooLoader } from "@/components/bivoo-loader"
 import { AuthGuard } from "@/components/auth-guard"
@@ -124,6 +126,8 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
     })), aiu)
     const { total, tax: impuestos, net: subtotal, discount: descuento } = totals
     const [cliente, setCliente] = useState("")
+    const [alreadyOwed, setAlreadyOwed] = useState(0)
+    const listOf = useRef("")
     const [identificacion, setIdentificacion] = useState("")
     const [telefono, setTelefono] = useState("")
     const [email, setEmail] = useState("")
@@ -380,6 +384,8 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
 
             // Llenar el formulario con los datos de la factura
             setCliente(invoice.orderReceiverName || "")
+            listOf.current = ""
+            setAlreadyOwed(Math.max(0, Number(invoice.orderTotalAmountDue ?? 0) - (invoice.payments ?? []).reduce((sum: number, p: any) => sum + Number(p.amount), 0)))
             setIdentificacion(invoice.orderReceiverNit || "")
             setTelefono(invoice.orderReceiverPhone || "")
             setEmail(invoice.orderReceiverEmail || "")
@@ -458,6 +464,24 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
     }
 
     const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v))
+
+    // Al cambiar de lista solo se mueven los precios que nadie escribió a mano.
+    const pricing = usePricing((before, after) => setItems((prev) => prev.map((item) => {
+        const p = productsList.find((x) => x.id === (item as any).productId)
+        return p && Math.abs(item.precio - before(p)) < 0.005 ? { ...item, precio: after(p) } : item
+    })))
+    const dueNow = total - withholdings(totals.withholdingBase, totals.iva, { retencion, reteica, reteiva }).total
+    /** Con el cliente llegan su lista de precios y su plazo. */
+    const applyTerms = (c: { priceListId?: string | null; creditDays?: number | null }) => {
+        pricing.choose(c.priceListId)
+        if (c.creditDays != null) setFormaPago(c.creditDays === 0 ? "Contado" : `Crédito ${c.creditDays} días`)
+    }
+    useEffect(() => {
+        const customer = clientsList.find((c) => c.nit && c.nit === identificacion)
+        if (!customer || listOf.current === identificacion) return
+        listOf.current = identificacion
+        pricing.use(customer.priceListId)
+    }, [clientsList, identificacion])
 
     const updateItem = (id: number, field: string, value: any) => {
         setItems(
@@ -957,11 +981,13 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
                         <div>
                             <label className="text-sm text-gray-600 block mb-2">Lista de precios</label>
                             <select
-                                className="w-full border rounded px-3 py-2 text-sm bg-gray-100 cursor-not-allowed"
-                                disabled
-                                value="General"
+                                aria-label="Lista de precios"
+                                className="w-full border rounded px-3 py-2 text-sm bg-white"
+                                value={pricing.listId}
+                                onChange={(e) => pricing.choose(e.target.value)}
                             >
-                                <option value="General">General</option>
+                                <option value="">General</option>
+                                {pricing.lists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
                             </select>
                         </div>
 
@@ -1108,6 +1134,8 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
                                                                 setEmail(c.email || "")
                                                                 setDireccion(c.address || "")
                                                                 setIdentificacion(c.nit || c.id || "")
+                                                                listOf.current = c.nit || ""
+                                                                applyTerms(c)
                                                                 setShowClientDropdown(false)
                                                             }}
                                                         >
@@ -1120,6 +1148,7 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
                                     </div>
                                 </div>
                             </div>
+                            <CreditNotice nit={identificacion} total={dueNow} onCredit={formaPago !== "Contado"} already={alreadyOwed} />
                             <div>
                                 <label className="block text-sm text-gray-600 mb-1">Identificación</label>
                                 <input
@@ -1350,12 +1379,12 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
                                                                                 key={p.id}
                                                                                 className="px-3 py-2 hover:bg-gray-100 cursor-pointer"
                                                                                 onMouseDown={() => {
-                                                                                    updateItem(item.id, "referencia", { __selectedProduct: true, productId: p.id, productName: p.name, productSku: p.sku, precio: p.price, taxPercent: p.taxPercent, taxKind: p.taxKind });
+                                                                                    updateItem(item.id, "referencia", { __selectedProduct: true, productId: p.id, productName: p.name, productSku: p.sku, precio: pricing.priceOf(p), taxPercent: p.taxPercent, taxKind: p.taxKind });
                                                                                     setShowProductDropdown(null);
                                                                                 }}
                                                                             >
                                                                                 <div className="font-medium">{p.name} <span className="text-xs text-gray-400">({p.sku})</span></div>
-                                                                                <div className="text-xs text-gray-500">ID: {p.id} • Precio: ${p.price}</div>
+                                                                                <div className="text-xs text-gray-500">ID: {p.id} • Precio: {formatCurrency(pricing.priceOf(p))}</div>
                                                                             </li>
                                                                         ))
                                                                 )}
@@ -1476,12 +1505,12 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
                                                                             key={p.id}
                                                                             className="px-3 py-2 hover:bg-gray-100 cursor-pointer text-sm"
                                                                             onMouseDown={() => {
-                                                                                updateItem(item.id, "referencia", { __selectedProduct: true, productId: p.id, productName: p.name, productSku: p.sku, precio: p.price, taxPercent: p.taxPercent, taxKind: p.taxKind });
+                                                                                updateItem(item.id, "referencia", { __selectedProduct: true, productId: p.id, productName: p.name, productSku: p.sku, precio: pricing.priceOf(p), taxPercent: p.taxPercent, taxKind: p.taxKind });
                                                                                 setShowProductDropdown(null);
                                                                             }}
                                                                         >
                                                                             <div className="font-medium">{p.name}</div>
-                                                                            <div className="text-xs text-gray-500">${p.price}</div>
+                                                                            <div className="text-xs text-gray-500">{formatCurrency(pricing.priceOf(p))}</div>
                                                                         </li>
                                                                     ))
                                                             )}
@@ -1570,6 +1599,7 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
 
                     <div className={`mb-6 ${currentStep === 2 ? "" : "hidden md:block"}`}>
                         <AiuFields value={aiu} onChange={setAiu} totals={totals} />
+                        <div className="md:hidden mt-3"><CreditNotice nit={identificacion} total={dueNow} onCredit={formaPago !== "Contado"} already={alreadyOwed} /></div>
                     </div>
 
                     {/* Totals */}
@@ -1689,6 +1719,8 @@ export function InvoiceEditDialog({ invoiceId, isOpen, onClose, onSave }: Invoic
                                 setClientsList((prev: any[]) => [created, ...prev])
                                 setCliente(created.name)
                                 setIdentificacion(created.nit || "")
+                                listOf.current = created.nit || ""
+                                applyTerms(created)
                                 setTelefono(created.phone || "")
                                 setEmail(created.email || "")
                                 setDireccion(created.address || "")

@@ -58,6 +58,7 @@ const PERMISSION_LABELS: Record<string, { label: string; group: string }> = {
   "payroll.read": { label: "Ver empleados, sueldos y nóminas", group: "Nómina" },
   "payroll.manage": { label: "Crear empleados y novedades y liquidar", group: "Nómina" },
   "payroll.approve": { label: "Aprobar, anular y pagar la nómina", group: "Nómina" },
+  "commission.manage": { label: "Ver y cerrar las comisiones de los vendedores", group: "Facturación" },
   "report.read": { label: "Descargar reportes de ventas y compras", group: "Reportes" },
   "company.manage": { label: "Editar los datos y el logo de la empresa", group: "Empresa" },
   "resolution.manage": { label: "Crear y editar la numeración de facturas", group: "Empresa" },

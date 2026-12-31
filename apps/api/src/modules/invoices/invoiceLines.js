@@ -1,4 +1,5 @@
 import { applyAiu, readAiu, withholdingBase } from '../../lib/aiu.js'
+import { customerPricing } from '../../lib/priceList.js'
 import { parseQuantity } from '../../lib/quantity.js'
 import { consumptionOf, lineTax, taxOf } from '../../lib/tax.js'
 import { withholdingAmounts } from '../../lib/withholdings.js'
@@ -35,6 +36,9 @@ export async function buildInvoiceLines(tx, data, { alreadyDelivered = false, sa
   const aiu = savedAiu ? null : readAiu(data.aiu)
   if (aiu && Number(data.globalDiscount || 0) > 0) throw new Error('En una factura con AIU el descuento va en cada línea')
 
+  // Sin precio en la línea, el de la lista del cliente.
+  const priceFor = await customerPricing(tx, { customerId: data.priceCustomerId, nit: data.orderReceiverNit })
+
   let lines = []
   for (const item of data.items) {
     const product = await tx.product.findUnique({ where: { id: item.productId } })
@@ -50,7 +54,7 @@ export async function buildInvoiceLines(tx, data, { alreadyDelivered = false, sa
       throw new Error(`Stock insuficiente para ${product.name}`)
     }
 
-    const price = Number(isGiven(item.orderItemPrice) ? item.orderItemPrice : product.price)
+    const price = Number(isGiven(item.orderItemPrice) ? item.orderItemPrice : await priceFor(product))
     const itemDesc = Number(item.orderItemDesc ?? 0)
     const line = { product, name: lineName(item, product), quantity, price, itemDesc }
     if (aiu) {

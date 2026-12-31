@@ -87,15 +87,15 @@ enum SubscriptionStatus {
 // Plan comercial: precio mensual y módulos incluidos. Se administra desde el
 // panel de SUPER_ADMIN, no está hardcodeado.
 model Plan {
-  id           String  @id @default(uuid())
-  code         String  @unique
+  id           String   @id @default(uuid())
+  code         String   @unique
   name         String
   description  String?
-  monthlyPrice Decimal @db.Decimal(14, 2) @default(0)
-  currency     String  @default("COP")
+  monthlyPrice Decimal  @default(0) @db.Decimal(14, 2)
+  currency     String   @default("COP")
   // Códigos del catálogo de src/lib/modules.js.
   modules      String[] @default([])
-  active       Boolean @default(true)
+  active       Boolean  @default(true)
 
   companies Company[]
 
@@ -211,12 +211,12 @@ model Reporte {
 }
 
 model Descarga {
-  id        Int      @id @default(autoincrement())
+  id        Int     @id @default(autoincrement())
   tipo      String
   label     String
   endpoint  String
   reporteId Int
-  reporte   Reporte  @relation(fields: [reporteId], references: [id])
+  reporte   Reporte @relation(fields: [reporteId], references: [id])
 
   @@map("reportes_descargas")
 }
@@ -233,4 +233,51 @@ model SoftwareMaker {
   updatedAt    DateTime @updatedAt
 
   @@map("software_maker")
+}
+
+// Correo de la plataforma: por aquí salen los mensajes que no son de una
+// empresa (recuperar la contraseña si la empresa no conectó su correo).
+model PlatformEmail {
+  id       Int     @id @default(1)
+  email    String  @db.VarChar(250)
+  fromName String? @db.VarChar(120)
+  provider String  @db.VarChar(20)
+  host     String  @db.VarChar(250)
+  port     Int
+  username String  @db.VarChar(250)
+
+  passCiphertext String
+  passIv         String
+  passAuthTag    String
+
+  verifiedAt DateTime
+  updatedBy  String?
+  updatedAt  DateTime @updatedAt
+
+  @@map("platform_email")
+}
+
+// Dirección donde abre Bi360. Se aprende cuando entra un administrador de la
+// plataforma; con ella se arman los enlaces que van por correo.
+model PlatformWeb {
+  id        Int      @id @default(1)
+  rootUrl   String   @db.VarChar(250)
+  updatedAt DateTime @updatedAt
+
+  @@map("platform_web")
+}
+
+// Enlaces para cambiar la contraseña. Se guarda la huella, nunca el enlace.
+model PasswordReset {
+  id        String    @id @default(cuid())
+  tokenHash String    @unique @db.VarChar(64)
+  companyId String? // vacío: cuenta de la plataforma
+  userId    String
+  email     String    @db.VarChar(250)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([email, createdAt])
+  @@map("password_resets")
 }

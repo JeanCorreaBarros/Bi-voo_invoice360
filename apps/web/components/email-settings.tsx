@@ -14,8 +14,16 @@ const GMAIL = /@(gmail|googlemail)\.com$/i
 const YAHOO = /@(yahoo\.|ymail\.com)/i
 const APPLE = /@(icloud|me|mac)\.com$/i
 
-/** Correo desde el que la empresa envía facturas y cotizaciones: basta el correo y la clave. */
-export function EmailSettings() {
+const COMPANY = {
+  path: "email-settings",
+  about: "Desde este correo salen las facturas, cotizaciones y notas de tu empresa. Escribe el correo y su clave: lo demás lo busca Bi360.",
+  removeQuestion: "¿Quitar este correo? Bi360 deja de enviar documentos hasta que agregues otro.",
+  nameLabel: "Nombre que ve el cliente", nameHint: "Si lo dejas vacío, el nombre de tu empresa",
+}
+
+/** Correo desde el que se envía: basta el correo y la clave. Sirve para la empresa y para la plataforma. */
+export function EmailSettings(props: Partial<typeof COMPANY>) {
+  const { path, about, removeQuestion, nameLabel, nameHint } = { ...COMPANY, ...props }
   const [saved, setSaved] = useState<Saved | undefined>(undefined)
   const [form, setForm] = useState({ email: "", password: "", fromName: "", host: "", port: "465", username: "" })
   const [manual, setManual] = useState(false)
@@ -32,7 +40,7 @@ export function EmailSettings() {
       host: own ? s!.host : "", port: String(own ? s!.port : 465), username: own && s!.username !== s!.email ? s!.username : "",
     })
   }
-  useEffect(() => { apiJson("email-settings").then((r) => apply(r.data)).catch((e) => setLoadError(errorText(e))) }, [])
+  useEffect(() => { apiJson(path).then((r) => apply(r.data)).catch((e) => setLoadError(errorText(e))) }, [path])
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -40,7 +48,7 @@ export function EmailSettings() {
     setError("")
     try {
       const { host, port, username, ...basic } = form
-      apply((await apiJson("email-settings", { method: "PUT", body: JSON.stringify(manual ? { ...basic, host, port, username } : basic) })).data)
+      apply((await apiJson(path, { method: "PUT", body: JSON.stringify(manual ? { ...basic, host, port, username } : basic) })).data)
       toast.success("Correo listo. Te enviamos un mensaje de prueba")
     } catch (err) {
       const message = errorText(err)
@@ -52,9 +60,9 @@ export function EmailSettings() {
   }
 
   const remove = async () => {
-    if (!window.confirm("¿Quitar este correo? Bi360 deja de enviar documentos hasta que agregues otro.")) return
+    if (!window.confirm(removeQuestion)) return
     setBusy(true)
-    try { apply((await apiJson("email-settings", { method: "DELETE" })).data); toast.success("Correo quitado") }
+    try { apply((await apiJson(path, { method: "DELETE" })).data); toast.success("Correo quitado") }
     catch (err) { toast.error(errorText(err)) }
     finally { setBusy(false) }
   }
@@ -66,7 +74,7 @@ export function EmailSettings() {
 
   return (
     <form onSubmit={save} className="space-y-5 max-w-2xl">
-      <p className="text-sm text-gray-600">Desde este correo salen las facturas, cotizaciones y notas de tu empresa. Escribe el correo y su clave: lo demás lo busca Bi360.</p>
+      <p className="text-sm text-gray-600">{about}</p>
       {saved && (
         <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm">
           <MailCheck className="h-5 w-5 text-emerald-700 shrink-0" />
@@ -85,8 +93,8 @@ export function EmailSettings() {
             autoComplete="new-password" placeholder={saved ? "Guardada. Escribe otra para cambiarla" : ""} />
         </div>
         <div className="sm:col-span-2">
-          <label htmlFor="mail-name" className={LABEL}>Nombre que ve el cliente <span className="font-normal text-gray-500">(opcional)</span></label>
-          <input id="mail-name" maxLength={120} value={form.fromName} onChange={(e) => set({ fromName: e.target.value })} className={FIELD} placeholder="Si lo dejas vacío, el nombre de tu empresa" />
+          <label htmlFor="mail-name" className={LABEL}>{nameLabel} <span className="font-normal text-gray-500">(opcional)</span></label>
+          <input id="mail-name" maxLength={120} value={form.fromName} onChange={(e) => set({ fromName: e.target.value })} className={FIELD} placeholder={nameHint} />
         </div>
       </div>
       {appPassword && (

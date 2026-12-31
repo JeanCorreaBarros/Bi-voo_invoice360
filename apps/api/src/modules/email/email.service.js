@@ -37,9 +37,14 @@ function reason(error, provider) {
   return 'No se pudo enviar el correo'
 }
 
-export async function getEmailSettings(db) {
-  const s = await db.emailSettings.findUnique({ where: { id: 1 } })
-  if (!s) return null
+export const getEmailSettings = async (db) => getMailbox(db.emailSettings)
+export async function getMailbox(store) {
+  const s = await store.findUnique({ where: { id: 1 } })
+  return s && present(s)
+}
+
+// La clave nunca sale de aquí.
+function present(s) {
   return {
     email: s.email, fromName: s.fromName, provider: s.provider, providerName: PROVIDERS[s.provider]?.name ?? s.provider,
     host: s.host, port: s.port, username: s.username, verifiedAt: s.verifiedAt
@@ -47,9 +52,15 @@ export async function getEmailSettings(db) {
 }
 
 /** Guarda solo si de verdad se pudo enviar: se manda un correo de prueba a la misma dirección. */
-export async function saveEmailSettings(db, body, userId) {
+export const saveEmailSettings = async (db, body, userId) => saveMailbox(db.emailSettings, body, userId, {
+  name: companyName(await db.companyProfile.findFirst()),
+  about: 'Desde ahora Bi360 envía desde este correo tus facturas, cotizaciones y demás documentos.'
+})
+
+/** Lo mismo para el correo de una empresa y el de la plataforma: `store` es la tabla de una sola fila donde queda. */
+export async function saveMailbox(store, body, userId, { name, about }) {
   const email = parseEmail(body.email).toLowerCase()
-  const current = await db.emailSettings.findUnique({ where: { id: 1 } })
+  const current = await store.findUnique({ where: { id: 1 } })
   const fromName = String(body.fromName ?? '').replace(/[\r\n"<>]/g, ' ').trim().slice(0, 120) || null
 
   let provider = 'OTHER'
@@ -108,13 +119,12 @@ export async function saveEmailSettings(db, body, userId) {
     throw error
   }
 
-  const company = await db.companyProfile.findFirst()
   try {
     await winner.transport.sendMail({
-      from: { name: fromName || companyName(company), address: email },
+      from: { name: fromName || name, address: email },
       to: email,
       subject: 'Tu correo quedó listo en Bi360',
-      text: 'Este es un mensaje de prueba. Desde ahora Bi360 envía desde este correo tus facturas, cotizaciones y demás documentos.'
+      text: `Este es un mensaje de prueba. ${about}`
     })
   } catch (error) {
     console.error('[correo] Falló la prueba', winner.host, error.code, error.message)
@@ -126,8 +136,8 @@ export async function saveEmailSettings(db, body, userId) {
     email, fromName, provider, host: winner.host, port: winner.port, username, verifiedAt: new Date(), updatedBy: userId,
     passCiphertext: secret.ciphertext, passIv: secret.iv, passAuthTag: secret.authTag
   }
-  await db.emailSettings.upsert({ where: { id: 1 }, create: { id: 1, ...data }, update: data })
-  return getEmailSettings(db)
+  await store.upsert({ where: { id: 1 }, create: { id: 1, ...data }, update: data })
+  return present(data)
 }
 
 export async function removeEmailSettings(db) {
@@ -136,7 +146,7 @@ export async function removeEmailSettings(db) {
 }
 
 const companyName = (company) => company?.tradeName || company?.businessName || 'Facturación'
-const escape = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
+export const escape = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
 /**
  * Arma y envía un documento desde el correo de la empresa. `lines` es el
@@ -161,20 +171,26 @@ export async function sendDocumentEmail(db, { to, company, subject, exactSubject
     footer, name
   ].filter(Boolean).join('\n\n')
 
+  await sendFrom(settings, {
+    from: { name, address: settings.email },
+    // Si responden y la empresa tiene otro correo de contacto, le llega ahí.
+    replyTo: company?.email && company.email.toLowerCase() !== settings.email ? company.email : undefined,
+    to, subject: exactSubject ? subject : `${subject} de ${name}`, text, html, attachments
+  })
+}
+
+/** Envía un mensaje ya armado por un buzón guardado. */
+export async function sendFrom(settings, message) {
   try {
     const transport = await createTransport({
       host: settings.host, port: settings.port, username: settings.username,
       password: decrypt({ ciphertext: settings.passCiphertext, iv: settings.passIv, authTag: settings.passAuthTag })
     })
-    await transport.sendMail({
-      from: { name, address: settings.email },
-      // Si responden y la empresa tiene otro correo de contacto, le llega ahí.
-      replyTo: company?.email && company.email.toLowerCase() !== settings.email ? company.email : undefined,
-      to, subject: exactSubject ? subject : `${subject} de ${name}`, text, html, attachments
-    })
+    await transport.sendMail(message)
   } catch (error) {
-    console.error('[correo] No se pudo enviar', attachments[0]?.filename, error.code, error.message)
-    throw new Error(reason(error, settings.provider))
+    console.error('[correo] No se pudo enviar', message.attachments?.[0]?.filename ?? message.subject, error.code, error.message)
+    // El código dice si fue por la dirección o si no va a salir ninguno.
+    throw Object.assign(new Error(reason(error, settings.provider)), { code: error.code })
   }
 }
 

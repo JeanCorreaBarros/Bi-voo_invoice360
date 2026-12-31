@@ -161,10 +161,10 @@ function ModelPicker({ provider, value, onChange }: { provider: string; value: s
 // en AIIntegrationSettings.enabledEvents; el catálogo en sí vive en código,
 // no en BD. `defaultPrompt` es el prompt sugerido que se muestra/edita en la
 // UI; se guarda como override en AIIntegrationSettings.eventPrompts solo si
-// el usuario lo modifica. La causación (fact_causacion_automatica,
-// cont_causacion_compras, cont_causacion_pagos) ya se ejecuta con reglas
-// deterministas (ver accountingHooks.js) — el resto todavía no tiene
-// ejecución real, solo guarda la preferencia/prompt para cuando se construya.
+// el usuario lo modifica. La causación (RULE_EVENTS) se ejecuta con reglas
+// fijas (ver accountingHooks.js). Los demás activan un botón en su pantalla con
+// useAiEvent. Los de NOT_BUILT no hacen nada todavía: no se muestran, y si una
+// empresa los tenía activos su preferencia se conserva.
 type AIEvent = { id: string; module: "facturacion" | "contabilidad" | "inventario" | "compras" | "tesoreria"; label: string; description: string; defaultPrompt: string }
 
 const MODULE_LABELS: Record<AIEvent["module"], string> = {
@@ -175,7 +175,17 @@ const MODULE_LABELS: Record<AIEvent["module"], string> = {
   tesoreria: "Tesorería",
 }
 
-const AI_EVENTS: AIEvent[] = [
+// Reglas fijas: funcionan sin proveedor de IA y no usan instrucción.
+const RULE_EVENTS = ["fact_causacion_automatica", "cont_causacion_compras", "cont_causacion_pagos"]
+const NOT_BUILT = [
+  "tesoreria_simulacion_financiera", "inv_sugerencia_reposicion", "inv_recomendacion_compras", "fact_validacion_cliente",
+  "fact_sugerencia_precio", "fact_sugerencia_pago", "fact_recordatorios_cobro", "fact_prediccion_mora",
+  "fact_ocr_documentos", "fact_deteccion_duplicados", "fact_deteccion_anomalias", "fact_conciliacion_pagos",
+  "fact_alertas_vencimiento", "cont_validacion_asientos", "cont_sugerencia_centro_costo", "cont_explicacion_movimiento",
+  "cont_deteccion_errores", "cont_conciliacion_bancaria", "cont_cierre_mensual", "cont_calculo_depreciacion",
+  "cont_alertas_impuestos", "compras_comparacion_proveedores",
+]
+const ALL_AI_EVENTS: AIEvent[] = [
   // ── Facturación ──
   { id: "fact_causacion_automatica", module: "facturacion", label: "Causación automática al emitir factura", description: "Genera el comprobante contable automáticamente cuando se emite una factura de venta.", defaultPrompt: "Genera el comprobante contable de la factura de venta (débito cartera, crédito ventas e IVA) usando las cuentas configuradas en Configuración Contable." },
   { id: "fact_clasificacion_ingreso", module: "facturacion", label: "Clasificación automática de ingresos", description: "Sugiere la cuenta contable de ingreso según el producto o servicio facturado.", defaultPrompt: "Analiza la descripción del producto o servicio facturado y sugiere la cuenta contable de ingresos más adecuada del Plan de Cuentas." },
@@ -229,6 +239,7 @@ const AI_EVENTS: AIEvent[] = [
 
   { id: "cont_borrador_declaracion_renta", module: "contabilidad", label: "Borrador de Declaración de Renta (IA)", description: "Redacta un borrador orientativo de la declaración de renta a partir de las cifras contables del año.", defaultPrompt: "Eres un asistente contable. A partir de las cifras contables anuales entregadas, redacta un BORRADOR ORIENTATIVO de declaración de renta para una pyme colombiana: resume ingresos brutos, costos y gastos deducibles, renta líquida gravable estimada y el impuesto estimado con la tarifa indicada. Explica claramente los supuestos y simplificaciones usadas. Deja explícito en la respuesta que este borrador NO es una declaración oficial, que no incluye la conciliación fiscal completa (diferencias entre renta contable y fiscal, rentas exentas, descuentos tributarios, etc.) y que debe ser revisado y ajustado por un contador o revisor fiscal antes de presentarse ante la DIAN." },
 ]
+const AI_EVENTS = ALL_AI_EVENTS.filter((ev) => !NOT_BUILT.includes(ev.id))
 
 const SELLS = [
   ["BOTH", "Productos y servicios", "Ves todo el programa."],
@@ -475,7 +486,7 @@ export default function ConfiguracionPage() {
         setAiSettings((prev) => ({ ...prev, systemPrompt: result.data.systemPrompt || "" }))
       }
       setIsEditingSystemPrompt(false)
-      toast.success("Prompt de sistema guardado")
+      toast.success("Instrucciones guardadas")
     } catch (e) { toast.error(e instanceof Error ? e.message : "Error al guardar") }
     finally { setIsSavingSystemPrompt(false) }
   }
@@ -523,7 +534,7 @@ export default function ConfiguracionPage() {
         setAiSettings((prev) => ({ ...prev, eventPrompts: result.data.eventPrompts || {} }))
       }
       setEditingEvent(null)
-      toast.success("Prompt del evento guardado")
+      toast.success("Instrucción guardada")
     } catch (e) { toast.error(e instanceof Error ? e.message : "Error al guardar") }
     finally { setIsSavingEventPrompt(false) }
   }
@@ -687,7 +698,7 @@ export default function ConfiguracionPage() {
         <p className="text-sm text-gray-500">{editingEvent?.description}</p>
         <Textarea
           rows={6}
-          placeholder="Prompt que usará la IA para este evento..."
+          placeholder="Instrucción que usará la IA..."
           value={eventPromptDraft}
           onChange={(e) => setEventPromptDraft(e.target.value)}
         />
@@ -700,7 +711,7 @@ export default function ConfiguracionPage() {
             disabled={isSavingEventPrompt}
             className="bg-blue-600 hover:bg-blue-700 text-white"
           >
-            {isSavingEventPrompt ? "Guardando..." : "Guardar Prompt"}
+            {isSavingEventPrompt ? "Guardando..." : "Guardar"}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -1105,7 +1116,7 @@ export default function ConfiguracionPage() {
 
                           <div className="pt-2 border-t border-gray-100 space-y-2">
                             <div className="flex items-center justify-between">
-                              <Label>Prompt de Sistema</Label>
+                              <Label>Instrucciones generales para la IA</Label>
                               {!isEditingSystemPrompt && (
                                 <Button size="sm" variant="outline" onClick={iniciarEdicionSystemPrompt}>
                                   <Pencil className="mr-1.5 h-3.5 w-3.5" /> Editar
@@ -1128,7 +1139,7 @@ export default function ConfiguracionPage() {
                                     disabled={isSavingSystemPrompt}
                                     className="bg-blue-600 hover:bg-blue-700 text-white"
                                   >
-                                    {isSavingSystemPrompt ? "Guardando..." : "Guardar Prompt"}
+                                    {isSavingSystemPrompt ? "Guardando..." : "Guardar"}
                                   </Button>
                                   <Button
                                     size="sm"
@@ -1146,7 +1157,7 @@ export default function ConfiguracionPage() {
                                   {aiSettings.systemPrompt || DEFAULT_SYSTEM_PROMPT}
                                 </p>
                                 {!aiSettings.systemPrompt && (
-                                  <p className="text-[11px] text-gray-400">Prompt predeterminado — puedes editarlo.</p>
+                                  <p className="text-[11px] text-gray-400">Son las de Bi360. Puedes cambiarlas.</p>
                                 )}
                               </div>
                             )}
@@ -1171,19 +1182,19 @@ export default function ConfiguracionPage() {
 
                       <Card className="shadow-xl mt-6">
                         <CardHeader>
-                          <CardTitle>Eventos de Automatización</CardTitle>
+                          <CardTitle>Qué hace sola y en qué ayuda la IA</CardTitle>
                         </CardHeader>
                         <CardContent className="space-y-6">
                           <p className="text-sm text-gray-500">
-                            Activa o desactiva qué acciones puede automatizar la IA. Todavía no se ejecutan
-                            (falta el motor de automatización) — esto guarda tu preferencia para cuando esté disponible.
+                            Activa lo que quieres usar. La causación hace sola los comprobantes contables. Las demás muestran
+                            un botón de ayuda en su pantalla y necesitan un proveedor de IA configurado arriba.
                           </p>
 
                           <div className="relative">
                             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
                             <Input
                               className="pl-9"
-                              placeholder="Buscar evento..."
+                              placeholder="Buscar"
                               value={eventSearch}
                               onChange={(e) => setEventSearch(e.target.value)}
                             />
@@ -1204,18 +1215,16 @@ export default function ConfiguracionPage() {
                                         <div className="min-w-0">
                                           <p className="text-sm font-semibold text-gray-800">{ev.label}</p>
                                           <p className="text-xs text-gray-500">{ev.description}</p>
-                                          <p className="text-xs text-blue-600 mt-1 line-clamp-1">
-                                            Prompt{!aiSettings.eventPrompts[ev.id] && " (predeterminado)"}: {aiSettings.eventPrompts[ev.id] || ev.defaultPrompt}
-                                          </p>
+                                          {!RULE_EVENTS.includes(ev.id) && <p className="text-xs text-blue-600 mt-1 line-clamp-1">Instrucción{!aiSettings.eventPrompts[ev.id] && " (la de Bi360)"}: {aiSettings.eventPrompts[ev.id] || ev.defaultPrompt}</p>}
                                         </div>
                                         <div className="flex items-center gap-2 shrink-0">
-                                          <Button
+                                          {!RULE_EVENTS.includes(ev.id) && <Button
                                             size="sm"
                                             variant="outline"
-                                            onClick={() => abrirEditorPromptEvento(ev)}
+                                            aria-label={`Cambiar la instrucción de ${ev.label}`} onClick={() => abrirEditorPromptEvento(ev)}
                                           >
                                             <Pencil className="h-3.5 w-3.5" />
-                                          </Button>
+                                          </Button>}
                                           <Switch
                                             checked={aiSettings.enabledEvents.includes(ev.id)}
                                             disabled={savingEventId === ev.id}
@@ -1230,7 +1239,7 @@ export default function ConfiguracionPage() {
                             })}
                             {AI_EVENTS.filter(matchesEventSearch).length === 0 && (
                               <p className="text-sm text-gray-400 text-center py-8">
-                                No se encontraron eventos para &quot;{eventSearch}&quot;.
+                                No hay nada que coincida con &quot;{eventSearch}&quot;.
                               </p>
                             )}
                           </div>
@@ -1603,7 +1612,7 @@ export default function ConfiguracionPage() {
 
                   <div className="pt-3 border-t border-gray-100 space-y-2">
                     <div className="flex items-center justify-between">
-                      <Label className="text-xs font-semibold text-gray-600">Prompt de Sistema</Label>
+                      <Label className="text-xs font-semibold text-gray-600">Instrucciones generales para la IA</Label>
                       {!isEditingSystemPrompt && (
                         <Button size="sm" variant="outline" className="h-8 text-xs" onClick={iniciarEdicionSystemPrompt}>
                           <Pencil className="mr-1 h-3 w-3" /> Editar
@@ -1626,7 +1635,7 @@ export default function ConfiguracionPage() {
                             disabled={isSavingSystemPrompt}
                             className="flex-1 bg-blue-600 hover:bg-blue-700 text-white rounded-xl h-9 text-xs"
                           >
-                            {isSavingSystemPrompt ? "Guardando..." : "Guardar Prompt"}
+                            {isSavingSystemPrompt ? "Guardando..." : "Guardar"}
                           </Button>
                           <Button
                             size="sm"
@@ -1645,7 +1654,7 @@ export default function ConfiguracionPage() {
                           {aiSettings.systemPrompt || DEFAULT_SYSTEM_PROMPT}
                         </p>
                         {!aiSettings.systemPrompt && (
-                          <p className="text-[10px] text-gray-400">Prompt predeterminado — puedes editarlo.</p>
+                          <p className="text-[10px] text-gray-400">Son las de Bi360. Puedes cambiarlas.</p>
                         )}
                       </div>
                     )}
@@ -1672,17 +1681,17 @@ export default function ConfiguracionPage() {
             {activeTab === "integracion-ia" && (
               <Card className="rounded-2xl border-0 shadow-sm">
                 <CardContent className="p-4 space-y-4">
-                  <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Eventos de Automatización</p>
+                  <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Qué hace sola y en qué ayuda la IA</p>
                   <p className="text-xs text-gray-500 leading-relaxed">
-                    Activa o desactiva qué acciones puede automatizar la IA. Todavía no se ejecutan
-                    (falta el motor de automatización) — esto guarda tu preferencia.
+                    Activa lo que quieres usar. La causación hace sola los comprobantes contables. Las demás muestran
+                            un botón de ayuda en su pantalla y necesitan un proveedor de IA configurado arriba.
                   </p>
 
                   <div className="relative">
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-gray-400" />
                     <Input
                       className="h-10 rounded-xl border-gray-200 bg-gray-50 focus:bg-white text-xs pl-8"
-                      placeholder="Buscar evento..."
+                      placeholder="Buscar"
                       value={eventSearch}
                       onChange={(e) => setEventSearch(e.target.value)}
                     />
@@ -1695,7 +1704,7 @@ export default function ConfiguracionPage() {
                       return (
                         <div key={mod} className="space-y-2">
                           <p className="text-[11px] font-bold text-gray-400 uppercase tracking-widest">
-                            {mod === "facturacion" ? "Facturación" : "Contabilidad"}
+                            {MODULE_LABELS[mod]}
                           </p>
                           <div className="divide-y divide-gray-100 border border-gray-200 rounded-xl overflow-hidden">
                             {events.map((ev) => (
@@ -1703,19 +1712,17 @@ export default function ConfiguracionPage() {
                                 <div className="min-w-0">
                                   <p className="text-xs font-semibold text-gray-800">{ev.label}</p>
                                   <p className="text-[11px] text-gray-500 mt-0.5">{ev.description}</p>
-                                  <p className="text-[11px] text-blue-600 mt-1 line-clamp-1">
-                                    Prompt{!aiSettings.eventPrompts[ev.id] && " (predeterminado)"}: {aiSettings.eventPrompts[ev.id] || ev.defaultPrompt}
-                                  </p>
+                                  {!RULE_EVENTS.includes(ev.id) && <p className="text-[11px] text-blue-600 mt-1 line-clamp-1">Instrucción{!aiSettings.eventPrompts[ev.id] && " (la de Bi360)"}: {aiSettings.eventPrompts[ev.id] || ev.defaultPrompt}</p>}
                                 </div>
                                 <div className="flex items-center gap-1.5 shrink-0">
-                                  <Button
+                                  {!RULE_EVENTS.includes(ev.id) && <Button
                                     size="sm"
                                     variant="outline"
                                     className="h-7 w-7 p-0"
-                                    onClick={() => abrirEditorPromptEvento(ev)}
+                                    aria-label={`Cambiar la instrucción de ${ev.label}`} onClick={() => abrirEditorPromptEvento(ev)}
                                   >
                                     <Pencil className="h-3 w-3" />
-                                  </Button>
+                                  </Button>}
                                   <Switch
                                     checked={aiSettings.enabledEvents.includes(ev.id)}
                                     disabled={savingEventId === ev.id}
@@ -1730,7 +1737,7 @@ export default function ConfiguracionPage() {
                     })}
                     {AI_EVENTS.filter(matchesEventSearch).length === 0 && (
                       <p className="text-xs text-gray-400 text-center py-8">
-                        No se encontraron eventos para &quot;{eventSearch}&quot;.
+                        No hay nada que coincida con &quot;{eventSearch}&quot;.
                       </p>
                     )}
                   </div>

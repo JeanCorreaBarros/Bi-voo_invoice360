@@ -1,6 +1,8 @@
 "use client"
 
 import { formatDay } from "@/lib/dates"
+import { apiJson } from "@/lib/api-client"
+import { PaymentReminders } from "@/components/payment-reminders"
 import { useState, useEffect, useCallback } from "react"
 import { toast } from "react-hot-toast"
 import { DashboardHeader } from "@/components/dashboard-header"
@@ -13,7 +15,7 @@ import {
     ArrowUpRight,
     Search,
     ChevronRight,
-    Filter,
+    BellRing,
     CheckCircle2,
     X,
     FileText,
@@ -27,7 +29,7 @@ import {
 import { motion, AnimatePresence } from "framer-motion"
 import { MobileBottomNav } from "@/components/mobile-bottom-nav"
 
-type TabType = "general" | "overdue" | "by-customer"
+type TabType = "general" | "overdue" | "by-customer" | "reminders"
 
 interface AccountReceivable {
     invoiceId: number
@@ -45,6 +47,7 @@ interface OverdueInvoice {
     orderId: number
     orderReceiverName: string
     orderTotalAfterTax: string
+    balance: number
     dueDate: string
     status: string
 }
@@ -82,6 +85,9 @@ interface FullInvoiceDetail {
     payments: any[]
 }
 
+// Como en la lista: lo que suman sus pagos.
+const paidOf = (invoice: FullInvoiceDetail) => (invoice.payments ?? []).reduce((sum, p) => sum + Number(p.amount), 0)
+
 export default function CarteraPage() {
     const [activeTab, setActiveTab] = useState<TabType>("general")
     const [receivables, setReceivables] = useState<AccountReceivable[]>([])
@@ -94,47 +100,27 @@ export default function CarteraPage() {
     const [isDownloading, setIsDownloading] = useState(false)
 
     const fetchDetail = async (id: number) => {
-        const token = sessionStorage.getItem("token")
-        let apiBase = process.env.NEXT_PUBLIC_API_URL || "https://plasticoslc.com/api/"
-        
-        if (apiBase.endsWith('/')) apiBase = apiBase.slice(0, -1);
-        const url = `${apiBase}invoices/${id}`;
-        
-        console.log(`[DEBUG] fetchDetail called for ID: ${id}`);
-        console.log(`[DEBUG] URL: ${url}`);
-        
         try {
-            const res = await fetch(url, {
-                headers: { 
-                    "Authorization": `Bearer ${token}`,
-                    "Content-Type": "application/json"
-                }
-            })
-            
-            console.log(`[DEBUG] Status: ${res.status}`);
-            const result = await res.json()
-            console.log("[DEBUG] API Result:", result);
-
-            let invoiceData = null;
-            if (result.ok && result.data) {
-                invoiceData = Array.isArray(result.data) ? result.data[0] : result.data;
-            } else if (result.id || result.orderId) {
-                invoiceData = result;
-            } else if (result.invoice) {
-                invoiceData = result.invoice;
-            }
-
-            if (invoiceData) {
-                console.log("[DEBUG] Invoice data found, opening modal...");
-                setSelectedInvoice(invoiceData)
-                setIsDetailModalOpen(true)
-            } else {
-                console.error("[DEBUG] No invoice data found in result", result);
-                toast.error("No se pudieron obtener los detalles de la factura");
-            }
+            const result = await apiJson(`invoices/${id}`)
+            setSelectedInvoice(result.data ?? result.invoice ?? result)
+            setIsDetailModalOpen(true)
         } catch (error) {
-            console.error("[DEBUG] Fetch Error:", error)
-            toast.error("Error de comunicación con el servidor");
+            toast.error(error instanceof Error ? error.message : "No se pudo abrir la factura")
+        }
+    }
+
+    /** Envía ya un correo de cobro de esa factura. */
+    const [notifying, setNotifying] = useState<number | null>(null)
+    const notify = async (o: OverdueInvoice) => {
+        if (!window.confirm(`¿Enviar a ${o.orderReceiverName} un recordatorio de la factura ${o.orderPrefix}-${o.orderId}?`)) return
+        setNotifying(o.id)
+        try {
+            const { data } = await apiJson("payment-reminders/send", { method: "POST", body: JSON.stringify({ invoiceId: o.id }) })
+            toast.success(`Recordatorio enviado a ${data.sentTo}`)
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : "No se pudo enviar")
+        } finally {
+            setNotifying(null)
         }
     }
 
@@ -145,7 +131,7 @@ export default function CarteraPage() {
         if (apiBase.endsWith('/')) apiBase = apiBase.slice(0, -1);
 
         try {
-            const res = await fetch(`${apiBase}invoice-documents/${id}/pdf`, {
+            const res = await fetch(`${apiBase}/invoice-documents/${id}/pdf`, {
                 headers: { "Authorization": `Bearer ${token}` }
             })
 
@@ -234,9 +220,6 @@ export default function CarteraPage() {
                                 className="bg-white border border-border rounded-xl py-2.5 pl-10 pr-4 text-sm text-[hsl(209,79%,27%)] focus:outline-none focus:ring-2 focus:ring-[hsl(209,79%,45%,0.1)] focus:border-[hsl(209,79%,45%)] transition-all w-64 shadow-sm"
                             />
                         </div>
-                        <button className="p-2.5 rounded-xl bg-white border border-border text-muted-foreground hover:text-[hsl(209,79%,45%)] hover:border-[hsl(209,79%,45%)] transition-colors shadow-sm">
-                            <Filter className="h-5 w-5" />
-                        </button>
                     </div>
                 </div>
 
@@ -282,7 +265,7 @@ export default function CarteraPage() {
 
                 {/* Tabs Section */}
                 <div className="bg-white rounded-3xl border border-border overflow-hidden flex flex-col shadow-sm">
-                    <div className="flex items-center border-b border-border p-2 bg-gray-50/50">
+                    <div className="grid grid-cols-2 sm:flex items-center gap-1 border-b border-border p-2 bg-gray-50/50">
                         <button
                             onClick={() => setActiveTab("general")}
                             className={`flex-1 flex items-center justify-center gap-2 py-3.5 rounded-2xl text-xs font-bold transition-all ${activeTab === "general" ? "bg-[hsl(209,79%,35%)] text-white shadow-md shadow-[hsl(209,79%,35%,0.2)]" : "text-muted-foreground hover:text-[hsl(209,79%,27%)] hover:bg-white"}`}
@@ -304,10 +287,17 @@ export default function CarteraPage() {
                             <Users className="h-4 w-4" />
                             Por Cliente
                         </button>
+                        <button
+                            onClick={() => setActiveTab("reminders")}
+                            className={`flex-1 flex items-center justify-center gap-2 py-3.5 rounded-2xl text-xs font-bold transition-all ${activeTab === "reminders" ? "bg-[hsl(209,79%,35%)] text-white shadow-lg" : "text-muted-foreground hover:bg-white"}`}
+                        >
+                            <BellRing className="h-4 w-4" />
+                            Recordatorios
+                        </button>
                     </div>
 
                     <div className="p-4 overflow-x-auto min-h-[400px]">
-                        {loading ? (
+                        {activeTab === "reminders" ? <PaymentReminders /> : loading ? (
                             <div className="flex flex-col items-center justify-center h-[400px] gap-4">
                                 <div className="w-12 h-12 border-4 border-[hsl(209,79%,35%)] border-t-transparent rounded-full animate-spin" />
                                 <span className="text-[10px] uppercase font-black tracking-widest text-muted-foreground">Cargando datos de cartera...</span>
@@ -397,7 +387,7 @@ export default function CarteraPage() {
                                                             <div className="text-right">
                                                                 <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest">Deuda</p>
                                                                 <p className={`text-xl font-black ${o.status === "PAID" ? "text-emerald-600" : "text-[hsl(0,84%,60%)]"}`}>
-                                                                    {formatCurrency(o.orderTotalAfterTax)}
+                                                                    {formatCurrency(o.balance)}
                                                                 </p>
                                                             </div>
                                                         </div>
@@ -416,15 +406,15 @@ export default function CarteraPage() {
                                                                 <button
                                                                     onClick={(e) => {
                                                                         e.stopPropagation();
-                                                                        // Future: notification logic
+                                                                        notify(o);
                                                                     }}
                                                                     className={`px-4 py-2 rounded-xl text-white text-[10px] font-black uppercase tracking-widest hover:scale-105 transition-all shadow-lg ${o.status === "PAID"
                                                                         ? "bg-emerald-500 shadow-emerald-500/20 cursor-default"
                                                                         : "bg-[hsl(0,84%,60%)] shadow-[hsl(0,84%,60%,0.2)]"
                                                                         }`}
-                                                                    disabled={o.status === "PAID"}
+                                                                    disabled={o.status === "PAID" || notifying !== null}
                                                                 >
-                                                                    {o.status === "PAID" ? "Pago Registrado" : "Notificar Pago"}
+                                                                    {o.status === "PAID" ? "Pago Registrado" : notifying === o.id ? "Enviando..." : "Notificar Pago"}
                                                                 </button>
                                                             </div>
                                                         </div>
@@ -620,13 +610,13 @@ export default function CarteraPage() {
                                             <div className="pt-6 border-t border-white/20 flex flex-col gap-4">
                                                 <div className="flex justify-between items-center">
                                                     <span className="text-[10px] font-black uppercase tracking-widest text-white/40">Pagado</span>
-                                                    <span className="text-xl font-bold text-emerald-400 font-sans">{formatCurrency(selectedInvoice.orderAmountPaid)}</span>
+                                                    <span className="text-xl font-bold text-emerald-400 font-sans">{formatCurrency(paidOf(selectedInvoice))}</span>
                                                 </div>
                                                 {selectedInvoice.status !== "PAID" && (
                                                     <div className="mt-2 p-5 rounded-3xl bg-white/5 border border-white/10 flex flex-col gap-2">
                                                         <span className="text-[10px] font-black uppercase tracking-widest text-white/40">Saldo Pendiente</span>
                                                         <span className="text-2xl font-black text-white font-sans tracking-tight leading-none">
-                                                            {formatCurrency(Math.max(0, Number(selectedInvoice.orderTotalAmountDue) - Number(selectedInvoice.orderAmountPaid)))}
+                                                            {formatCurrency(Math.max(0, Number(selectedInvoice.orderTotalAmountDue) - paidOf(selectedInvoice)))}
                                                         </span>
                                                     </div>
                                                 )}

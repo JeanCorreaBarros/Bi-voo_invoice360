@@ -2,6 +2,7 @@ import cron from 'node-cron'
 import { platformDb, getTenantClient } from '../lib/db.js'
 import { getCompanyModules } from '../lib/subscription.js'
 import { sendPendingTickets } from '../modules/dian/dian.service.js'
+import { sendDueReminders } from '../modules/reminders/reminder.service.js'
 import { runDueRecurringTemplates, runDueScheduledInvoices } from '../modules/invoices/invoiceScheduler.service.js'
 
 // Corre cada 15 minutos: por cada empresa activa, revisa si tiene
@@ -22,8 +23,9 @@ export function startInvoiceSchedulerJob() {
       try {
         // Una empresa suspendida o sin Facturación no factura sola.
         const modules = await getCompanyModules(company.id)
-        if (!modules.includes('invoicing') && !modules.includes('pos')) continue
+        if (!modules.includes('invoicing') && !modules.includes('pos') && !modules.includes('receivables')) continue
         const tenantDb = await getTenantClient(company.id)
+        if (modules.includes('receivables')) await remind(company, tenantDb)
         if (modules.includes('pos')) {
           const sent = await sendPendingTickets(tenantDb)
           if (sent > 0) console.log(`[invoice-scheduler] ${company.businessName}: ${sent} documento(s) POS enviados a la DIAN`)
@@ -44,4 +46,14 @@ export function startInvoiceSchedulerJob() {
   })
 
   console.log('[invoice-scheduler] job programado cada 15 minutos')
+}
+
+// Un correo caído no puede detener las facturas de la empresa.
+async function remind(company, db) {
+  try {
+    const sent = await sendDueReminders(db)
+    if (sent > 0) console.log(`[invoice-scheduler] ${company.businessName}: ${sent} recordatorio(s) de cobro enviados`)
+  } catch (error) {
+    console.error(`[invoice-scheduler] recordatorios de ${company.businessName}:`, error.message)
+  }
 }

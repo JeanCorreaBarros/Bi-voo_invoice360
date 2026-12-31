@@ -44,6 +44,8 @@ export function PosPaymentDialog({
   canInvoice,
   onConfirm,
   onCreateCustomer,
+  customerId,
+  onCustomerChange,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -55,10 +57,13 @@ export function PosPaymentDialog({
   canInvoice: boolean
   onConfirm: (payload: PosPaymentPayload) => void
   onCreateCustomer: (data: { name: string; nit: string; phone?: string }) => Promise<PosCustomer>
+  /** El cliente se comparte con el carrito: de él depende la lista de precios. Vacío: consumidor final. */
+  customerId: string
+  onCustomerChange: (id: string) => void
 }) {
-  const [customerId, setCustomerId] = useState("__cf__")
-  const [customerName, setCustomerName] = useState("Consumidor Final")
-  const [customerNit, setCustomerNit] = useState("222222222222")
+  const customer = customers.find((c) => c.id === customerId)
+  const customerName = customer?.name ?? "Consumidor Final"
+  const customerNit = customer?.nit || FINAL_CONSUMER
 
   const [showNewCustomer, setShowNewCustomer] = useState(false)
   const [newCustomerName, setNewCustomerName] = useState("")
@@ -96,16 +101,13 @@ export function PosPaymentDialog({
     setOtherRows([])
     setNote("")
     setAsInvoice(false)
-    setCustomerId("__cf__")
-    setCustomerName("Consumidor Final")
-    setCustomerNit("222222222222")
     setShowNewCustomer(false)
     setNewCustomerName("")
     setNewCustomerNit("")
     setNewCustomerPhone("")
   }
 
-  // Cada cobro empieza limpio: ni el dinero ni el cliente de la venta anterior.
+  // Cada cobro empieza limpio. El cliente es el del carrito: se quita al terminar la venta.
   useEffect(() => { if (!open) resetForm() }, [open])
 
   const handleClose = (v: boolean) => {
@@ -125,9 +127,7 @@ export function PosPaymentDialog({
         nit: newCustomerNit.trim(),
         phone: newCustomerPhone.trim() || undefined,
       })
-      setCustomerId(customer.id)
-      setCustomerName(customer.name)
-      setCustomerNit(customer.nit || newCustomerNit.trim())
+      onCustomerChange(customer.id)
       setShowNewCustomer(false)
       setNewCustomerName("")
       setNewCustomerNit("")
@@ -167,7 +167,7 @@ export function PosPaymentDialog({
     onConfirm({
       payments,
       note,
-      customer: { name: customerName || "Consumidor Final", nit: customerNit || "222222222222" },
+      customer: { name: customerName, nit: customerNit },
       asInvoice,
     })
   }
@@ -451,20 +451,8 @@ export function PosPaymentDialog({
                   </div>
                 ) : (
                   <Select
-                    value={customerId}
-                    onValueChange={(v) => {
-                      setCustomerId(v)
-                      if (v === "__cf__") {
-                        setCustomerName("Consumidor Final")
-                        setCustomerNit("222222222222")
-                        return
-                      }
-                      const c = customers.find((c) => c.id === v)
-                      if (c) {
-                        setCustomerName(c.name)
-                        setCustomerNit(c.nit || "222222222222")
-                      }
-                    }}
+                    value={customerId || "__cf__"}
+                    onValueChange={(v) => onCustomerChange(v === "__cf__" ? "" : v)}
                   >
                     <SelectTrigger className="h-9"><SelectValue placeholder="Consumidor Final" /></SelectTrigger>
                     <SelectContent>

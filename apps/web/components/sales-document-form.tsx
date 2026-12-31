@@ -8,14 +8,16 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { CustomerDialog } from "@/components/customer-dialog"
 import { FIELD, LABEL, SelectField } from "@/components/party-fields"
 import { SearchPicker } from "@/components/search-picker"
+import { CreditNotice } from "@/components/credit-notice"
 import { apiJson } from "@/lib/api-client"
+import { usePricing } from "@/lib/price-list"
 import { toDay, today } from "@/lib/dates"
 import { DOC_INFO, PAYMENT_TERMS, pesos, units, type DocOptions, type DocType, type SalesDoc } from "@/lib/sales-documents"
 import { AiuFields, TaxSelect } from "@/components/tax-fields"
 import { aiuForm, DEFAULT_TAX_CODE, documentTotals, lineTax, readTax, taxCode, taxRows, type AiuForm, type SavedAiu, type Tax, type TaxKind } from "@/lib/tax"
 
 export type Product = { id: string; name: string; sku: string; price: number; stock: number; type: string; taxKind?: TaxKind; taxPercent: number | null; allowsDecimals: boolean; active: boolean }
-type Customer = { id: string; name: string; nit: string | null; address: string | null; active: boolean }
+type Customer = { id: string; name: string; nit: string | null; address: string | null; active: boolean; priceListId?: string | null; creditDays?: number | null }
 export type Line = { key: number; productId: string; quantity: string; price: string; discount: string; tax: string; description: string }
 
 const PRIMARY = "bg-[hsl(209,79%,27%)] hover:bg-[hsl(209,79%,32%)] text-white"
@@ -44,17 +46,23 @@ type SavedLine = Tax & { productId: string; quantity: number; price: number | st
 export const linesFrom = (items: SavedLine[], aiu?: SavedAiu | null): Line[] =>
   (aiu ? items.slice(0, aiu.inputs.length).map((l, i) => ({ ...l, ...aiu.inputs[i] })) : items).map((l) => ({ key: ++nextKey, productId: l.productId, quantity: String(l.quantity), price: String(Number(l.price)), discount: Number(l.discount) ? String(Number(l.discount)) : "", tax: taxCode(l.taxKind === "NONE" ? l.product ?? {} : l), description: l.description ?? "" }))
 
-export function LineItems({ lines, onChange, products, checkStock = false, untaxed = false, hint }: {
-  lines: Line[]; onChange: (lines: Line[]) => void; products: Product[]; checkStock?: boolean; untaxed?: boolean; hint?: string
+/** Al cambiar de lista de precios solo se mueven los precios que nadie escribió a mano. */
+export const repriced = (lines: Line[], products: Product[], before: (p: Product) => number, after: (p: Product) => number) => lines.map((l) => {
+  const p = products.find((x) => x.id === l.productId)
+  return p && l.price !== "" && Math.abs(Number(l.price) - before(p)) < 0.005 ? { ...l, price: String(after(p)) } : l
+})
+
+export function LineItems({ lines, onChange, products, priceOf = (p) => p.price, checkStock = false, untaxed = false, hint }: {
+  lines: Line[]; onChange: (lines: Line[]) => void; products: Product[]; priceOf?: (p: Product) => number; checkStock?: boolean; untaxed?: boolean; hint?: string
 }) {
   const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products])
   const productOptions = useMemo(() => products.map((p) => ({
-    id: p.id, label: p.name, detail: [p.sku, pesos(p.price), ["SERVICE", "KIT"].includes(p.type) ? null : `Hay ${units(p.stock)}`].filter(Boolean).join(" · "),
-  })), [products])
+    id: p.id, label: p.name, detail: [p.sku, pesos(priceOf(p)), ["SERVICE", "KIT"].includes(p.type) ? null : `Hay ${units(p.stock)}`].filter(Boolean).join(" · "),
+  })), [products, priceOf])
   const setLine = (key: number, patch: Partial<Line>) => onChange(lines.map((l) => (l.key === key ? { ...l, ...patch } : l)))
   const pickProduct = (key: number, id: string) => {
     const p = byId.get(id)
-    if (p) setLine(key, { productId: id, price: String(p.price), tax: taxCode(p) })
+    if (p) setLine(key, { productId: id, price: String(priceOf(p)), tax: taxCode(p) })
   }
 
   return (
@@ -129,7 +137,14 @@ export function SalesDocumentForm({ type, doc, onSaved, onCancel }: {
   const set = (patch: Partial<typeof form>) => setForm((f) => ({ ...f, ...patch }))
   const customerOptions = useMemo(() => customers.map((c) => ({ id: c.id, label: c.name, detail: c.nit ?? undefined })), [customers])
 
-  const pickCustomer = (id: string, list = customers) => set({ customerId: id, deliveryAddress: list.find((c) => c.id === id)?.address ?? "" })
+  const pricing = usePricing((before, after) => setLines((prev) => repriced(prev, products, before, after)))
+  // El documento guardado conserva sus precios; la lista del cliente vale para lo que se agregue.
+  useEffect(() => { if (doc && customers.length) pricing.use(customers.find((c) => c.id === doc.customerId)?.priceListId) }, [customers.length > 0])
+  const pickCustomer = (id: string, list = customers) => {
+    const c = list.find((x) => x.id === id)
+    set({ customerId: id, deliveryAddress: c?.address ?? "", ...(c?.creditDays != null ? { paymentTermDays: String(c.creditDays) } : {}) })
+    pricing.choose(c?.priceListId)
+  }
   const totals = totalsOf(lines, aiu)
 
   const save = async (e: React.FormEvent) => {
@@ -177,12 +192,14 @@ export function SalesDocumentForm({ type, doc, onSaved, onCancel }: {
         )}
         <SelectField label="Forma de pago" value={form.paymentTermDays === "0" ? "" : form.paymentTermDays} options={PAYMENT_TERMS.slice(1)} empty="Contado" onChange={(v) => set({ paymentTermDays: v || "0" })} />
         <SelectField label="Vendedor (opcional)" value={form.sellerId} options={(options?.sellers ?? []).map((s) => [s.id, s.name])} empty="Sin vendedor" onChange={(v) => set({ sellerId: v })} />
+        {pricing.lists.length > 0 && <SelectField label="Lista de precios" value={pricing.listId} options={pricing.lists.map((l) => [l.id, l.name])} empty="Precio general" onChange={pricing.choose} />}
         {type === "DELIVERY_NOTE" && (
           <DeliveryFields value={form} onChange={set} warehouses={options?.warehouses ?? []} />
         )}
       </section>
+      <CreditNotice customerId={form.customerId} total={totals.total} onCredit={form.paymentTermDays !== "0"} />
 
-      <LineItems lines={lines} onChange={setLines} products={products} checkStock={type === "DELIVERY_NOTE"} untaxed={Boolean(aiu)} />
+      <LineItems lines={lines} onChange={setLines} products={products} priceOf={pricing.priceOf} checkStock={type === "DELIVERY_NOTE"} untaxed={Boolean(aiu)} />
       {type !== "DELIVERY_NOTE" && <AiuFields value={aiu} onChange={setAiu} totals={totals} />}
 
       <div className="grid gap-5 lg:grid-cols-[1fr_340px]">

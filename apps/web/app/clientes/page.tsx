@@ -32,6 +32,9 @@ import { DashboardHeader } from "@/components/dashboard-header";
 import { CustomerDialog, type CustomerRecord } from "@/components/customer-dialog";
 import { missingCustomerData, partySummary } from "@/components/party-fields";
 import { formatDay } from "@/lib/dates";
+import { apiJson } from "@/lib/api-client";
+import type { PriceList } from "@/lib/price-list";
+import { pesos, termLabel } from "@/lib/sales-documents";
 
 type Client = CustomerRecord;
 
@@ -84,6 +87,33 @@ function MissingData({ cliente }: { cliente: Client }) {
   const missing = missingCustomerData(cliente);
   if (!missing.length) return null;
   return <span className="mt-1 block text-xs font-medium text-amber-700">Falta: {missing.join(", ")}</span>;
+}
+
+/** Lista de precios, plazo, cupo y lo que debe hoy. */
+function SalesTerms({ cliente }: { cliente: Client }) {
+  const [lists, setLists] = useState<PriceList[]>([]);
+  const [credit, setCredit] = useState<{ balance: number; overdue: number; available: number | null } | null>(null);
+  useEffect(() => {
+    apiJson("price-lists").then(r => setLists(r.data)).catch(() => {});
+    apiJson(`customers/credit?id=${cliente.id}`).then(r => setCredit(r.data)).catch(() => {});
+  }, [cliente.id]);
+  const list = lists.find(l => l.id === cliente.priceListId);
+  const rows: [string, string][] = [
+    ["Lista de precios", list ? list.name + (list.active ? "" : " (desactivada: paga el precio general)") : "Precio general"],
+    ["Plazo para pagar", cliente.creditDays == null ? "Se elige en cada venta" : termLabel(cliente.creditDays)],
+    ["Cupo de crédito", cliente.creditLimit == null ? "Sin cupo definido" : pesos(cliente.creditLimit)],
+    ...(credit ? [["Debe hoy", pesos(credit.balance)], ["Vencido", pesos(credit.overdue)]] as [string, string][] : []),
+    ...(credit?.available != null ? [["Cupo disponible", pesos(credit.available)]] as [string, string][] : []),
+    ...(cliente.noReminders ? [["Recordatorios de cobro", "No recibe"]] as [string, string][] : []),
+  ];
+  return (
+    <div className="md:col-span-2 text-sm">
+      <p className="font-bold text-gray-900">Condiciones de venta</p>
+      <dl className="mt-1 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1">
+        {rows.map(([k, v]) => <div key={k} className="flex justify-between gap-3"><dt className="text-gray-600">{k}</dt><dd className="font-medium text-gray-900 text-right">{v}</dd></div>)}
+      </dl>
+    </div>
+  );
 }
 
 // ─── Client Card (mobile) ─────────────────────────────────────────────────────
@@ -475,6 +505,7 @@ export default function ClientesPage() {
                     <p className="font-bold text-gray-900">Datos para factura electrónica</p>
                     <p className="text-gray-600 mt-0.5">{partySummary(selectedCliente) || "Todavía sin llenar"}</p>
                   </div>
+                  <SalesTerms cliente={selectedCliente} />
                   {selectedCliente.createdAt && (
                     <div className="md:col-span-2">
                       <Field label="Cliente desde" value={formatDate(selectedCliente.createdAt)} icon={Hash} readOnly />

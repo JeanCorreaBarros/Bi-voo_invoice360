@@ -55,7 +55,7 @@ async function readTemplate(db, body, current) {
   const percents = withholdingPercents(body)
   // Con AIU se guarda el costo directo: los renglones los calcula cada factura.
   const aiu = readAiu(body.aiu)
-  const { lines } = await buildLines(db, body.items)
+  const { lines } = await buildLines(db, body.items, null, customer.id)
   if (aiu) splitAiu(lines, aiu) // avisa ahora si el valor no da para un AIU
   // El día pactado solo cambia si se cambia la fecha: una plantilla del 31 que
   // va en 28 de febrero no se queda en 28 por editarle el precio.

@@ -17,8 +17,28 @@ import {
   incomeStatementExcel,
   incomeStatementPdf
 } from './report.controller.js'
+import { sendStatementExcel, sendStatementPdf } from './statement.export.js'
+import { getCashFlow, getEquityChanges } from './statement.service.js'
 
 const router = Router()
+
+// Flujo de efectivo y cambios en el patrimonio: la misma tabla en pantalla, PDF y Excel.
+const statement = (load, send) => async (req, res) => {
+  try {
+    const data = await load(req.db, req.query)
+    if (!send) return res.json({ ok: true, data })
+    await send(res, data, await req.db.companyProfile.findFirst())
+  } catch (error) {
+    const internal = error.name?.startsWith('PrismaClient')
+    if (internal) console.error('Estados financieros:', error)
+    res.status(400).json({ ok: false, message: internal ? 'No se pudo armar el reporte' : error.message })
+  }
+}
+for (const [path, load] of [['/cash-flow', getCashFlow], ['/equity-changes', getEquityChanges]]) {
+  router.get(path, hasPermission('accounting.entry.read'), statement(load))
+  router.get(`${path}/export/pdf`, hasPermission('accounting.entry.read'), statement(load, sendStatementPdf))
+  router.get(`${path}/export/excel`, hasPermission('accounting.entry.read'), statement(load, sendStatementExcel))
+}
 
 router.get('/trial-balance', hasPermission('accounting.entry.read'), trialBalance)
 router.get('/journal', hasPermission('accounting.entry.read'), journalBook)

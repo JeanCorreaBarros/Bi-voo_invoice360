@@ -3,6 +3,7 @@ import { hasPermission } from '../../middlewares/permission.middleware.js'
 import { exogenaWorkbook } from './exogena.excel.js'
 import { UVT } from './rules.js'
 import * as service from './exogena.service.js'
+import { saveEntityNits } from './payroll.js'
 
 // Va dentro de /api/accounting: ya pasó por auth, empresa y módulo.
 const router = Router()
@@ -22,6 +23,7 @@ router.get('/', READ, handle((req) => service.buildExogena(req.db, options(req))
 router.get('/uvt', READ, handle(() => UVT))
 router.get('/concepts', READ, handle((req) => service.listConcepts(req.db)))
 router.put('/concepts/:accountId', hasPermission('accounting.settings.manage'), handle((req) => service.setConcept(req.db, req.params.accountId, req.body?.concept)))
+router.put('/payroll-entities', hasPermission('accounting.settings.manage'), hasPermission('payroll.read'), handle((req) => saveEntityNits(req.db, req.body?.nits)))
 router.get('/export/excel', READ, run(async (req, res) => {
   const data = await service.buildExogena(req.db, options(req))
   const workbook = await exogenaWorkbook(data)

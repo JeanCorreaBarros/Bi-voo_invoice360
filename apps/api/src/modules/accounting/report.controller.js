@@ -155,6 +155,7 @@ export async function balanceSheetPdf(req, res) {
     const data = await getBalanceSheet(req.db, { asOf })
     generateAccountingReportPDF(res, {
       title: 'Balance General',
+      company: await req.db.companyProfile.findFirst(),
       subtitle: asOf ? `Al ${asOf}` : `Al ${formatDay(new Date())}`,
       sections: [
         { label: 'Activo', rows: data.assets, total: data.totalAssets },
@@ -188,6 +189,7 @@ export async function incomeStatementPdf(req, res) {
     const data = await getIncomeStatement(req.db, { from, to })
     generateAccountingReportPDF(res, {
       title: 'Estado de Resultados',
+      company: await req.db.companyProfile.findFirst(),
       subtitle: from || to ? `${from || '...'} a ${to || '...'}` : undefined,
       sections: [
         { label: 'Ingresos', rows: data.income, total: data.totalIncome },

@@ -31,13 +31,13 @@ function getToken() {
 const MODULES: Record<string, string> = {
   INVENTORY: "Inventario", BATCH: "Lote", CREDIT_NOTE: "Nota crédito", DEBIT_NOTE: "Nota débito", EXPENSE: "Gasto", INVOICE: "Factura", INVOICE_BULK: "Facturación en grupo", INVOICE_SCHEDULER: "Factura programada",
   JOURNAL_ENTRY: "Comprobante", KIT: "Kit", OPENING_BALANCE: "Saldos iniciales", PAYROLL: "Nómina", PAYROLL_CONTRACT: "Contrato de trabajo", PAYROLL_DEDUCTION: "Descuento de nómina", PAYROLL_CERTIFICATE: "Certificado 220", PAYROLL_ELECTRONIC: "Nómina electrónica", PAYROLL_EMPLOYEE: "Empleado", PAYROLL_NOVELTY: "Novedad de nómina", PAYROLL_PAYMENT: "Pago de nómina", PAYROLL_SETTINGS: "Ajustes de nómina", PERIOD_CLOSE: "Cierre contable", POS_CASH_MOVEMENT: "Movimiento de caja", POS_SALE: "Venta en caja", POS_SHIFT: "Turno de caja",
-  PRODUCT: "Producto", PRODUCT_IMPORT: "Importación de artículos", PRODUCT_VARIANT: "Variante de producto", PURCHASE: "Compra", PURCHASE_CREDIT: "Uso de saldo a favor", PURCHASE_ORDER: "Orden de compra",
+  PASSWORD_RESET: "Contraseña recuperada", COMMISSION: "Comisiones", PAYMENT_REMINDERS: "Recordatorios de cobro", PRICE_LIST: "Lista de precios", PRODUCT: "Producto", PRODUCT_IMPORT: "Importación de artículos", PRODUCT_VARIANT: "Variante de producto", PURCHASE: "Compra", PURCHASE_CREDIT: "Uso de saldo a favor", PURCHASE_ORDER: "Orden de compra",
   PURCHASE_PAYMENT: "Pago a proveedor", PURCHASE_REFUND: "Dinero devuelto por proveedor", PURCHASE_RETURN: "Devolución a proveedor", RECEIVED_INVOICE: "Factura recibida", RECURRING_EXPENSE: "Gasto que se repite",
   RECURRING_INVOICE_TEMPLATE: "Factura recurrente", SALES_DOCUMENT: "Documento de venta", SCHEDULED_INVOICE: "Factura programada", STOCK_TRANSFER: "Traslado", SUPPLIER: "Proveedor", SUPPORT_ADJUSTMENT: "Nota de ajuste",
   SUPPORT_DOCUMENT: "Documento soporte", SYSTEM: "Sistema", WAREHOUSE: "Bodega", WITHHOLDINGS: "Porcentajes de retención",
 }
 const ACTIONS: Record<string, string> = {
-  CREATE: "Creó", UPDATE: "Cambió", DELETE: "Eliminó", REMOVED: "Eliminó", CANCEL: "Anuló", VOID: "Anuló", CONFIRM: "Confirmó", ACTIVATE: "Activó", DEACTIVATE: "Desactivó", ADJUST: "Ajustó", MOVE_STOCK: "Movió existencias",
+  CREATE: "Creó", REOPEN: "Reabrió", UPDATE: "Cambió", DELETE: "Eliminó", REMOVED: "Eliminó", CANCEL: "Anuló", VOID: "Anuló", CONFIRM: "Confirmó", ACTIVATE: "Activó", DEACTIVATE: "Desactivó", ADJUST: "Ajustó", MOVE_STOCK: "Movió existencias",
   FIX_KARDEX: "Corrigió el kardex", REGISTERED: "Registró", RUN: "Ejecutó", APPROVE: "Aprobó",
 }
 const moduleName = (code: string) => MODULES[code] ?? code

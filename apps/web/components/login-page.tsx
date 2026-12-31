@@ -317,6 +317,7 @@ export function LoginPage() {
                   {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
               </div>
+              <Link href="/recuperar" className="self-end text-sm font-semibold text-[hsl(209,79%,35%)] hover:underline">¿Olvidaste tu contraseña?</Link>
             </div>
 
             <button

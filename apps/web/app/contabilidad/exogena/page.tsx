@@ -14,11 +14,13 @@ import type { NavUser } from "@/lib/nav-access"
 type Column = { key: string; label: string; type: "text" | "money" }
 type Row = Record<string, string | number>
 type Format = { code: string; version: number; name: string; columns: Column[]; rows: Row[]; totals: Record<string, number> }
-type Party = { name: string; id: string; missing: string[]; kind: "customer" | "supplier" | null }
+type Party = { name: string; id: string; missing: string[]; kind: "customer" | "supplier" | "employee" | null }
+type Entity = { key: string; name: string; nit: string | null; written: boolean }
 type Report = {
   year: number; uvt: number
   options: { manualSales: number; manualPurchases: number; skipSales: boolean; skipPurchases: boolean }
   formats: Format[]; review: { level: "warning" | "info"; title: string; detail: string; href?: string }[]
+  payrollEntities: Entity[]
   incomplete: Party[]; withoutParty: { code: string; name: string; value: number; entries: string[] }[]
   check: { declared: number; accounted: number; difference: number }
 }
@@ -126,7 +128,7 @@ export default function ExogenaPage() {
             hint="Márcalo si con ellos contabilizas las mismas compras que ya registraste en Bi360." />
         )}
         <p className="text-xs text-gray-600 leading-relaxed">
-          Bi360 prepara los datos; no los envía a la DIAN. Los formatos son los del año gravable 2026. Con el Excel, tu contador los revisa y los pasa al prevalidador de la DIAN. No incluye nómina (formato 2276) ni la exógena de los municipios.
+          Bi360 prepara los datos; no los envía a la DIAN. Los formatos son los del año gravable 2026. Con el Excel, tu contador los revisa y los pasa al prevalidador de la DIAN. No incluye la exógena de los municipios.
         </p>
       </div>
 
@@ -147,7 +149,7 @@ export default function ExogenaPage() {
         : loading && !report ? <p className="py-16 text-center text-sm text-gray-500">Calculando la información del año...</p>
         : report && (
           <div className={loading ? "opacity-60" : ""} aria-busy={loading}>
-            {format ? <FormatTable key={format.code} format={format} /> : <Review report={report} />}
+            {format ? <FormatTable key={format.code} format={format} /> : <Review report={report} canEdit={can("accounting.settings.manage")} onChange={load} />}
           </div>
         )}
     </div>
@@ -163,7 +165,7 @@ function Check({ checked, onChange, label, hint }: { checked: boolean; onChange:
   )
 }
 
-function Review({ report }: { report: Report }) {
+function Review({ report, canEdit, onChange }: { report: Report; canEdit: boolean; onChange: () => void }) {
   const user = useAuth().user as NavUser | null
   const { check, review, incomplete, withoutParty } = report
   const [all, setAll] = useState(false)
@@ -197,6 +199,8 @@ function Review({ report }: { report: Report }) {
           </div>
         </div>
       ))}
+
+      {report.payrollEntities.length > 0 && <Entities key={JSON.stringify(report.payrollEntities)} list={report.payrollEntities} canEdit={canEdit} onChange={onChange} />}
 
       {withoutParty.length > 0 && (
         <div className={`${CARD} p-4 sm:p-5`}>
@@ -236,6 +240,39 @@ function Review({ report }: { report: Report }) {
         <p className={`${CARD} p-6 text-center text-sm text-gray-700`}>No hay nada pendiente por revisar.</p>
       )}
     </div>
+  )
+}
+
+/** La nómina guarda el nombre de cada EPS, fondo, ARL y caja: la DIAN pide su NIT. */
+function Entities({ list, canEdit, onChange }: { list: Entity[]; canEdit: boolean; onChange: () => void }) {
+  const [nits, setNits] = useState<Record<string, string>>({})
+  const [saving, setSaving] = useState(false)
+  const missing = list.filter((e) => !e.nit).length
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setSaving(true)
+    try {
+      await apiJson("accounting/exogena/payroll-entities", { method: "PUT", body: JSON.stringify({ nits }) })
+      toast.success("NIT guardados")
+      onChange()
+    } catch (err) { toast.error(message(err)) } finally { setSaving(false) }
+  }
+  return (
+    <details className={`${CARD} p-4 sm:p-5`} open={missing > 0}>
+      <summary className="cursor-pointer font-bold text-gray-900">NIT de las entidades de la nómina{missing > 0 && ` (${missing === 1 ? "falta 1" : `faltan ${missing}`})`}</summary>
+      <form onSubmit={submit} className="pt-2 space-y-4">
+        <p className="text-sm text-gray-600">Está en la planilla que pagas y en el certificado de cada entidad. Se escribe una sola vez.</p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {list.map((e) => e.written ? (
+            <div key={e.key}>
+              <label htmlFor={`nit-${e.key}`} className={LABEL}>{e.name}</label>
+              <input id={`nit-${e.key}`} inputMode="numeric" maxLength={13} placeholder="900123456-8" disabled={!canEdit} value={nits[e.key] ?? e.nit ?? ""} onChange={(ev) => setNits({ ...nits, [e.key]: ev.target.value })} className={FIELD} />
+            </div>
+          ) : <p key={e.key} className="text-sm text-red-700 self-center">{e.name}: {e.key.startsWith("ARL") ? "elígela en Nómina, Planilla." : "escríbela en la ficha de cada empleado."}</p>)}
+        </div>
+        {canEdit && <Button type="submit" disabled={saving || !Object.keys(nits).length} className="h-11 rounded-xl bg-[hsl(209,79%,27%)] hover:bg-[hsl(209,79%,22%)] text-white">{saving ? "Guardando..." : "Guardar NIT"}</Button>}
+      </form>
+    </details>
   )
 }
 

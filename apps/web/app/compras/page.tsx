@@ -4,6 +4,7 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { errorMessage, writtenHeld, type PurchaseOrder, type ReceivedDraft } from "@/lib/purchases"
 import { formatDay, toDay, today } from "@/lib/dates"
+import { pesos } from "@/lib/sales-documents"
 import { NO_SETTINGS, heldBody, heldPercents, suggestWithholdings, type HeldForm, type SupplierRates, type WithholdingSettings } from "@/lib/purchase-withholdings"
 import { useCan, useHasModule } from "@/lib/access"
 import { apiJson } from "@/lib/api-client"
@@ -164,13 +165,13 @@ function WithholdingSection({ form, setForm, settings, supplier }: { form: Creat
 
 /** Vence, orden de la que salió y lo devuelto. */
 function PurchaseNotes({ purchase }: { purchase: Purchase }) {
-  const notes = [purchase.dueDate && `Vence ${formatDay(purchase.dueDate)}`, purchase.order && `Orden OC-${purchase.order.number}`, Number(purchase.credited) > 0 && `Devuelto o rebajado $${Number(purchase.credited).toFixed(2)}`].filter(Boolean)
+  const notes = [purchase.dueDate && `Vence ${formatDay(purchase.dueDate)}`, purchase.order && `Orden OC-${purchase.order.number}`, Number(purchase.credited) > 0 && `Devuelto o rebajado ${pesos(purchase.credited ?? 0)}`].filter(Boolean)
   return notes.length ? <span className="block text-xs font-normal text-gray-600">{notes.join(" · ")}</span> : null
 }
 
 /** Lo que de verdad se le paga, si se le retuvo algo. */
 const Payable = ({ purchase }: { purchase: Purchase }) => Number(purchase.withheld) > 0
-  ? <span className="block text-xs font-normal text-gray-600">Le pagas ${(Number(purchase.total) - Number(purchase.withheld)).toFixed(2)}</span> : null
+  ? <span className="block text-xs font-normal text-gray-600">Le pagas {pesos(Number(purchase.total) - Number(purchase.withheld))}</span> : null
 
 const CancelledBadge = () => <span className="px-2 py-0.5 bg-red-100 text-red-700 rounded-full text-xs font-semibold">Anulada</span>
 
@@ -229,7 +230,7 @@ function PurchaseCard({ purchase, onEdit, onCancel, onReturn }: { purchase: Purc
         <div className="grid grid-cols-2 gap-3">
           <div>
             <p className="text-xs text-gray-500">Total</p>
-            <p className="font-semibold text-gray-900">${Number(purchase.total).toFixed(2)}<Payable purchase={purchase} /></p>
+            <p className="font-semibold text-gray-900">{pesos(purchase.total)}<Payable purchase={purchase} /></p>
           </div>
           <div>
             <p className="text-xs text-gray-500">Fecha</p>
@@ -507,7 +508,7 @@ function ProductsSection({
                       <td className="px-2 py-4 text-center text-gray-600">{numberCell(item, idx, "cost", "w-28")}</td>
                       <td className="px-5 py-4 text-center text-gray-600">{taxLabel(item)}</td>
                       <td className="px-5 py-4 text-end font-bold text-[hsl(209,79%,20%)]">
-                        ${(Number(item.quantity) * Number(item.cost)).toFixed(2)}
+                        {pesos(Number(item.quantity) * Number(item.cost))}
                       </td>
                       <td className="px-5 py-4 text-center">
                         <button
@@ -546,7 +547,7 @@ function ProductsSection({
                     </div>
                     <div className="text-right">
                       <p className="text-[10px] text-gray-400 font-bold uppercase tracking-tighter">Subtotal</p>
-                      <p className="font-black text-[hsl(209,79%,27%)] text-base">${(Number(item.quantity) * Number(item.cost)).toFixed(2)}</p>
+                      <p className="font-black text-[hsl(209,79%,27%)] text-base">{pesos(Number(item.quantity) * Number(item.cost))}</p>
                     </div>
                   </div>
 
@@ -564,9 +565,9 @@ function ProductsSection({
             {/* Total Footer */}
             <div className="pt-2 flex justify-end">
               <div className="w-full sm:w-72 space-y-1 bg-[hsl(209,79%,27%,0.05)] px-5 py-3 rounded-2xl border border-[hsl(209,79%,27%,0.1)] text-sm text-gray-600">
-                <div className="flex justify-between"><span>Subtotal</span><span>${totals.subtotal.toFixed(2)}</span></div>
-                {taxRows(totals).map(([label, value]) => <div key={label} className="flex justify-between"><span>{label}</span><span>${value.toFixed(2)}</span></div>)}
-                <div className="flex justify-between items-baseline font-black text-[hsl(209,79%,27%)]"><span>Total compra</span><span className="text-xl">${totals.total.toFixed(2)}</span></div>
+                <div className="flex justify-between"><span>Subtotal</span><span>{pesos(totals.subtotal)}</span></div>
+                {taxRows(totals).map(([label, value]) => <div key={label} className="flex justify-between"><span>{label}</span><span>{pesos(value)}</span></div>)}
+                <div className="flex justify-between items-baseline font-black text-[hsl(209,79%,27%)]"><span>Total compra</span><span className="text-xl">{pesos(totals.total)}</span></div>
               </div>
             </div>
           </div>
@@ -776,7 +777,7 @@ function CreatePurchaseModal({ isOpen, start, onClose, onPurchaseCreated }: {
             </section>
 
             {start?.total !== undefined && Math.abs(start.total - itemTotals(form.items).total) >= 0.01 && (
-              <p className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">La factura que subiste dice ${start.total.toFixed(2)} y aquí suma ${itemTotals(form.items).total.toFixed(2)}. Revisa si trae un descuento general u otro impuesto.</p>
+              <p className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">La factura que subiste dice {pesos(start.total)} y aquí suma {pesos(itemTotals(form.items).total)}. Revisa si trae un descuento general u otro impuesto.</p>
             )}
 
             <WithholdingSection form={form} setForm={setForm} settings={settings} supplier={supplier} />
@@ -1253,7 +1254,7 @@ export default function ComprasPage() {
                               ))}
                             </div>
                           </td>
-                          <td className="px-6 py-4 font-medium text-gray-900">${Number(purchase.total).toFixed(2)}<Payable purchase={purchase} /></td>
+                          <td className="px-6 py-4 font-medium text-gray-900">{pesos(purchase.total)}<Payable purchase={purchase} /></td>
                           <td className="px-6 py-4 text-sm text-gray-500">
                             {formatDay(purchase.date || purchase.createdAt)}
                             <PurchaseNotes purchase={purchase} />

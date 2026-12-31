@@ -5,6 +5,7 @@ import bcrypt from 'bcryptjs'
 import { signToken } from '../utils/jwt.js'
 import { platformDb, getTenantClient } from '../lib/db.js'
 import { findActiveCompanyBySlug } from '../lib/tenantSlug.js'
+import { rememberWebAddress } from '../modules/passwordReset/passwordReset.service.js'
 import { assertPassword } from '../modules/users/user.service.js'
 import { getCompanyModules } from '../lib/subscription.js'
 import { sellsOf } from '../modules/company/company.service.js'
@@ -72,6 +73,8 @@ export async function login(req, res) {
     if (!valid) {
       return res.status(401).json({ message: 'Invalid credentials' })
     }
+
+    await rememberWebAddress(req.headers.origin)
 
     // Sin rol (no debería pasar tras seedPlatformRoles, pero por si acaso)
     // entra sin ningún permiso en vez de con todos.

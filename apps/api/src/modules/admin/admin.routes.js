@@ -6,6 +6,8 @@ import { hasPermission, requirePlatformAccount } from '../../middlewares/permiss
 import { splitNit, verificationDigit } from '../../lib/parties.js'
 import { MODULES, normalizeModules } from '../../lib/modules.js'
 import { invalidateCompanyModules } from '../../lib/subscription.js'
+import { getMailbox, saveMailbox } from '../email/email.service.js'
+import { rememberWebAddress, webAddress } from '../passwordReset/passwordReset.service.js'
 import { getPlatformMetrics } from './metrics.service.js'
 import { PLATFORM_PERMISSIONS, normalizePlatformPermissions } from '../../lib/platformPermissions.js'
 
@@ -54,6 +56,23 @@ router.put('/software-maker', hasPermission('platform.companies.manage'), async 
     res.status(400).json({ ok: false, message: 'No se pudo guardar' })
   }
 })
+
+/* ── Correo de la plataforma: lo usan las empresas que no han conectado el suyo ── */
+
+router.use('/email', hasPermission('platform.companies.manage'))
+const mailbox = (action) => async (req, res) => {
+  try {
+    res.json({ ok: true, data: await action(req), webAddress: await webAddress() })
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message, needsServer: error.needsServer, server: error.server })
+  }
+}
+router.get('/email', mailbox(() => getMailbox(platformDb.platformEmail)))
+router.put('/email', mailbox(async (req) => {
+  await rememberWebAddress(req.headers.origin)
+  return saveMailbox(platformDb.platformEmail, req.body ?? {}, req.user.id, { name: 'Bi360', about: 'Desde este correo salen los enlaces para recuperar la contraseña.' })
+}))
+router.delete('/email', mailbox(async () => { await platformDb.platformEmail.deleteMany(); return null }))
 
 /* ── Planes ── */
 

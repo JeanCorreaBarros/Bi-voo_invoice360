@@ -5,7 +5,9 @@ import toast from "react-hot-toast"
 import { useAuth } from "@/lib/auth-context"
 import Link from "next/link"
 import { useCan } from "@/lib/access"
+import { usePricing } from "@/lib/price-list"
 import { sumLines, taxRows } from "@/lib/tax"
+import { SearchPicker } from "@/components/search-picker"
 import { DashboardHeader } from "@/components/dashboard-header"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -70,7 +72,11 @@ export default function PosPage() {
   const [search, setSearch] = useState("")
   const searchRef = useRef<HTMLInputElement>(null)
 
-  const [cart, setCart] = useState<CartLine[]>([])
+  const [items, setCart] = useState<CartLine[]>([])
+  // La lista de precios es la del cliente: al cambiarlo cambia lo que cuesta todo el carrito.
+  const [customerId, setCustomerId] = useState("")
+  const pricing = usePricing()
+  const cart = useMemo(() => items.map((l) => ({ ...l, price: pricing.priceOf({ id: l.productId, price: l.price }) })), [items, pricing.priceOf])
   const [customers, setCustomers] = useState<PosCustomer[]>([])
 
   const [paymentOpen, setPaymentOpen] = useState(false)
@@ -218,6 +224,12 @@ export default function PosPage() {
     }
   }
 
+  const pickCustomer = (id: string, list = customers) => {
+    setCustomerId(id)
+    pricing.choose(list.find((c) => c.id === id)?.priceListId)
+  }
+  const priceList = pricing.lists.find((l) => l.id === pricing.listId)
+
   const totals = useMemo(
     () => sumLines(cart.map((l) => ({ net: l.price * l.quantity, taxKind: l.taxKind, taxPercent: l.taxPercent }))),
     [cart]
@@ -242,7 +254,7 @@ export default function PosPage() {
           items: cart.map((l) => ({ productId: l.productId, quantity: l.quantity })),
           payments: payload.payments,
           note: payload.note,
-          customer: payload.customer,
+          customer: { ...payload.customer, id: customerId || undefined },
           asInvoice: payload.asInvoice,
         }),
       })
@@ -250,6 +262,7 @@ export default function PosPage() {
       setLastSale(data)
       sendSale(data.invoice.id)
       setCart([])
+      pickCustomer("")
       setPaymentOpen(false)
       runSearch(search)
     } catch (err: any) {
@@ -326,7 +339,7 @@ export default function PosPage() {
                 <p className="text-sm font-semibold text-gray-900 line-clamp-2 min-h-[2.5rem]">{p.name}</p>
                 <p className="text-xs text-gray-400 mt-0.5">{p.sku}</p>
                 <div className="flex items-center justify-between mt-2">
-                  <span className="text-sm font-bold text-[hsl(209,79%,35%)]">{money(p.price)}</span>
+                  <span className="text-sm font-bold text-[hsl(209,79%,35%)]">{money(pricing.priceOf(p))}</span>
                   {p.type === "PRODUCT" && (
                     <span className={`text-[11px] ${p.stock <= 5 ? "text-amber-600" : "text-gray-400"}`}>
                       {p.stock.toLocaleString("es-CO")} {p.unit || "UND"}
@@ -353,6 +366,15 @@ export default function PosPage() {
                 Vaciar
               </button>
             )}
+          </div>
+
+          <div className="px-4 py-3 border-b border-gray-100">
+            <SearchPicker
+              label="Cliente" placeholder="Busca el cliente" value={customerId}
+              options={[{ id: "", label: "Consumidor Final" }, ...customers.map((c) => ({ id: c.id, label: c.name, detail: c.nit ?? undefined }))]}
+              onSelect={(id) => pickCustomer(id)}
+            />
+            {priceList && <p className="mt-1.5 text-xs font-semibold text-[hsl(209,79%,35%)]">Precios de la lista {priceList.name}</p>}
           </div>
 
           <div className="flex-1 overflow-y-auto divide-y divide-gray-50">
@@ -460,6 +482,8 @@ export default function PosPage() {
         onOpenChange={setPaymentOpen}
         cart={cart}
         customers={customers}
+        customerId={customerId}
+        onCustomerChange={pickCustomer}
         loading={saleLoading}
         tickets={documents.tickets}
         canInvoice={documents.canInvoice}

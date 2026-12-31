@@ -27,7 +27,7 @@ export const lockPayroll = (tx) => tx.$executeRaw`SELECT pg_advisory_xact_lock(h
 
 export async function loadSettings(db) {
   const s = await db.payrollSettings.findUnique({ where: { id: 1 } })
-  return { exoneration: s?.exoneration ?? 'AUTO', saturdayWorkday: s?.saturdayWorkday ?? true, pensionOnUnpaid: s?.pensionOnUnpaid ?? true, postEntries: s?.postEntries ?? true, accounts: s?.accounts ?? {}, arl: s?.arl ?? null, entityCodes: s?.entityCodes ?? {}, riskActivities: s?.riskActivities ?? {} }
+  return { exoneration: s?.exoneration ?? 'AUTO', saturdayWorkday: s?.saturdayWorkday ?? true, pensionOnUnpaid: s?.pensionOnUnpaid ?? true, postEntries: s?.postEntries ?? true, accounts: s?.accounts ?? {}, arl: s?.arl ?? null, entityCodes: s?.entityCodes ?? {}, entityNits: s?.entityNits ?? {}, riskActivities: s?.riskActivities ?? {} }
 }
 export const loadBook = async (db) => ruleBook(await db.payrollRule.findMany())
 

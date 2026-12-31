@@ -2,9 +2,9 @@ import { toBusinessDay } from '../../lib/dates.js'
 import { round2 } from '../accounting/journalEntry.service.js'
 
 /** Facturas a las que todavía les falta plata por recibir, con su saldo. */
-export async function openInvoices(db) {
+export async function openInvoices(db, where = {}) {
   const invoices = await db.invoice.findMany({
-    where: { status: { not: 'CANCELLED' } },
+    where: { status: { not: 'CANCELLED' }, ...where },
     include: { payments: true },
     orderBy: { id: 'desc' }
   })

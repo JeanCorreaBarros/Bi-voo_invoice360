@@ -71,7 +71,7 @@ export function moduleName(code: string): string {
 // Por etiqueta y no por href porque las dos listas de navegación
 // (dashboard-header y mobile-bottom-nav) comparten etiquetas pero han
 // divergido en rutas.
-const MASTER_LABELS = new Set(["Panel", "Empresas", "Planes", "Fabricante", "Soporte", "Configuración", "Usuarios"])
+const MASTER_LABELS = new Set(["Panel", "Empresas", "Planes", "Fabricante", "Correo", "Soporte", "Configuración", "Usuarios"])
 
 // Una cuenta master no pertenece a ninguna empresa: companyId llega null
 // desde el login. No se decide por un permiso puntual porque un rol de

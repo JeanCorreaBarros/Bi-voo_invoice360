@@ -51,6 +51,20 @@ export async function loadParties(db) {
       return key
     },
 
+    /** Un empleado: su ficha está en Nómina y trae el nombre separado. */
+    know(person) {
+      const key = documentKey(person.document)
+      if (isUnknown(key)) return null
+      const { firstName, otherNames = '', lastName: lastName1, secondLastName: lastName2 = '' } = person
+      const current = saved.get(key)
+      saved.set(key, {
+        kind: 'employee', recordId: person.id, name: [firstName, otherNames, lastName1, lastName2].filter(Boolean).join(' '), documentType: person.documentType, personType: 'NATURAL',
+        address: person.address, municipalityCode: person.municipalityCode, ...(current && Object.fromEntries(Object.entries(current).filter(([, v]) => v))),
+        split: { firstName, otherNames: otherNames ?? '', lastName1, lastName2: lastName2 ?? '' }
+      })
+      return key
+    },
+
     /** Las columnas de identificación, y lo que le falta a su ficha. */
     describe(key) {
       const record = key === DIAN ? { documentType: '31', personType: 'JURIDICA', address: 'Carrera 8 6 C 38', municipalityCode: '11001' } : saved.get(key) ?? {}
@@ -66,7 +80,7 @@ export async function loadParties(db) {
         name, missing, kind: record.kind ?? null, recordId: record.recordId ?? null, isPerson, isForeign: foreign,
         fields: {
           documentType, id: key, dv: documentType === '31' ? verificationDigit(key) : '',
-          ...(isPerson ? { lastName1: '', lastName2: '', otherNames: '', company: '', ...splitName(name) } : { lastName1: '', lastName2: '', firstName: '', otherNames: '', company: name }),
+          ...(isPerson ? { lastName1: '', lastName2: '', otherNames: '', company: '', ...(record.split ?? splitName(name)) } : { lastName1: '', lastName2: '', firstName: '', otherNames: '', company: name }),
           address: record.address ?? '', department: record.municipalityCode?.slice(0, 2) ?? '', municipality: record.municipalityCode?.slice(2) ?? '',
           // La exógena usa otra tabla de países: el del exterior se escribe en el archivo.
           country: isForeign(record) ? '' : COLOMBIA

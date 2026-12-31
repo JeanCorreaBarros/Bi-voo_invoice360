@@ -1,5 +1,6 @@
 import { Prisma } from '../../generated/tenant/index.js'
 import { toBusinessDay } from '../../lib/dates.js'
+import { customerPricing } from '../../lib/priceList.js'
 import { parseQuantity, roundQty } from '../../lib/quantity.js'
 import { consumeStock, returnDocumentStock } from '../../lib/stockConsumption.js'
 import { applyAiu, readAiu } from '../../lib/aiu.js'
@@ -167,15 +168,16 @@ const lineAmounts = (quantity, price, discount, { taxKind, taxPercent }) => {
 }
 
 /** Líneas de un documento. Con `aiu`, el costo directo y después los renglones del AIU. */
-export async function buildLines(tx, items, aiu = null) {
+export async function buildLines(tx, items, aiu = null, customerId = null) {
   if (!Array.isArray(items) || items.length === 0) throw new Error('Agrega al menos un producto')
+  const priceFor = await customerPricing(tx, { customerId })
   const lines = []
   for (const item of items) {
     const product = await tx.product.findUnique({ where: { id: String(item.productId ?? '') } })
     if (!product) throw new Error('Uno de los productos no existe')
     if (product.aiuConcept) throw new Error('Los renglones del AIU los calcula el programa: marca «Contrato con AIU»')
     if (!product.active) throw new Error(`"${product.name}" está inactivo`)
-    const price = money(item.price ?? product.price, `El precio de "${product.name}"`)
+    const price = money(item.price ?? await priceFor(product), `El precio de "${product.name}"`)
     lines.push({
       productId: product.id,
       name: product.name,
@@ -249,7 +251,7 @@ export async function createDocument(db, type, body, userId) {
     const data = await header(tx, type, body)
     if (type === 'DELIVERY_NOTE') Object.assign(data, await deliveryData(tx, body, data.customerAddress))
     if (type === 'DELIVERY_NOTE' && body.aiu) throw new Error('Una remisión no lleva AIU: es la entrega de mercancía')
-    const { lines, aiu } = await buildLines(tx, body.items, readAiu(body.aiu))
+    const { lines, aiu } = await buildLines(tx, body.items, readAiu(body.aiu), body.customerId)
     return (await insertDocument(tx, type, userId, { ...data, ...(aiu && { aiu }) }, lines)).id
   }, { timeout: 20000 })
   return getDocument(db, id)
@@ -263,7 +265,7 @@ export async function updateDocument(db, id, body) {
     if (doc.progress !== 'NONE') throw new Error(`No se puede editar: parte de ${TYPES[doc.type].the} ya se convirtió`)
     if (doc.sourceId) throw new Error('Viene de una cotización: anúlala, corrige la cotización y vuelve a convertirla')
     const data = await header(tx, doc.type, body)
-    const { lines, aiu } = await buildLines(tx, body.items, readAiu(body.aiu))
+    const { lines, aiu } = await buildLines(tx, body.items, readAiu(body.aiu), body.customerId)
     await tx.salesDocumentLine.deleteMany({ where: { documentId: doc.id } })
     // Cambió lo ofrecido: lo que el cliente había aceptado o rechazado ya no aplica.
     await tx.salesDocument.update({ where: { id: doc.id }, data: { ...data, ...totalsOf(lines), aiu: aiu ?? Prisma.DbNull, status: 'OPEN', lines: { create: lines } } })

@@ -11,6 +11,7 @@ router.use(auth, requireTenant);
 router.post("/", hasAnyPermission('customer.manage', 'invoice.create', 'invoice.update', 'salesDocument.manage', 'pos.sell'), customerController.create);
 router.get("/", hasAnyPermission('customer.read', 'invoice.create', 'invoice.update', 'salesDocument.manage', 'deliveryNote.manage', 'pos.sell', 'receivable.read', 'accounting.entry.read'), customerController.findAll);
 router.get("/requirements", hasAnyPermission('customer.read', 'invoice.create', 'invoice.update', 'salesDocument.manage', 'deliveryNote.manage', 'pos.sell', 'receivable.read', 'accounting.entry.read'), customerController.requirements);
+router.get("/credit", hasAnyPermission('customer.read', 'invoice.create', 'invoice.update', 'salesDocument.manage', 'deliveryNote.manage', 'receivable.read'), customerController.credit);
 router.get("/:id", hasAnyPermission('customer.read', 'invoice.create', 'invoice.update', 'salesDocument.manage', 'deliveryNote.manage', 'pos.sell', 'receivable.read', 'accounting.entry.read'), customerController.findById);
 router.put("/:id", hasPermission('customer.manage'), customerController.update);
 router.delete("/:id", hasPermission('customer.manage'), customerController.deleteCustomer);

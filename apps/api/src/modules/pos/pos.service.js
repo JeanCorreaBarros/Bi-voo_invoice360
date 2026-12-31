@@ -310,6 +310,7 @@ export async function createSale(db, data, userId) {
       orderPrefix: resolution.prefix,
       orderReceiverName: customer.name,
       orderReceiverNit: customer.nit,
+      priceCustomerId: customer.id,
       orderReceiverAddress: customer.address,
       orderReceiverPhone: customer.phone,
       orderReceiverEmail: customer.email,

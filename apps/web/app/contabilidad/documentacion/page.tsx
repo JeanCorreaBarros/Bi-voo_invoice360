@@ -21,7 +21,7 @@ const TOPICS: Topic[] = [
     id: "dian-estado",
     title: "Conexión con la DIAN: estado actual",
     content: [
-      "Bi360 envía a la DIAN las facturas de venta y las notas crédito y débito. Los documentos soporte y las ventas del POS todavía no se transmiten.",
+      "Bi360 envía a la DIAN las facturas de venta, las notas crédito y débito, el documento soporte y su nota de ajuste, el tiquete del POS y la nómina electrónica.",
       "Para enviar, cada empresa registra el software en la DIAN con su propio NIT, asocia su certificado digital (.p12 o .pfx) de una entidad acreditada por el ONAC y pasa el set de pruebas. Todo se hace en Configuración → Factura electrónica.",
       "Con la facturación gratuita de la DIAN haces la factura en la página de la DIAN y registras en Bi360 su número y su CUFE. Esa herramienta no se conecta con otros programas, y su certificado gratuito solo sirve allí.",
     ],
@@ -40,7 +40,7 @@ const TOPICS: Topic[] = [
     status: "activo",
     content: [
       "Es el reporte anual de lo que tu empresa le compró, le vendió, le retuvo, le debe o le deben cada tercero. Está obligada, entre otros, la empresa que en el año pasó de 2.400 UVT de ingresos brutos y quien practicó retenciones.",
-      "En Contabilidad → Información Exógena, Bi360 prepara los formatos 1001, 1003, 1005, 1006, 1007, 1008 y 1009 con sus documentos y comprobantes, y los descarga en Excel. No los envía a la DIAN: tu contador los revisa y los pasa al prevalidador.",
+      "En Contabilidad → Información Exógena, Bi360 prepara los formatos 1001, 1003, 1005, 1006, 1007, 1008 y 1009 con sus documentos y comprobantes, y el 2276 con la nómina. Los descarga en Excel. No los envía a la DIAN: tu contador los revisa y los pasa al prevalidador.",
     ],
   },
 ]
@@ -284,7 +284,7 @@ export default function DocumentacionPage() {
             <div className="space-y-1">
               <p className="font-bold text-amber-900">Nota sobre Transmisión Electrónica</p>
               <p className="text-amber-700/90 leading-relaxed">
-                Las facturas y las notas se envían a la DIAN cuando la empresa asocia su certificado. El documento soporte todavía no. Mira el primer tema de esta lista.
+                Los documentos se envían a la DIAN cuando la empresa asocia su certificado y pasa el set de pruebas. Mira el primer tema de esta lista.
               </p>
             </div>
           </div>

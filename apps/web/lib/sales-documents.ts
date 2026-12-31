@@ -66,5 +66,5 @@ export const PAYMENT_TERMS: [string, string][] = [
 export const termLabel = (days: number) => PAYMENT_TERMS.find(([d]) => Number(d) === days)?.[1] ?? `${days} días`
 
 export const pesos = (n: number | string) =>
-  `$${Number(n).toLocaleString("es-CO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+  `${Number(n) < 0 ? "-" : ""}$${Math.abs(Number(n)).toLocaleString("es-CO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 export const units = (n: number) => Number(n).toLocaleString("es-CO", { maximumFractionDigits: 2 })

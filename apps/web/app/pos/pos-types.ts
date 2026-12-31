@@ -38,6 +38,7 @@ export type PosCustomer = {
   address?: string | null
   phone?: string | null
   email?: string | null
+  priceListId?: string | null
 }
 
 export type PosSession = {

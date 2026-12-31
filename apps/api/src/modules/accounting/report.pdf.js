@@ -21,12 +21,16 @@ function drawRow(doc, code, name, balance, { bold = false, indent = 0 } = {}) {
 
 // sections: [{ label, rows: [{code,name,balance}], total }]
 // summaryRows: [{ label, value, bold }] — líneas finales (ej. Utilidad Neta)
-export function generateAccountingReportPDF(res, { title, subtitle, sections, summaryRows = [] }) {
+export function generateAccountingReportPDF(res, { title, subtitle, sections, summaryRows = [], company }) {
   const doc = new PDFDocument({ margin: MARGIN, size: 'A4' })
   res.setHeader('Content-Type', 'application/pdf')
   res.setHeader('Content-Disposition', `attachment; filename=${title.toLowerCase().replace(/\s+/g, '_')}.pdf`)
   doc.pipe(res)
 
+  if (company?.businessName) {
+    doc.fontSize(12).font('Helvetica-Bold').text(company.businessName, { align: 'center' })
+    doc.fontSize(9).font('Helvetica').text(`NIT ${company.nit}`, { align: 'center' }).moveDown(0.4)
+  }
   doc.fontSize(18).font('Helvetica-Bold').text(title, { align: 'center' })
   if (subtitle) {
     doc.moveDown(0.2)

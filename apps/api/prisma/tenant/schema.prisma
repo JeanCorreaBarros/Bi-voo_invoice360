@@ -53,6 +53,9 @@ model User {
   recurringInvoiceTemplates RecurringInvoiceTemplate[]
   scheduledInvoices         ScheduledInvoice[]
 
+  sellerCommission      SellerCommission?
+  commissionSettlements CommissionSettlement[]
+
   posSessionsOpened PosSession[] @relation("PosSessionOpenedBy")
   posSessionsClosed PosSession[] @relation("PosSessionClosedBy")
 
@@ -179,6 +182,7 @@ model Product {
   supportDocumentDetails SupportDocumentDetail[]
   creditNoteDetails      CreditNoteDetail[]
   salesDocumentLines     SalesDocumentLine[]
+  priceListItems         PriceListItem[]
 
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
@@ -406,6 +410,7 @@ model Invoice {
 
   creditNotes CreditNote[]
   debitNotes  DebitNote[]
+  reminders   PaymentReminder[]
 
   // Presente solo en facturas del programa anterior cargadas como saldo
   // inicial: son cartera por cobrar, no ventas de este sistema.
@@ -860,11 +865,120 @@ model Customer {
   department        String?
   municipalityCode  String? @db.VarChar(5)
 
+  // Condiciones de venta. Sin lista, vale el precio general del producto.
+  priceListId String?
+  priceList   PriceList? @relation(fields: [priceListId], references: [id], onDelete: SetNull)
+  creditLimit Decimal?   @db.Decimal(14, 2) // vacío: sin cupo definido
+  creditDays  Int? // plazo que sale elegido al venderle
+  noReminders Boolean    @default(false) // no recibe recordatorios de cobro
+
   salesDocuments    SalesDocument[]
   journalEntryLines JournalEntryLine[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+// Lista de precios: un porcentaje sobre el precio general, precios escritos
+// producto por producto, o las dos cosas (manda el precio escrito).
+model PriceList {
+  id          String          @id @default(cuid())
+  name        String          @unique @db.VarChar(80)
+  description String?         @db.VarChar(200)
+  percent     Decimal         @default(0) @db.Decimal(6, 2) // -10 = 10 % menos; 15 = 15 % más
+  rounding    Int             @default(0) // 0 = sin redondear; 50, 100... = al múltiplo más cercano
+  active      Boolean         @default(true)
+  items       PriceListItem[]
+  customers   Customer[]
+  userId      String?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  @@map("price_lists")
+}
+
+model PriceListItem {
+  priceListId String
+  priceList   PriceList @relation(fields: [priceListId], references: [id], onDelete: Cascade)
+  productId   String
+  product     Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  price       Decimal   @db.Decimal(14, 2)
+
+  @@id([priceListId, productId])
+  @@index([productId])
+  @@map("price_list_items")
+}
+
+// Recordatorios de cobro por correo. Fila única; nacen apagados.
+model ReminderSettings {
+  id         Int      @id @default(1)
+  enabled    Boolean  @default(false)
+  daysBefore Int[] // días antes del vencimiento
+  onDueDate  Boolean  @default(true)
+  daysAfter  Int[] // días después del vencimiento
+  sendHour   Int      @default(8) // hora de Colombia
+  message    String?  @db.VarChar(600)
+  updatedBy  String?
+  updatedAt  DateTime @updatedAt
+
+  @@map("reminder_settings")
+}
+
+// Cada recordatorio de cada factura. `key` impide que el mismo aviso salga dos veces.
+model PaymentReminder {
+  id        Int      @id @default(autoincrement())
+  invoiceId Int
+  invoice   Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  key       String?  @unique @db.VarChar(60)
+  days      Int // respecto al vencimiento: -3, 0, 15
+  sentTo    String   @db.VarChar(250)
+  balance   Decimal  @db.Decimal(14, 2)
+  status    String   @default("PENDING") @db.VarChar(10) // PENDING | SENT | FAILED
+  error     String?  @db.VarChar(400)
+  attempts  Int      @default(1)
+  userName  String?  @db.VarChar(120) // vacío: lo envió Bi360 solo
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([invoiceId])
+  @@index([createdAt])
+  @@map("payment_reminders")
+}
+
+// Cuánto gana un vendedor por lo que vende o por lo que se recauda.
+model SellerCommission {
+  userId            String           @id
+  user              User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  basis             String           @default("SOLD") @db.VarChar(10) // SOLD | COLLECTED
+  percent           Decimal          @db.Decimal(5, 2)
+  active            Boolean          @default(true)
+  payrollEmployeeId Int?
+  payrollEmployee   PayrollEmployee? @relation(fields: [payrollEmployeeId], references: [id], onDelete: SetNull)
+  updatedAt         DateTime         @updatedAt
+
+  @@map("seller_commissions")
+}
+
+// La comisión de un mes ya cerrada. Lo que cambie después en esas ventas se
+// cobra o se devuelve en el mes siguiente, como ajuste.
+model CommissionSettlement {
+  id         Int      @id @default(autoincrement())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id])
+  month      String   @db.VarChar(7) // AAAA-MM
+  basis      String   @db.VarChar(10)
+  percent    Decimal  @db.Decimal(5, 2)
+  base       Decimal  @db.Decimal(14, 2)
+  amount     Decimal  @db.Decimal(14, 2)
+  adjustment Decimal  @default(0) @db.Decimal(14, 2)
+  total      Decimal  @db.Decimal(14, 2)
+  noveltyId  Int? // la novedad de nómina con la que se paga
+  paidNote   String?  @db.VarChar(200)
+  createdBy  String?  @db.VarChar(120)
+  createdAt  DateTime @default(now())
+
+  @@unique([userId, month])
+  @@map("commission_settlements")
 }
 
 // =====================================================
@@ -2124,6 +2238,7 @@ model PayrollSettings {
   // Planilla de aportes (PILA)
   arl            String? @db.VarChar(120)
   entityCodes    Json    @default("{}") // código de una entidad que Bi360 no reconoce: { "EPS|nombre": "EPS010" }
+  entityNits     Json    @default("{}") // NIT de cada entidad, para la exógena: { "EPS|EPS010": "800088702" }
   riskActivities Json    @default("{}") // actividad económica de cada clase de riesgo: { "1": "1829901" }
 
   updatedAt DateTime @updatedAt
@@ -2166,8 +2281,10 @@ model PayrollEmployee {
   contracts PayrollContract[]
   documents PayrollDocument[]
   incomes   PayrollIncomeRecord[]
-  createdAt DateTime          @default(now())
-  updatedAt DateTime          @updatedAt
+  createdAt DateTime              @default(now())
+  updatedAt DateTime              @updatedAt
+
+  sellerCommissions SellerCommission[]
 
   @@map("payroll_employees")
 }

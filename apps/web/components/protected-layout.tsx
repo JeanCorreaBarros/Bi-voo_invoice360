@@ -7,7 +7,7 @@ import { AccessGuard } from "./access-guard"
 import { useAuth } from "@/lib/auth-context"
 
 // Se leen sin iniciar sesión.
-const PUBLIC_PATHS = ["/manual"]
+const PUBLIC_PATHS = ["/manual", "/recuperar"]
 
 export function ProtectedLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter()

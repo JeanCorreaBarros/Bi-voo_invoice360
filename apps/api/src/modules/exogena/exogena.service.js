@@ -4,6 +4,7 @@ import { lineTax } from '../../lib/tax.js'
 import { withholdingAmounts, withholdingPercents } from '../../lib/withholdings.js'
 import { round2 } from '../accounting/journalEntry.service.js'
 import { format2276 } from '../payroll/income.service.js'
+import { payrollThirds } from './payroll.js'
 import { DIAN, loadParties } from './parties.js'
 import {
   CONCEPTS, FORMATS, FORMAT_YEAR, SMALL_BALANCE_UVT, SMALL_PAYMENT_UVT, UVT, allowedFormats, conceptOf, defaultConcept, formatOf,
@@ -103,7 +104,7 @@ async function loadData(db, year) {
     // comprobantes de Nómina van sin tercero (nadie ve sueldos en Contabilidad).
     db.$queryRaw`
       SELECT l."accountId", COALESCE(c.nit, s.nit, l."otherThirdPartyNit") AS nit, COALESCE(c.name, s.name, l."otherThirdPartyName") AS name,
-             SUM(l.debit - l.credit)::float8 AS value
+             SUM(l.debit - l.credit)::float8 AS value, COALESCE(SUM(l.debit - l.credit) FILTER (WHERE e.source = 'OPENING'), 0)::float8 AS opening
       FROM "JournalEntryLine" l
       JOIN "JournalEntry" e ON e.id = l."journalEntryId" AND e.status = 'POSTED' AND e.source NOT IN ('MANUAL', 'PAYROLL') AND e.date < ${until}
       JOIN "Account" a ON a.id = l."accountId" AND (a.code LIKE '13%' OR a.code LIKE '2%')
@@ -398,7 +399,7 @@ function addEntries(ledger, entries, data, manual, loose) {
   return { expenses, balances }
 }
 
-function addBalances(ledger, parties, data, balances, loose) {
+function addBalances(ledger, parties, data, balances, loose, payroll) {
   for (const row of data.balances) {
     const account = data.accounts.get(row.accountId)
     // Lo retenido en un documento soporte lleva al vendedor, pero se le debe a la DIAN.
@@ -406,6 +407,11 @@ function addBalances(ledger, parties, data, balances, loose) {
     const id = `${account.id}|${key ?? NONE}`
     balances.set(id, { account, key, value: round2((balances.get(id)?.value ?? 0) + row.value) })
   }
+  for (const { accountId, key, value } of payroll?.moves ?? []) {
+    const id = `${accountId}|${key ?? NONE}`
+    balances.set(id, { account: data.accounts.get(accountId), key, value: round2((balances.get(id)?.value ?? 0) + value) })
+  }
+  for (const { concept, key, value } of payroll?.contributions ?? []) ledger.add('1001', concept, key, { deductible: value })
   for (const { account, key: known, value } of balances.values()) {
     const concept = conceptOf(account)
     if (concept === 'NONE' || Math.abs(value) < 0.5) continue
@@ -497,7 +503,8 @@ export async function buildExogena(db, options) {
   addSales(ledger, parties, data, review)
   const { expenses, balances } = addEntries(ledger, entries, data, manual, loose)
   addPurchases(ledger, parties, data, review, expenses)
-  addBalances(ledger, parties, data, balances, loose)
+  const payroll = data.payroll ? await payrollThirds(db, { year, parties, accounts: data.accounts, openings: data.balances, seesPayroll: options.seesPayroll }) : null
+  addBalances(ledger, parties, data, balances, loose, payroll)
   reclassify(ledger)
 
   // Un pago o una deuda siempre tiene dueño: sin documento no se puede reportar.
@@ -513,14 +520,17 @@ export async function buildExogena(db, options) {
   const people = reviewParties(ledger, reported, parties)
 
   let labor = null
-  if (data.payroll && !options.seesPayroll) review.push({ level: 'warning', title: 'Formato 2276 (nómina)', detail: 'Lleva los sueldos de cada persona: lo ve y lo descarga quien tiene permiso de ver la nómina.' })
+  if (data.payroll && !options.seesPayroll) review.push({ level: 'warning', title: 'Formato 2276 y datos de la nómina', detail: 'El 2276, los aportes (1001) y las deudas laborales (1009) dejan ver los sueldos: los ve y los descarga quien tiene permiso de ver la nómina. Este archivo no los trae.' })
   else if (data.payroll) {
     const { missing, unpaid, opening, ...format } = await format2276(db, year)
     labor = missing
     if (format.rows.length) formats.push(format)
     if (unpaid) review.push({ level: 'warning', title: 'Nóminas sin el pago registrado', detail: 'El 2276 va por la fecha de pago. En las que no tienen pago se tomó la fecha programada: registra los pagos.', href: '/nomina/pagos' })
     if (opening.length) review.push({ level: 'warning', title: 'Pagos anteriores a Bi360', detail: `Empezaron a liquidarse en Bi360 a mitad de año: ${opening.slice(0, 8).join(', ')}. Escribe lo que les pagaron antes en Nómina → Certificados 220.`, href: '/nomina/certificados' })
-    review.push({ level: 'warning', title: 'Aportes y deudas de la nómina', detail: 'Los sueldos van en el 2276. Los aportes a salud, pensión y parafiscales que pagó la empresa (1001) y las deudas laborales al 31 de diciembre (1009) los agrega tu contador en el archivo.' })
+    const lacking = payroll.entities.filter((e) => !e.nit)
+    if (lacking.length) review.push({ level: 'warning', title: 'Falta el NIT de entidades de la nómina', detail: `Sin el NIT, sus aportes no salen en los formatos: ${lacking.map((e) => e.name).join(', ')}. Escríbelo más abajo.` })
+    if (payroll.unnamed.length) review.push({ level: 'warning', title: 'Descuentos de nómina sin el NIT de a quién se le giran', detail: `Lo que se les debe no salió en el formato 1009: ${payroll.unnamed.join(', ')}. Escríbelo en Nómina → Descuentos fijos.`, href: '/nomina/descuentos' })
+    review.push({ level: 'info', title: 'Aportes y deudas de la nómina', detail: 'El 1001 lleva los aportes completos, con la parte que se le descuenta al trabajador. El 1009 lleva lo que se debía al 31 de diciembre a cada persona y entidad.' })
   }
 
   // El ICA es del municipio, no de quien lo retuvo: Bi360 no sabe el NIT de cada alcaldía.
@@ -540,6 +550,7 @@ export async function buildExogena(db, options) {
     year, uvt, generatedAt: new Date(), company: { name: parties.company?.businessName, nit: parties.company?.nit },
     options: { manualSales: manual.sales, manualPurchases: manual.purchases, skipSales: manual.skipSales, skipPurchases: manual.skipPurchases },
     formats, review, incomplete: [...people.incomplete, ...(labor ?? [])],
+    payrollEntities: options.seesPayroll ? payroll?.entities ?? [] : [],
     withoutParty: lost.filter((l) => !municipal.includes(l)).map(({ account, value, entries: from }) => ({ code: account.code, name: account.name, value, entries: [...from] })).sort((a, b) => b.value - a.value),
     check: { declared, accounted, difference: round2(declared - accounted) }
   }

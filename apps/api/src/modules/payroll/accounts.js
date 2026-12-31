@@ -32,6 +32,7 @@ export const ACCOUNT_LIST = [
   ...BALANCE.map(([key, name, code]) => ({ key, name, group: 'Balance', code })),
   ...Object.keys(AREA_INDEX).flatMap((area) => EXPENSES.map((row) => ({ key: `${row[0]}.${area}`, name: row[1], group: `Gasto de ${AREA_NAMES[area]}`, code: row[AREA_INDEX[area]] })))
 ]
+export const codeOfKey = (key) => byKey.get(key).code
 const byKey = new Map(ACCOUNT_LIST.map((a) => [a.key, a]))
 
 /** Id de la cuenta de cada clave pedida; crea las que falten. */
@@ -51,19 +52,19 @@ async function resolve(tx, keys, chosen) {
   return result
 }
 
-const EARN = {
+export const EARN = {
   SALARY: 'salaries', PAID_LEAVE: 'salaries', SICK_OWN: 'sick', SICK: '=sickReceivable', VACATION: '=vacationPayable', VACATION_CASH: '=vacationPayable',
   COMMISSION: 'commissions', BONUS: 'bonus', BONUS_NS: 'bonus', TRANSPORT: 'transport', PRIMA: '=primaPayable', SEVERANCE: '=severancePayable', INTEREST: '=interestPayable', INDEMNITY: 'indemnity'
 }
-const DEDUCT = {
+export const DEDUCT = {
   HEALTH: 'healthPayable', PENSION: 'pensionPayable', SOLIDARITY: 'pensionPayable', WITHHOLDING: 'withholding', LOAN: 'workerLoans',
   LIBRANZA: 'payrollLoans', EMBARGO: 'garnishments', VOLUNTARY: 'otherPayable', OTHER: 'otherPayable', DISCOUNT: 'otherPayable'
 }
-const EMPLOYER = {
+export const EMPLOYER = {
   HEALTH_ER: ['health', 'healthPayable'], PENSION_ER: ['pension', 'pensionPayable'], ARL: ['risk', 'riskPayable'],
   FAMILY: ['family', 'familyPayable'], ICBF: ['icbf', 'familyPayable'], SENA: ['sena', 'familyPayable']
 }
-const PROVISION = { P_PRIMA: ['prima', 'primaPayable'], P_SEVERANCE: ['severance', 'severancePayable'], P_INTEREST: ['interest', 'interestPayable'], P_VACATION: ['vacation', 'vacationPayable'] }
+export const PROVISION = { P_PRIMA: ['prima', 'primaPayable'], P_SEVERANCE: ['severance', 'severancePayable'], P_INTEREST: ['interest', 'interestPayable'], P_VACATION: ['vacation', 'vacationPayable'] }
 /** La cuenta por pagar de cada descuento o aporte. */
 export const payableKey = (code) => EMPLOYER[code]?.[1] ?? DEDUCT[code]
 

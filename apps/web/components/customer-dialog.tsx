@@ -3,15 +3,20 @@
 import { useEffect, useState } from "react"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
-import { FIELD, LABEL, PartyFields, emptyParty, missingCustomerData, partyFrom, type PartyExtra } from "@/components/party-fields"
+import { FIELD, LABEL, PartyFields, SelectField, emptyParty, missingCustomerData, partyFrom, type PartyExtra } from "@/components/party-fields"
+import { useCan } from "@/lib/access"
 import { apiJson } from "@/lib/api-client"
+import type { PriceList } from "@/lib/price-list"
+import { PAYMENT_TERMS } from "@/lib/sales-documents"
 
 export type CustomerRecord = Partial<Record<keyof PartyExtra | "dv", string | null>> & {
   id: string; name: string; nit: string | null; email: string | null; phone: string | null; address: string | null
   active?: boolean; createdAt?: string
+  priceListId?: string | null; creditLimit?: string | number | null; creditDays?: number | null; noReminders?: boolean
 }
 
 const empty = { name: "", nit: "", email: "", phone: "", address: "", ...emptyParty }
+const emptyTerms = { priceListId: "", creditLimit: "", creditDays: "", noReminders: false }
 
 /**
  * Crear o editar un cliente con todo lo que pide la factura electrónica. Con
@@ -24,6 +29,9 @@ export function CustomerDialog({ open, customer, onClose, onSaved, remaining = 0
   remaining?: number; onSkip?: () => void
 }) {
   const [form, setForm] = useState(empty)
+  const [terms, setTerms] = useState(emptyTerms)
+  const [lists, setLists] = useState<PriceList[]>([])
+  const canSetTerms = useCan()("customer.manage")
   const [required, setRequired] = useState(true)
   const [saving, setSaving] = useState(false)
   const [missing, setMissing] = useState<string[]>([])
@@ -35,6 +43,10 @@ export function CustomerDialog({ open, customer, onClose, onSaved, remaining = 0
     setForm(customer
       ? { name: customer.name, nit: customer.nit ?? "", email: customer.email ?? "", phone: customer.phone ?? "", address: customer.address ?? "", ...partyFrom(customer) }
       : empty)
+    setTerms(customer
+      ? { priceListId: customer.priceListId ?? "", creditLimit: customer.creditLimit == null ? "" : String(Number(customer.creditLimit)), creditDays: customer.creditDays == null ? "" : String(customer.creditDays), noReminders: Boolean(customer.noReminders) }
+      : emptyTerms)
+    if (canSetTerms) apiJson("price-lists").then((r) => setLists(r.data)).catch(() => {})
     apiJson("customers/requirements").then((r) => setRequired(r.required)).catch(() => {})
   }, [open, customer])
 
@@ -46,7 +58,7 @@ export function CustomerDialog({ open, customer, onClose, onSaved, remaining = 0
     if (lacks.length && !allowIncomplete) { setMissing(lacks); return }
     setSaving(true); setError("")
     try {
-      onSaved(await apiJson(customer ? `customers/${customer.id}` : "customers", { method: customer ? "PUT" : "POST", body: JSON.stringify(form) }))
+      onSaved(await apiJson(customer ? `customers/${customer.id}` : "customers", { method: customer ? "PUT" : "POST", body: JSON.stringify(canSetTerms ? { ...form, ...terms } : form) }))
     } catch (e) { setError(e instanceof Error ? e.message : "No se pudo guardar") }
     finally { setSaving(false) }
   }
@@ -79,6 +91,22 @@ export function CustomerDialog({ open, customer, onClose, onSaved, remaining = 0
           {input("email", "Correo donde recibe la factura", "email", "correo")}
           {input("address", "Dirección", "text", "dirección")}
           <PartyFields nit={form.nit} value={form} onChange={set} missing={missing} required />
+          {canSetTerms && (
+            <fieldset className="border-t border-gray-100 pt-4 space-y-4">
+              <legend className="sr-only">Condiciones de venta</legend>
+              <p className="font-bold text-gray-900 text-sm" aria-hidden>Condiciones de venta (opcional)</p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <SelectField label="Lista de precios" value={terms.priceListId} options={lists.filter((l) => l.active || l.id === terms.priceListId).map((l) => [l.id, l.active ? l.name : `${l.name} (desactivada)`])} empty="Precio general" onChange={(priceListId) => setTerms((t) => ({ ...t, priceListId }))} />
+                <SelectField label="Plazo para pagar" value={terms.creditDays} options={PAYMENT_TERMS} empty="Se elige en cada venta" onChange={(creditDays) => setTerms((t) => ({ ...t, creditDays }))} />
+                <div>
+                  <label htmlFor="cu-limit" className={LABEL}>Cupo de crédito</label>
+                  <input id="cu-limit" type="number" min="0" step="0.01" inputMode="decimal" value={terms.creditLimit} onChange={(e) => setTerms((t) => ({ ...t, creditLimit: e.target.value }))} className={FIELD} placeholder="Sin cupo definido" />
+                  <p className="text-xs text-gray-500 mt-1">Bi360 avisa si una venta a crédito lo pasa</p>
+                </div>
+              </div>
+              <label className="flex items-start gap-2.5 text-sm text-gray-800"><input type="checkbox" checked={terms.noReminders} onChange={(e) => setTerms((t) => ({ ...t, noReminders: e.target.checked }))} className="mt-0.5 h-4 w-4" /> No enviarle recordatorios de cobro por correo</label>
+            </fieldset>
+          )}
         </form>
         <div className="px-5 py-4 border-t border-gray-100 bg-gray-50 space-y-3">
           {missing.length > 0 && <p role="alert" className="text-sm text-red-700">Falta: {missing.join(", ")}.</p>}
