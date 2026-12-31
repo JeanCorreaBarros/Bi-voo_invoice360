@@ -151,6 +151,7 @@ Ambas apps tienen su propio `Dockerfile`, ya probados end-to-end (build + arranq
 2. **API** (`apps/api`):
    - Build: Dockerfile, ruta `apps/api/Dockerfile`, contexto `apps/api`.
    - Variables de entorno: igual que `apps/api/.env.example`, apuntando a los hosts internos del Postgres de EasyPanel. Genera `JWT_SECRET` y `ENCRYPTION_KEY` nuevos para producción.
+   - **Sin `JWT_SECRET`, o con un valor de ejemplo, la API no arranca.** Genérala con `node -e "console.log(require('crypto').randomBytes(48).toString('base64'))"`. Al cambiarla, todos los usuarios deben ingresar de nuevo. No cambies `ENCRYPTION_KEY` en un servidor que ya tiene datos: lo cifrado no se podría volver a leer.
    - Puerto del contenedor: `3000`.
    - **Monta un volumen persistente en `/app/uploads`** (logos de empresa, avatares) para que no se pierdan en cada redeploy.
    - Verifica: `GET /api` debe responder `{"ok":true,...}`.

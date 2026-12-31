@@ -38,6 +38,8 @@ services:
       TENANT_DB_USER: plasticoslc
       TENANT_DB_PASSWORD: plasticoslc
       POSTGRES_ADMIN_URL: "postgresql://plasticoslc:plasticoslc@db:5432/postgres"
+      # Solo en desarrollo se acepta la clave de ejemplo de la línea siguiente.
+      NODE_ENV: development
       JWT_SECRET: "${JWT_SECRET:-dev-jwt-secret-cambia-en-produccion}"
       ENCRYPTION_KEY: "${ENCRYPTION_KEY:-MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}"
       SUPER_ADMIN_EMAIL: "${SUPER_ADMIN_EMAIL:-admin@plasticoslc.com}"

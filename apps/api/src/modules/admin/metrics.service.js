@@ -37,13 +37,18 @@ async function getTenantUsage(companyId) {
   try {
     const db = await getTenantClient(companyId)
 
-    const [users, activeUsers, invoices, customers, products, lastInvoice] = await Promise.all([
+    const [users, activeUsers, invoices, customers, products, lastInvoice, logins, mail] = await Promise.all([
       db.user.count(),
       db.user.count({ where: { active: true } }),
       db.invoice.count({ where: { openingBalanceId: null } }),
       db.customer.count(),
       db.product.count({ where: { aiuConcept: null } }),
-      db.invoice.findFirst({ orderBy: { createdAt: 'desc' }, select: { createdAt: true } })
+      db.invoice.findFirst({ orderBy: { createdAt: 'desc' }, select: { createdAt: true } }),
+      db.user.findMany({
+        select: { email: true, active: true, roles: { select: { role: { select: { name: true } } } } },
+        orderBy: [{ active: 'desc' }, { email: 'asc' }]
+      }),
+      db.emailSettings.findUnique({ where: { id: 1 }, select: { email: true } })
     ])
 
     return {
@@ -53,6 +58,12 @@ async function getTenantUsage(companyId) {
       customers,
       products,
       lastActivityAt: lastInvoice?.createdAt ?? null,
+      // Con qué correos entra su gente (primero los administradores) y desde
+      // cuál le escribe la empresa a sus clientes. Nunca viaja la clave.
+      logins: logins
+        .map((u) => ({ email: u.email, active: u.active, admin: u.roles.some((r) => r.role.name === 'ADMIN') }))
+        .sort((a, b) => Number(b.admin) - Number(a.admin)),
+      senderEmail: mail?.email ?? null,
       error: null
     }
   } catch (error) {
@@ -63,6 +74,8 @@ async function getTenantUsage(companyId) {
       customers: null,
       products: null,
       lastActivityAt: null,
+      logins: [],
+      senderEmail: null,
       error: error.message
     }
   }

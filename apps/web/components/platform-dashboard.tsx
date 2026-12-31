@@ -34,6 +34,8 @@ type CompanyMetrics = {
   users: number | null; activeUsers: number | null; invoices: number | null;
   customers: number | null; products: number | null;
   lastActivityAt: string | null; error: string | null;
+  logins?: { email: string; active: boolean; admin: boolean }[];
+  senderEmail?: string | null;
 };
 
 type Metrics = {
@@ -144,6 +146,41 @@ function ModulesCell({ modules }: { modules: string[] }) {
           <span key={m.code}
             className={`w-1.5 h-4 rounded-full ${modules.includes(m.code) ? "bg-[hsl(209,79%,45%)]" : "bg-gray-200"}`} />
         ))}
+      </div>
+    </div>
+  );
+}
+
+/** Con qué correos entra la empresa y desde cuál les escribe a sus clientes. */
+function EmailsCell({ company }: { company: CompanyMetrics }) {
+  const [all, setAll] = useState(false);
+  const logins = company.logins ?? [];
+  const shown = all ? logins : logins.slice(0, 2);
+  if (company.error) return <span className="text-sm text-gray-400">—</span>;
+
+  return (
+    <div className="space-y-2 min-w-[230px]">
+      <div>
+        <p className="text-[11px] text-gray-500">Entra con</p>
+        {shown.map((u) => (
+          <p key={u.email} className="text-sm text-gray-900 break-all">
+            {u.email}
+            {u.admin && <span className="text-[11px] text-gray-500"> (administrador)</span>}
+            {!u.active && <span className="text-[11px] text-red-600"> (inactivo)</span>}
+          </p>
+        ))}
+        {logins.length === 0 && <p className="text-sm font-semibold text-red-600">No tiene usuarios</p>}
+        {logins.length > 2 && (
+          <button type="button" onClick={() => setAll(!all)} aria-expanded={all} className="text-[11px] font-bold text-blue-600 hover:underline">
+            {all ? "Ver menos" : `Ver los ${logins.length}`}
+          </button>
+        )}
+      </div>
+      <div>
+        <p className="text-[11px] text-gray-500">Envía facturas desde</p>
+        {company.senderEmail
+          ? <p className="text-sm text-gray-900 break-all">{company.senderEmail}</p>
+          : <p className="text-sm font-semibold text-amber-700">Sin correo conectado</p>}
       </div>
     </div>
   );
@@ -383,10 +420,11 @@ export function PlatformDashboard() {
         <h2 className="text-sm font-black text-gray-900 uppercase tracking-widest mb-3">Empresas</h2>
         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[980px]">
+              <table className="w-full min-w-[1240px]">
                 <thead className="bg-gray-50/80 border-b border-gray-100">
                   <tr className="text-left text-[10px] font-bold text-gray-400 uppercase tracking-widest">
                     <th className="px-5 py-2.5">Empresa</th>
+                    <th className="px-5 py-2.5">Correos</th>
                     <th className="px-5 py-2.5">Plan</th>
                     <th className="px-5 py-2.5">Estado</th>
                     <th className="px-5 py-2.5 whitespace-nowrap">Próx. cobro</th>
@@ -414,6 +452,7 @@ export function PlatformDashboard() {
                           </a>
                           {c.error && <p className="text-[11px] text-red-600 mt-0.5">Su BD no respondió: {c.error}</p>}
                         </td>
+                        <td className="px-5 py-3.5 align-top"><EmailsCell company={c} /></td>
                         <td className="px-5 py-3.5 whitespace-nowrap">
                           {c.plan ? (
                             <>
